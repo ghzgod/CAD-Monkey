@@ -26,7 +26,7 @@ export class FlightAudio {
 		this.noise = null;
 		this.listener = { x: 0, y: 1.5, z: 0 };
 		this.birdTimer = 0;
-		this.birdsOn = true;
+		this.birdsOn = false; // the synthesized chirp is off until a real recording replaces it
 		this.env = { windSpeed: 3, rain: 0, gustiness: 0.25 };
 		this.t = 0;
 
@@ -234,9 +234,10 @@ export class FlightAudio {
 		const w = this.env.windSpeed, gust = 1 + this.env.gustiness * ( Math.sin( this.t * 0.7 ) * 0.5 + Math.sin( this.t * 1.9 + 1.3 ) * 0.3 );
 		const lvl = clamp( w / 12, 0, 1.2 ) * gust;
 		const on = b.live ? 1 : 0;
-		n.windGain.gain.setTargetAtTime( on * 0.05 * lvl, ctx.currentTime, 0.3 );
-		n.windBP.frequency.setTargetAtTime( 260 + 520 * lvl, ctx.currentTime, 0.3 );
-		n.rainGain.gain.setTargetAtTime( on * 0.06 * clamp( this.env.rain, 0, 1 ), ctx.currentTime, 0.5 );
+		// the synthesized wind and rain beds read as white noise; they stay silent until real field recordings replace them
+		void on; void lvl;
+		n.windGain.gain.setTargetAtTime( 0, ctx.currentTime, 0.3 );
+		n.rainGain.gain.setTargetAtTime( 0, ctx.currentTime, 0.5 );
 		if ( this.birdsOn && this.env.rain < 0.3 && w < 9 ) {
 
 			this.birdTimer -= dt;

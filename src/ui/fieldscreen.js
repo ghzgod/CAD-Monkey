@@ -20,6 +20,9 @@ import { icon } from './icons.js';
 import { esc, clamp } from './util.js';
 import { FILAMENT_COLOURS, chuteMass, randomSeed, motorName, defaultEnv } from './launch.js';
 
+// rain falls from a near-overcast deck: under RAIN_MIN_CLOUD cover there is no rain, and switching rain on brings the cloud to RAIN_CLOUD
+const RAIN_MIN_CLOUD = 0.7, RAIN_CLOUD = 0.85;
+
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 const COMPASS = [ 'north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west' ];
 const compass = ( rad ) => COMPASS[ Math.round( ( ( rad % ( 2 * Math.PI ) + 2 * Math.PI ) % ( 2 * Math.PI ) ) / ( Math.PI / 4 ) ) % 8 ];
@@ -167,17 +170,17 @@ export class FieldScreen {
 		const on = ( id, ev, fn ) => q( id ).addEventListener( ev, fn );
 		const weather = ( fn ) => ( e ) => { if ( this.locked() ) return; fn( e ); this.applyWeather(); };
 		on( 'w-hour', 'input', weather( ( e ) => { env().sun.hour = +e.target.value; } ) );
-		on( 'w-cloud', 'input', weather( ( e ) => { env().cloud = +e.target.value / 100; } ) );
+		on( 'w-cloud', 'input', weather( ( e ) => { env().cloud = +e.target.value / 100; if ( env().cloud < RAIN_MIN_CLOUD ) env().rain = 0; } ) );
 		on( 'w-wind', 'input', weather( ( e ) => { env().windSpeed = +e.target.value; } ) );
 		on( 'w-dir', 'input', weather( ( e ) => { env().windFrom = +e.target.value * Math.PI / 180; } ) );
 		on( 'w-gust', 'input', weather( ( e ) => { env().gustiness = +e.target.value / 100; } ) );
-		on( 'w-rain', 'change', weather( ( e ) => { env().rain = e.target.checked ? 0.7 : 0; sound.click( e.target.checked ); } ) );
+		on( 'w-rain', 'change', weather( ( e ) => { env().rain = e.target.checked ? 0.7 : 0; if ( env().rain ) env().cloud = Math.max( env().cloud, RAIN_CLOUD ); sound.click( e.target.checked ); } ) );
 		on( 'w-random', 'click', weather( () => {
 
 			const e = env(), r = Math.random;
 			e.sun.hour = 7 + r() * 12; e.cloud = Math.round( r() * r() * 100 ) / 100 + ( r() < 0.2 ? 0.5 : 0 ); e.cloud = clamp( e.cloud, 0, 1 );
 			e.windSpeed = Math.round( r() * r() * 11 * 2 ) / 2; e.windFrom = r() * 2 * Math.PI; e.gustiness = Math.round( r() * 60 ) / 100;
-			e.rain = r() < 0.15 ? 0.7 : 0; sound.tick();
+			e.rain = r() < 0.15 ? 0.7 : 0; if ( e.rain ) e.cloud = Math.max( e.cloud, RAIN_CLOUD ); sound.tick();
 
 		} ) );
 
@@ -446,6 +449,8 @@ export class FieldScreen {
 	/** one set of values drives the field and launch.env, which is the same object the physics receives */
 	applyWeather() {
 
+		const e = this.launch.env;
+		if ( e.rain && e.cloud < RAIN_MIN_CLOUD ) e.rain = 0; // no rain out of a mostly clear sky
 		this.syncWeather();
 		this.field.setEnvironment( this.launch.env );
 		this.audio.setEnvironment( this.launch.env );

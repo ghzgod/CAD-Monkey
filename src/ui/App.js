@@ -2,6 +2,7 @@
 import { SlicerView } from '../viewer/SlicerView.js';
 import { defaultFinished, defaultPrinted, toLinear } from '../hangar/materials.js';
 import { saveLastFiles, loadLastFiles, clearLastFiles } from './lastfile.js';
+import { getSetting, setSetting } from './settings.js';
 import { importFiles, reassemble, setPartAssembled, setFlightState, deriveSpec, saveConfig, configOf, applyConfig, problemKey } from '../import/index.js';
 import { DEFAULT_PRINT } from '../import/mass.js';
 import { createPhysics } from '../physics/index.js';
@@ -117,9 +118,15 @@ export class App {
 	<div class="brand"><img src="${ import.meta.env.BASE_URL }logo.svg" alt="" width="26" height="26"><b>CAD Monkey</b><span id="fname"></span></div>
 	<div class="tools">
 		<button class="ibtn wide" id="b-open" aria-label="Open rocket" title="Open another rocket file">${ icon( 'i-open' ) }<span>Open rocket</span></button>
+		<button class="ibtn" id="b-settings" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings">${ icon( 'i-gear' ) }</button>
 		<button class="ibtn" id="b-sound" aria-label="Sound" title="Sound">${ icon( 'i-vol' ) }</button>
 		<button class="ibtn" id="b-theme" aria-label="Theme" title="Theme">${ icon( 'i-moon' ) }</button>
 	</div>
+</div>
+<div class="slab settings" id="settings" role="dialog" aria-label="Settings" hidden>
+	<h3>Settings</h3>
+	<div class="field-row"><label class="lbl" for="s-monkey">Monkey</label><span class="toggle"><input type="checkbox" id="s-monkey"><i></i></span></div>
+	<p class="hint">The monkey buddy who walks around every page.</p>
 </div>
 
 <section class="scr scr-drop">
@@ -247,6 +254,13 @@ export class App {
 
 		q( 'b-sound' ).addEventListener( 'click', () => { sound.setMuted( ! sound.isMuted() ); this.setSoundIcon(); sound.click( true ); } );
 		q( 'b-theme' ).addEventListener( 'click', () => this.setTheme( this.theme === 'dark' ? 'light' : 'dark' ) );
+		const sp = q( 'settings' ), sb = q( 'b-settings' );
+		const showSettings = ( on ) => { sp.hidden = ! on; sb.setAttribute( 'aria-expanded', String( on ) ); };
+		sb.addEventListener( 'click', () => { sound.tick(); showSettings( sp.hidden ); } );
+		document.addEventListener( 'pointerdown', ( e ) => { if ( ! sp.hidden && ! sp.contains( e.target ) && ! sb.contains( e.target ) ) showSettings( false ); } );
+		document.addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && ! sp.hidden ) { showSettings( false ); sb.focus(); } } );
+		q( 's-monkey' ).checked = getSetting( 'monkey' );
+		q( 's-monkey' ).addEventListener( 'change', ( e ) => { setSetting( 'monkey', e.target.checked ); sound.click( e.target.checked ); } );
 
 		this.on( 'left-tabs', 'change', ( e ) => { this.leftTab = e.target.value; sound.click( true ); this.renderLeft(); } );
 		this.on( 'right-tabs', 'change', ( e ) => { this.rightTab = e.target.value; sound.click( true ); this.showRight(); } );

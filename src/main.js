@@ -2,6 +2,7 @@ import './ui/app.css';
 import { App } from './ui/App.js';
 import { FieldScreen } from './ui/fieldscreen.js';
 import { Buddy } from './buddy/Buddy.js';
+import { getSetting } from './ui/settings.js';
 
 // URLs that depend on the deploy base ( a subpath on GitHub Pages ) are built here, never written as /paths
 const BASE = new URL( import.meta.env.BASE_URL, document.baseURI ).href; // absolute: a url() inside a custom property resolves against the stylesheet that uses it
@@ -14,7 +15,18 @@ document.head.appendChild( style );
 const app = new App( document.getElementById( 'app' ), document.getElementById( 'stage' ) );
 window.cadMonkey = window.cadMonkey || {};
 window.cadMonkey.app = app;
-if ( ! /[?&]buddy=0/.test( location.search ) ) new Buddy(); // ?buddy=0 leaves him out ( test pages )
+// the buddy follows the Monkey setting ( off by default ); ?buddy=0 leaves him out on test pages
+let buddy = null;
+const buddyAllowed = ! /[?&]buddy=0/.test( location.search );
+const syncBuddy = () => {
+
+	const want = buddyAllowed && getSetting( 'monkey' );
+	if ( want && ! buddy ) buddy = new Buddy();
+	else if ( ! want && buddy ) { buddy.dispose(); buddy = null; }
+
+};
+syncBuddy();
+window.addEventListener( 'cadmonkey:setting', ( e ) => { if ( e.detail.key === 'monkey' ) syncBuddy(); } );
 
 const fieldScreen = new FieldScreen( app );
 app.fieldScreen = fieldScreen;

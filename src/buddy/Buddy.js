@@ -77,20 +77,44 @@ export class Buddy {
 
 	_wire() {
 
-		new MutationObserver( () => this._onScreen( document.body.dataset.screen ) ).observe( document.body, { attributes: true, attributeFilter: [ 'data-screen' ] } );
-		new MutationObserver( () => { this.r.setTheme( document.documentElement.dataset.theme ); this.dirty = true; } ).observe( document.documentElement, { attributes: true, attributeFilter: [ 'data-theme' ] } );
+		// every listener and observer is registered here so dispose() can take them all back
+		const sig = ( this.abort = new AbortController() ).signal;
+		this.observers = [
+			new MutationObserver( () => this._onScreen( document.body.dataset.screen ) ),
+			new MutationObserver( () => { this.r.setTheme( document.documentElement.dataset.theme ); this.dirty = true; } ),
+		];
+		this.observers[ 0 ].observe( document.body, { attributes: true, attributeFilter: [ 'data-screen' ] } );
+		this.observers[ 1 ].observe( document.documentElement, { attributes: true, attributeFilter: [ 'data-theme' ] } );
 		this.r.setTheme( document.documentElement.dataset.theme );
 		// the DOM, throttled: panels open, lists grow, hidden elements appear
 		this._mutT = 0;
 		this.domObserver = new MutationObserver( () => this._queueRefresh() );
 		const app = document.getElementById( 'app' ) || document.body;
 		this.domObserver.observe( app, { childList: true, subtree: true, attributes: true, attributeFilter: [ 'class', 'hidden' ] } );
-		window.addEventListener( 'resize', () => this._onResize() );
-		window.addEventListener( 'pointermove', ( e ) => this._onPointer( e, false ), { capture: true, passive: true } );
-		window.addEventListener( 'pointerdown', ( e ) => this._onPointer( e, true ), { capture: true, passive: true } );
-		document.addEventListener( 'visibilitychange', () => { this.lastTick = 0; this.dirty = true; } );
+		window.addEventListener( 'resize', () => this._onResize(), { signal: sig } );
+		window.addEventListener( 'pointermove', ( e ) => this._onPointer( e, false ), { capture: true, passive: true, signal: sig } );
+		window.addEventListener( 'pointerdown', ( e ) => this._onPointer( e, true ), { capture: true, passive: true, signal: sig } );
+		document.addEventListener( 'visibilitychange', () => { this.lastTick = 0; this.dirty = true; }, { signal: sig } );
 		const rm = () => { this.reduced = this.reducedMq.matches; this._onScreen( this.screen, true ); };
-		if ( this.reducedMq.addEventListener ) this.reducedMq.addEventListener( 'change', rm );
+		if ( this.reducedMq.addEventListener ) this.reducedMq.addEventListener( 'change', rm, { signal: sig } );
+
+	}
+
+	/** take the buddy off the page for good: loop, listeners, observers, canvas, sound; the page goes back as it was */
+	dispose() {
+
+		if ( this.disposed ) return;
+		this.disposed = true; this.dead = true;
+		if ( this.abort ) this.abort.abort();
+		for ( const o of this.observers || [] ) o.disconnect();
+		if ( this.domObserver ) this.domObserver.disconnect();
+		if ( this._mutPending ) { clearTimeout( this._mutPending ); this._mutPending = 0; }
+		for ( const [ el, sp ] of this.springs ) { el.style.transform = sp.orig; el.style.transition = sp.origTr; }
+		this.springs.clear(); this.frozen.clear();
+		try { if ( this.r && this.r.ctx ) this.r.ctx.unconfigure(); } catch ( _ ) { /* never configured */ }
+		if ( this.canvas ) this.canvas.remove();
+		if ( this.sounds ) { this.sounds.stop(); if ( this.sounds.ctx ) this.sounds.ctx.close().catch( () => {} ); }
+		if ( window.cadMonkey && window.cadMonkey.buddy === this ) window.cadMonkey.buddy = null;
 
 	}
 
@@ -102,7 +126,9 @@ export class Buddy {
 			const app = window.cadMonkey.app;
 			if ( app && app.readyPromise ) await app.readyPromise.catch( () => {} );
 			await new Promise( ( r ) => ( window.requestIdleCallback ? requestIdleCallback( r, { timeout: 1500 } ) : setTimeout( r, 300 ) ) );
+			if ( this.disposed ) return;
 			await this.r.init();
+			if ( this.disposed ) return;
 			this._installAim();
 			this._measure();
 			this.r.monkey.model.play( 'idle', { fade: 0.01 } );
