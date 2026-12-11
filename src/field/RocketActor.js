@@ -95,9 +95,10 @@ export class RocketActor {
 
 		this.clear();
 		this.model = model;
+		const ignored = new Set( model.ignored || [] ); // set-aside shells ( the Falcon file's two 12 m spheres ) are not the rocket
 		for ( const part of model.parts ) {
 
-			if ( part.flight && part.flight.removed ) continue;
+			if ( ( part.flight && part.flight.removed ) || ignored.has( part.id ) ) continue;
 			const g = new BufferGeometry();
 			g.setAttribute( 'position', new Float32BufferAttribute( part.positions, 3 ) );
 			g.setAttribute( 'normal', new Float32BufferAttribute( part.normals, 3 ) );

@@ -24,7 +24,7 @@ await server.listen();
 const linux = process.platform === 'linux';
 const browser = await chromium.launch( linux
 	? { headless: true, args: [ '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', ...( process.env.TEST_CHROME_ARGS ? process.env.TEST_CHROME_ARGS.split( ' ' ) : [] ) ] }
-	: { channel: 'chrome', headless: true, args: [ '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required' ] } ); // the voice suite resumes an AudioContext with no gesture
+	: { channel: 'chromium-headless-shell', headless: true, args: [ '--enable-unsafe-webgpu', '--use-angle=metal', '--enable-features=Vulkan', '--autoplay-policy=no-user-gesture-required' ] } ); // headless shell: full headless Chrome pegs a macOS system daemon on every shot; metal ANGLE keeps the real GPU adapter
 let failed = 0;
 
 try {
