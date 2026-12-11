@@ -15,7 +15,8 @@ const copyData = {
 export default defineConfig( {
 	base: './',
 	plugins: [ copyData ],
-	build: { target: 'esnext' },
+	// CSS stays unminified: lightningcss folds font-stretch percentages into the font shorthand, which browsers reject
+	build: { target: 'esnext', cssMinify: false },
 	esbuild: { target: 'esnext' },
 	worker: { format: 'es' },
 	server: { port: 5194, host: '127.0.0.1', strictPort: true },
