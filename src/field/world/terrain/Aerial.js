@@ -89,10 +89,11 @@ export function loadAerial( base = ( ( import.meta.env && import.meta.env.BASE_U
 	if ( loaded ) return loaded;
 	loaded = ( async () => {
 
-		const [ nb, mb, fb, gc, gr, gn, sc, sn ] = await Promise.all( [
+		const [ nb, mb, fb, gc, gr, gn, sc, sn, tA, tH, tMeta ] = await Promise.all( [
 			decode( `${ base }/aerial/near.jpg` ), decode( `${ base }/aerial/mid.jpg` ), decode( `${ base }/aerial/far.jpg` ),
 			decode( `${ base }/ground/grass_color.jpg` ), decode( `${ base }/ground/grass_rough.jpg` ), decode( `${ base }/ground/grass_normal.jpg` ),
 			decode( `${ base }/ground/soil_color.jpg` ), decode( `${ base }/ground/soil_normal.jpg` ),
+			decode( `${ base }/trees/trees_albedo.jpg` ), decode( `${ base }/trees/trees_hint.png` ), fetch( `${ base }/trees/trees.json` ).then( ( r ) => r.json() ),
 		] );
 
 		const nearPx = pixels( nb );
@@ -119,7 +120,10 @@ export function loadAerial( base = ( ( import.meta.env && import.meta.env.BASE_U
 		const norms = makeTexture( 'groundNormals', S, S, nn, 'aniso4Repeat' );
 		const soil = makeTexture( 'groundSoil', S, S, pixels( sc, S, S ), 'aniso4Repeat' );
 
-		return { near, ring: ringTex, grass, norms, soil, canopy };
+		// generated tree impostor atlas: albedo (rgb), hint (r,g = normal xy, b = coverage)
+		const trees = { albedo: makeTexture( 'treeAlbedo', tA.width, tA.height, pixels( tA ), 'linearClamp' ), hint: makeTexture( 'treeHint', tH.width, tH.height, pixels( tH ), 'linearClamp' ), meta: tMeta };
+
+		return { near, ring: ringTex, grass, norms, soil, canopy, trees };
 
 	} )();
 	return loaded;
@@ -205,5 +209,12 @@ export async function prepareAerial() {
 export function getAerialSites() {
 
 	return loaded && loaded.__value ? loaded.__value.canopy : { trees: [], shrubs: [] };
+
+}
+
+// the generated tree impostor atlas ( { albedo, hint, meta } ), once loadAerial() has resolved
+export function getAerialTrees() {
+
+	return loaded && loaded.__value ? loaded.__value.trees : null;
 
 }

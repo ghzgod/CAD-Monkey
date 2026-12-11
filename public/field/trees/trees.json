@@ -1,0 +1,67 @@
+{
+ "cell": 512,
+ "cols": 4,
+ "rows": 3,
+ "trees": [
+  {
+   "name": "hackberry",
+   "hFrac": 0.834,
+   "wFrac": 0.9805,
+   "cx": 0.5
+  },
+  {
+   "name": "osage_orange",
+   "hFrac": 0.9805,
+   "wFrac": 0.9766,
+   "cx": 0.5
+  },
+  {
+   "name": "siberian_elm",
+   "hFrac": 0.9805,
+   "wFrac": 0.873,
+   "cx": 0.499
+  },
+  {
+   "name": "bur_oak",
+   "hFrac": 0.8594,
+   "wFrac": 0.9805,
+   "cx": 0.5
+  },
+  {
+   "name": "cottonwood",
+   "hFrac": 0.9395,
+   "wFrac": 0.9805,
+   "cx": 0.5
+  },
+  {
+   "name": "hackberry_b",
+   "hFrac": 0.8418,
+   "wFrac": 0.9805,
+   "cx": 0.5
+  },
+  {
+   "name": "bur_oak_b",
+   "hFrac": 0.8066,
+   "wFrac": 0.9805,
+   "cx": 0.5
+  },
+  {
+   "name": "cottonwood_b",
+   "hFrac": 0.8496,
+   "wFrac": 0.9805,
+   "cx": 0.5
+  },
+  {
+   "name": "cedar_a",
+   "hFrac": 0.9805,
+   "wFrac": 0.7168,
+   "cx": 0.499
+  },
+  {
+   "name": "cedar_b",
+   "hFrac": 0.9805,
+   "wFrac": 0.6914,
+   "cx": 0.5
+  }
+ ]
+}

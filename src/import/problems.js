@@ -75,9 +75,72 @@ export function noseWeightFix( spec, motorId, target = 1.5 ) {
 /**
  * @returns {import('../contracts.js').Problem[]}
  */
+/** Stable key for a problem, used to record the ones the user has confirmed by hand. */
+export function problemKey( pr ) {
+
+	return pr.code + ':' + pr.partIds.join( ',' );
+
+}
+
+
+// ---- focus: where along the rocket a problem lives, so the viewer can zoom there ----
+
+const _lbox = new WeakMap();
+
+/** Axial station span ( m from the nose tip ) a placed part covers, from its assembled matrix. */
+function stationSpan( p, length ) {
+
+	let b = _lbox.get( p.positions );
+	if ( ! b ) {
+
+		const q = p.positions;
+		b = [ Infinity, Infinity, Infinity, - Infinity, - Infinity, - Infinity ];
+		for ( let i = 0; i < q.length; i += 3 ) {
+
+			if ( q[ i ] < b[ 0 ] ) b[ 0 ] = q[ i ]; if ( q[ i ] > b[ 3 ] ) b[ 3 ] = q[ i ];
+			if ( q[ i + 1 ] < b[ 1 ] ) b[ 1 ] = q[ i + 1 ]; if ( q[ i + 1 ] > b[ 4 ] ) b[ 4 ] = q[ i + 1 ];
+			if ( q[ i + 2 ] < b[ 2 ] ) b[ 2 ] = q[ i + 2 ]; if ( q[ i + 2 ] > b[ 5 ] ) b[ 5 ] = q[ i + 2 ];
+
+		}
+
+		_lbox.set( p.positions, b );
+
+	}
+
+	const m = p.assembled;
+	let lo = Infinity, hi = - Infinity;
+	for ( let c = 0; c < 8; c ++ ) {
+
+		const y = m[ 1 ] * b[ c & 1 ? 3 : 0 ] + m[ 5 ] * b[ c & 2 ? 4 : 1 ] + m[ 9 ] * b[ c & 4 ? 5 : 2 ] + m[ 13 ];
+		if ( y < lo ) lo = y; if ( y > hi ) hi = y;
+
+	}
+
+	return [ length - hi, length - lo ];
+
+}
+
+/** Station span of a group of parts, clamped into the rocket; null when none of them lies on it. */
+function spanOfParts( parts, length ) {
+
+	let a = Infinity, b = - Infinity;
+	for ( const p of parts ) {
+
+		if ( ! p.positions || ! p.positions.length ) continue;
+		const [ s0, s1 ] = stationSpan( p, length );
+		if ( s1 < 0 || s0 > length ) continue; // not on the rocket ( an unplaced part )
+		a = Math.min( a, s0 ); b = Math.max( b, s1 );
+
+	}
+
+	return isFinite( a ) ? [ a, b ] : null;
+
+}
+
 export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LOCAL_DENSITIES ) {
 
 	const out = [];
+	let unstableAt = null;
 	const lib = getMotorLibrary();
 	const flight = model.parts.filter( p => p.meta.placed && ! p.flight.removed );
 	const rho = densities[ print.filament ] ?? 1240;
@@ -146,6 +209,8 @@ export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LO
 		try { res = marginOf( sp, motor.id ); } catch ( e ) { res = null; }
 		if ( res && ( ! isFinite( res.margin ) || res.margin < 1 ) ) {
 
+			unstableAt = { cg: res.cg, cp: res.cp };
+
 			const legIds = new Set( model.parts.filter( p => p.role === 'leg' ).map( p => p.id ) );
 			const hasFins = spec.finSets.some( f => ! legIds.has( f.partId ) );
 			const finsFix = finFix( sp, motor.id, rho );
@@ -175,6 +240,60 @@ export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LO
 	if ( model.ignored.length ) out.push( { code: 'outlier', severity: 'info', partIds: model.ignored.slice(), message: model.ignored.length + ' stray shell' + ( model.ignored.length === 1 ? '' : 's' ) + ' ignored as far outside the part cloud (restorable).', fix: null } );
 	const thin = flight.filter( p => p.meta.feat && p.meta.axisym && p.meta.feat.boreFrac > 0.8 && ( p.meta.feat.rMax - p.meta.feat.bore ) < print.walls * print.lineWidth * 0.9 && p.meta.L > 0.02 );
 	if ( thin.length ) out.push( { code: 'thin-wall', severity: 'warn', partIds: thin.map( p => p.id ), message: 'Wall thinner than ' + print.walls + ' perimeters of ' + ( print.lineWidth * 1000 ).toFixed( 1 ) + ' mm.', fix: null } );
-	return out;
+
+	// ---- where each problem lives: stations ( m from the nose tip ) and the stack joint nearest to it ----
+	const L = spec.length || 0, d = 2 * ( spec.refRadius || 0 ), clamp = ( v ) => Math.max( 0, Math.min( L, isFinite( v ) ? v : 0 ) );
+	const chain = flight.filter( p => p.meta.stack ).sort( ( a, b ) => b.meta.stack.y0 - a.meta.stack.y0 );
+	const joints = []; // joint j sits between the j-th and ( j + 1 )-th part of the stack, nose first
+	for ( let i = 0; i < chain.length - 1; i ++ ) joints.push( L - chain[ i ].meta.stack.y0 );
+	const jointNear = ( s ) => { let best = null; joints.forEach( ( js, j ) => { if ( best === null || Math.abs( js - s ) < Math.abs( joints[ best ] - s ) ) best = j; } ); return best; };
+	const mountSpan = () => { const m = mountSpec; return m && isFinite( m.sAft ) ? [ m.sAft - m.length, m.sAft ] : null; };
+	function focusOf( pr ) {
+
+		const byIds = ( ids ) => spanOfParts( ids.map( id => model.parts.find( q => q.id === id ) ).filter( Boolean ), L );
+		const fixP = pr.fix && pr.fix.params || {};
+		let span = null, joint = null;
+		switch ( pr.code ) {
+
+			case 'no-nose': span = [ 0, 1.5 * d ]; break;
+			case 'unstable': {
+
+				const a = unstableAt || { cg: spec.dry.cg, cp: spec.dry.cg };
+				const aft = ( spec.finSets || [] ).filter( f => f.s0 !== undefined && f.rootChord ).map( f => [ f.s0, f.s0 + f.rootChord ] );
+				if ( ! aft.length && isFinite( fixP.s0 ) && fixP.rootChord ) aft.push( [ fixP.s0, fixP.s0 + fixP.rootChord ] );
+				if ( ! aft.length ) aft.push( [ L - 1.5 * d, L ] );
+				span = [ Math.min( a.cg, a.cp, ...aft.map( x => x[ 0 ] ) ), Math.max( a.cg, a.cp, ...aft.map( x => x[ 1 ] ) ) ];
+				break;
+
+			}
+
+			case 'no-mount': case 'loose-fit': span = ( pr.partIds.length ? byIds( pr.partIds ) : null ) || ( isFinite( fixP.sAft ) ? [ fixP.sAft - fixP.length, fixP.sAft ] : null ) || mountSpan() || [ L - 1.5 * d, L ]; break;
+			case 'no-launch-guide': span = [ spec.dry.cg - d / 2, spec.dry.cg + d / 2 ]; break;
+			case 'no-recovery-bay': {
+
+				const ms = mountSpan(), nose = spec.body.find( x => x.type === 'nose' );
+				const top = spec.recoveryBay ? spec.recoveryBay.sBay : ( nose ? nose.length : 0.15 * L );
+				span = [ top, ms ? ms[ 0 ] : L - 3 * d ];
+				if ( span[ 1 ] <= span[ 0 ] ) span = [ top, top + 3 * d ];
+				joint = jointNear( 0.5 * ( span[ 0 ] + span[ 1 ] ) );
+				break;
+
+			}
+
+			case 'outlier': span = [ 0, L ]; break;
+			default: span = byIds( pr.partIds ); // unmated, thin-wall
+
+		}
+
+		if ( ! span ) span = [ 0, L ];
+		let s0 = clamp( Math.min( span[ 0 ], span[ 1 ] ) ), s1 = clamp( Math.max( span[ 0 ], span[ 1 ] ) );
+		if ( s1 - s0 < 0.6 * d ) { const c = 0.5 * ( s0 + s1 ); s0 = clamp( c - 0.3 * d ); s1 = clamp( c + 0.3 * d ); }
+		return { s0, s1, partIds: pr.partIds.slice(), joint, jointS: joint === null ? null : joints[ joint ] };
+
+	}
+
+	for ( const pr of out ) pr.focus = focusOf( pr );
+	const dismissed = model.dismissed || [];
+	return dismissed.length ? out.filter( pr => ! dismissed.includes( problemKey( pr ) ) ) : out;
 
 }

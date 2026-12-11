@@ -147,5 +147,13 @@ export function thunk() {
 
 }
 
+/** the shared context and master gain for the flight sounds; null where WebAudio is missing */
+export function bus() {
+
+	const c = ensure();
+	return c ? { ctx: c, master, live: live() } : null;
+
+}
+
 /** dev and tests: the context state */
 export function status() { return { state: ctx ? ctx.state : 'none', muted }; }

@@ -193,7 +193,7 @@ async function main() {
 		for ( const m of model.meshes ) {
 
 			const P = m.geometry.attributes.position.array, U = m.geometry.attributes.uv.array;
-			for ( let i = 0; i < P.length / 3; i ++ ) if ( Math.hypot( P[ i * 3 ] - e[ 0 ], P[ i * 3 + 1 ] - e[ 1 ], P[ i * 3 + 2 ] - e[ 2 ] ) < 0.008 ) out.push( [ U[ i * 2 ], U[ i * 2 + 1 ] ] );
+			for ( let i = 0; i < P.length / 3; i ++ ) { const d = Math.hypot( P[ i * 3 ] - e[ 0 ], P[ i * 3 + 1 ] - e[ 1 ], P[ i * 3 + 2 ] - e[ 2 ] ); if ( d > 0.0066 && d < 0.011 ) out.push( [ +( U[ i * 2 ] ).toFixed( 3 ), +( U[ i * 2 + 1 ] ).toFixed( 3 ), +( d * 1000 ).toFixed( 1 ) ] ); }
 
 		}
 
@@ -204,7 +204,7 @@ async function main() {
 	window.__shot = async ( name ) => {
 
 		const S = SHOTS[ name ];
-		monkey.fur.setEnabled( true ); for ( const m of model.meshes ) m.visible = true;
+		monkey.fur.setEnabled( true ); for ( const m of model.meshes ) { m.visible = true; m.receiveShadow = true; m.castShadow = true; }
 		await S();
 		await run( 0.5 );
 		return { ok: true };
@@ -224,6 +224,7 @@ async function main() {
 		closeup: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0.5 ); monkey.play( 'idle', { fade: 0.01 } ); cam( V( 0.18, 0.3, - 0.48 ), V( 0, 0.285, - 0.2 ), 30 ); monkey.root.rotation.y = Math.PI; },
 		face: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); monkey.root.updateMatrixWorld( true ); const c = monkey.root.localToWorld( V( 0.0, 0.31, 0.62 ) ), t = monkey.root.localToWorld( V( 0, 0.292, 0.22 ) ); cam( c, t, 18 ); },
 		face_nofur: async () => { await SHOTS.face(); monkey.fur.setEnabled( false ); },
+		face_noshadow: async () => { await SHOTS.face(); monkey.fur.setEnabled( false ); for ( const m of model.meshes ) { m.receiveShadow = false; m.castShadow = false; } },
 		face_furonly: async () => { await SHOTS.face(); for ( const m of model.meshes ) m.visible = false; monkey.fur.mesh.visible = true; },
 		furside: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); cam( V( 0.55, 0.28, 0.12 ), V( 0, 0.2, 0.0 ), 28 ); },
 		fullbody: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); cam( V( 1.0, 0.45, 1.1 ), V( 0, 0.2, 0.1 ), 35 ); },

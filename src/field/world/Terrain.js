@@ -136,7 +136,7 @@ var<private> terMeadowW: f32 = 0.0;
 
 // tall grass shades itself when the sun is low (the meadow darkens and gains contrast)
 fn materialSunModulation( P: vec3f, N: vec3f ) -> vec3f {
-	let grass = mix( 1.0, smoothstep( -0.05, 0.45, frame.sunDir.y ) * 0.35 + 0.62, terMeadowW );
+	let grass = mix( 1.0, smoothstep( -0.05, 0.45, frame.sunDir.y ) * 0.2 + 0.8, terMeadowW );
 	return vec3f( terrainSunShadowAt( P ) * grass );
 }
 
@@ -196,7 +196,8 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let texK = 1.0 - smoothstep( 25.0, 220.0, camDist );
 	// ratio of the scanned grass to its own mean: carries tuft contrast and chroma, not the overall tone
 	let gRatio = pow( clamp( gA.rgb / GMEAN, vec3f( 0.2 ), vec3f( 3.0 ) ), vec3f( 1.25 ) ) * pow( clamp( gB.rgb / GMEAN, vec3f( 0.3 ), vec3f( 2.5 ) ), vec3f( 0.8 ) );
-	var ground = aer * mix( vec3f( 1.0 ), gRatio, texK * 0.9 );
+	let gRatioL = dot( gRatio, vec3f( 0.3, 0.59, 0.11 ) );
+	var ground = aer * mix( vec3f( 1.0 ), mix( vec3f( gRatioL ), gRatio, 0.3 ), texK * 0.9 );
 	// large-scale variation the photo cannot resolve (0.67 m texels): clumps and mower stripes
 	let stripeP = sin( ( xz.x * 0.9 + xz.y * 0.43 ) * 1.5707963 );
 	let mown = sat( nr.z );

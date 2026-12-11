@@ -37,6 +37,10 @@ for ( const url of [ 'http://127.0.0.1:5197/', `http://127.0.0.1:${ subPort }/CA
 	page.on( 'pageerror', ( e ) => bad.push( 'exception ' + e.message ) );
 	await page.goto( url );
 	await page.evaluate( () => window.cadMonkey.app.readyPromise );
+	await page.locator( '#sample' ).click();
+	await page.waitForFunction( () => document.body.dataset.screen === 'hangar' || document.body.dataset.screen === 'error', null, { timeout: 120000 } );
+	const sample = await page.evaluate( () => ( { screen: document.body.dataset.screen, name: window.cadMonkey.app.model && window.cadMonkey.app.model.fileName } ) );
+	if ( sample.screen !== 'hangar' || sample.name !== 'sample_rocket.stl' ) bad.push( 'sample rocket button failed: ' + JSON.stringify( sample ) );
 	await page.setInputFiles( '#file', resolve( root, 'samples/generated/rocket_exploded.stl' ) );
 	await page.waitForFunction( () => document.body.dataset.screen === 'hangar' || document.body.dataset.screen === 'error', null, { timeout: 120000 } );
 	await page.locator( '#right-tabs label:has(input[value=launch])' ).click();

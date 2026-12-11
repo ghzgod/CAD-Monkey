@@ -33,8 +33,9 @@ try {
 
 	for ( const name of names ) {
 
+		if ( process.env.PRE ) await page.evaluate( process.env.PRE );
 		const info = await page.evaluate( ( n ) => window.__shot( n ), name );
-		await page.screenshot( { path: `${ out }/${ name }_${ W }.png` } );
+		await page.screenshot( { path: `${ out }/${ name }${ process.env.SUF || '' }_${ W }.png` } );
 		console.log( name, JSON.stringify( info ) );
 
 	}

@@ -52,7 +52,7 @@ export class Smoke {
 		const { mesh, material } = fxMesh( {
 			name: 'Smoke', count: MAX, uniforms: this.uniforms, uniformName: 'smoke', code: FX_COMMON + SMOKE_FN,
 			textures: { smokeA: this.tex.a.tex, smokeB: this.tex.b.tex },
-			varyings: { vUV: 'vec2f', vP: 'vec4f', vRight: 'vec3f', vUp: 'vec3f', vVd: 'vec3f' },
+			varyings: { vUV: 'vec2f', vP: 'vec4f', vRight: 'vec3f', vUp: 'vec3f', vVd: 'vec3f', vC: 'vec4f' },
 			order: 23,
 			vertex: /* wgsl */`
 	let id = i32( v.instance );
@@ -68,6 +68,7 @@ export class Smoke {
 	let world = A.xyz + right * ( corner.x * R ) + up * ( corner.y * R );
 	o.vUV = corner;
 	o.vP = vec4f( B.x, B.z, B.w, dist );
+	o.vC = vec4f( A.xyz, A.w );
 	o.vRight = right; o.vUp = up; o.vVd = Vd;
 	v.useWorld = true;
 	v.worldPos = select( vec3f( 0.0, -1e5, 0.0 ), world, B.y > 0.5 );
@@ -91,6 +92,7 @@ export class Smoke {
 	let erode = 0.62 + age * 1.1;
 	var T = 1.0;
 	var acc = vec3f( 0.0 );
+	let C = in.vs.vC; let rgt = in.vs.vRight; let upv = in.vs.vUp; let vdv = in.vs.vVd;
 	let N = 3;
 	let stepL = 2.0 * z0 / f32( N );
 	let jitter = fract( sin( dot( q * 173.0 + seed * 91.0, vec2f( 12.9898, 78.233 ) ) ) * 43758.5453 );
@@ -98,19 +100,20 @@ export class Smoke {
 		let zz = z0 - ( f32( i ) + jitter ) * stepL;
 		let p = vec3f( q, zz );
 		let rr = dot( p, p );
-		let core = sat( 1.0 - rr );
-		let n = smokeFbm( p * 1.5 + sd + vec3f( t, -t * 0.7, t * 0.4 ) );
-		let d = pow( sat( core * 1.25 - ( 1.0 - n ) * erode ), 1.4 ) * dens * ( 1.0 + young * 0.3 );
+		let core = sat( ( exp( - rr * 3.2 ) - 0.04 ) * 1.05 );
+		let wp = C.xyz + ( rgt * p.x + upv * p.y + vdv * p.z ) * C.w;
+		let n = smokeFbmLite( wp * 1.0 + vec3f( t, -t * 0.7, t * 0.4 ) );
+		let d = core * sat( 0.6 + ( n - 0.3 ) * ( 0.9 + age * 2.0 ) ) * dens * ( 1.0 + young * 0.3 );
 		if ( d > 0.002 ) {
 			// two taps toward the sun: self shadowing
 			let pa = p + Ll * 0.45; let pb = p + Ll * 0.95;
-			let da = sat( sat( 1.0 - dot( pa, pa ) ) * 1.5 - ( 1.0 - smokeFbmLite( pa * 1.5 + sd + vec3f( t, -t * 0.7, t * 0.4 ) ) ) * erode );
-			let db = sat( sat( 1.0 - dot( pb, pb ) ) * 1.5 - ( 1.0 - smokeFbmLite( pb * 1.5 + sd + vec3f( t, -t * 0.7, t * 0.4 ) ) ) * erode );
+			let da = exp( - dot( pa, pa ) * 3.2 );
+			let db = exp( - dot( pb, pb ) * 3.2 );
 			let shade = exp( - ( da + db ) * dens * 0.8 );
-			let albedo = mix( vec3f( 0.96, 0.96, 0.95 ), vec3f( 0.66, 0.65, 0.62 ), sat( age * 1.3 ) );
+			let albedo = mix( vec3f( 0.96, 0.96, 0.95 ), vec3f( 0.74, 0.72, 0.66 ), sat( age * 1.3 ) );
 			let amb = frame.skyIrradiance * ( 0.8 + 0.3 * smoothstep( -0.6, 0.8, p.x * Ll.x * 0.0 + dot( p, vec3f( 0.0, 1.0, 0.0 ) ) ) ) * 0.34;
 			let light = frame.sunColor * shade * phase * 0.34 + amb;
-			let ext = d * stepL * 1.1;
+			let ext = d * stepL * 3.6;
 			let tr = exp( - ext );
 			acc += T * ( 1.0 - tr ) * albedo * light;
 			T *= tr;
@@ -122,7 +125,7 @@ export class Smoke {
 	s.emissive = vec3f( 0.0 );
 	s.alpha = a;
 `,
-			output: 'r.color = vec4f( s.albedo, s.alpha );',
+			output: 'r.color = vec4f( s.albedo, s.alpha ); r.mask = vec4f( s.alpha, 0.0, 0.0, s.alpha );',
 		} );
 		this.mesh = mesh;
 		this.material = material;
@@ -195,13 +198,26 @@ export class Smoke {
 	padBlast( position ) {
 
 		const v = new Vector3(), p = new Vector3();
+		// a rolling ring: many small puffs thrown out along the ground with swirl, rising where they slow
+		for ( let i = 0; i < 260; i ++ ) {
+
+			const a = this.rand() * Math.PI * 2;
+			const sp = 0.5 + Math.pow( this.rand(), 1.6 ) * 4.2;
+			const sw = ( this.rand() - 0.5 ) * 1.6;
+			v.set( Math.cos( a ) * sp - Math.sin( a ) * sw, 0.05 + this.rand() * 0.55 * ( 1 - sp / 5 ), Math.sin( a ) * sp + Math.cos( a ) * sw );
+			p.copy( position ).add( new Vector3( Math.cos( a ) * 0.1 * this.rand(), 0.03 + this.rand() * 0.3, Math.sin( a ) * 0.1 * this.rand() ) );
+			this._spawn( p, v, { life: 5 + this.rand() * 4, r0: 0.08, r1: 0.22 + this.rand() * 0.45, dens: 0.5 + this.rand() * 0.3, hot: 0.4 } );
+
+		}
+
+		// a low, wide skirt of larger soft puffs that rolls out along the grass and thins as it spreads
 		for ( let i = 0; i < 70; i ++ ) {
 
 			const a = this.rand() * Math.PI * 2;
-			const sp = 0.8 + this.rand() * 2.6;
-			v.set( Math.cos( a ) * sp, 0.15 + this.rand() * 0.5, Math.sin( a ) * sp );
-			p.copy( position ).add( new Vector3( Math.cos( a ) * 0.05, 0.02, Math.sin( a ) * 0.05 ) );
-			this._spawn( p, v, { life: 7, r0: 0.08, r1: 0.9 + this.rand() * 0.6, dens: 0.8, hot: 0.3 } );
+			const sp = 2 + this.rand() * 6.5;
+			v.set( Math.cos( a ) * sp, 0.03 + this.rand() * 0.2, Math.sin( a ) * sp );
+			p.copy( position ).add( new Vector3( Math.cos( a ) * 0.3, 0.1 + this.rand() * 0.2, Math.sin( a ) * 0.3 ) );
+			this._spawn( p, v, { life: 6 + this.rand() * 4, r0: 0.2, r1: 0.9 + this.rand() * 0.9, dens: 0.28 + this.rand() * 0.2, hot: 0.2 } );
 
 		}
 

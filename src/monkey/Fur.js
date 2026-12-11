@@ -42,10 +42,6 @@ const VERTEX_POST = /* wgsl */`
 
 // hash helpers and the strand test, then Kajiya-Kay lighting added as emission
 const SURFACE = /* wgsl */`
-	let uvS = in.uv * mat.furStrands;
-	let cell = floor( uvS );
-	let h1 = fract( sin( dot( cell, vec2f( 127.1, 311.7 ) ) ) * 43758.5453 );
-	let h2 = fract( sin( dot( cell, vec2f( 269.5, 183.3 ) ) ) * 43758.5453 );
 	let fm = textureSample( chFur, smpAnisoRepeat, in.uv );
 	let H = in.vs.vShell;
 	// slow clumping noise: neighbouring strands share a tuft height and width
@@ -56,25 +52,52 @@ const SURFACE = /* wgsl */`
 	let c01 = fract( sin( dot( ci + vec2f( 0.0, 1.0 ), vec2f( 12.9, 78.2 ) ) ) * 43758.5 );
 	let c11 = fract( sin( dot( ci + vec2f( 1.0, 1.0 ), vec2f( 12.9, 78.2 ) ) ) * 43758.5 );
 	let clump = mix( mix( c00, c10, cu.x ), mix( c01, c11, cu.x ), cu.y );
-	let strandLen = fm.r * ( 0.55 + 0.45 * h1 ) * ( 0.8 + 0.3 * clump );
-	let live = f32( h2 < fm.g );
-	let local = fract( uvS ) - vec2f( 0.5, 0.5 );
+	// smooth warp of the strand grid breaks the straight comb lines; density jitter follows the clump noise
+	let warp = vec2f( mix( c00, c11, cu.x ) - 0.5, mix( c10, c01, cu.y ) - 0.5 ) * 3.2;
+	let uv0 = in.uv * mat.furStrands + warp;
+	// per-strand tilt: the root cell picks a random lean, and the lookup cell is shifted back along it with shell height
+	let cell0 = floor( uv0 );
+	let t1 = fract( sin( dot( cell0, vec2f( 57.3, 141.7 ) ) ) * 43758.5453 );
+	let t2 = fract( sin( dot( cell0, vec2f( 231.1, 19.9 ) ) ) * 43758.5453 );
+	let uvS = uv0 - ( vec2f( t1, t2 ) - 0.5 ) * 1.7 * H;
+	let cell = floor( uvS );
+	let h1 = fract( sin( dot( cell, vec2f( 127.1, 311.7 ) ) ) * 43758.5453 );
+	let h2 = fract( sin( dot( cell, vec2f( 269.5, 183.3 ) ) ) * 43758.5453 );
+	let h3 = fract( sin( dot( cell, vec2f( 91.7, 53.3 ) ) ) * 43758.5453 );
+	let h4 = fract( sin( dot( cell, vec2f( 17.3, 211.9 ) ) ) * 43758.5453 );
+	// flyaway strands: only in the wisp zone (fur_map B), a sparse share that is longer, thinner and fainter
+	// fur_map B: below 0.5 the flyaway zone (head frame), from 0.5 up the buff share of the body collar
+	let wz = select( fm.b * 2.0, 0.0, fm.b >= 0.5 );
+	let cm = select( 0.0, ( fm.b - 0.5 ) * 2.0, fm.b >= 0.5 );
+	let isWisp = f32( h3 < 0.16 ) * f32( wz > 0.05 );
+	let lenLim = mix( 1.0, 0.4, wz * ( 1.0 - isWisp ) );
+	let strandLen = 0.85 * ( 0.7 + 0.6 * h1 ) * ( 0.9 + 0.2 * clump ) * lenLim;
+	let live = f32( h2 < fm.g * ( 0.72 + 0.5 * clump ) * ( 0.85 + 0.3 * h4 ) );
+	let local = fract( uvS ) - vec2f( 0.5, 0.5 ) - ( vec2f( h1, h4 ) - 0.5 ) * 0.5;
 	let rad = length( local ) * 2.0;
-	let thick = mix( 0.8, 0.08, pow( H, 0.7 ) ) * ( 0.8 + 0.4 * clump );
-	let rootLen = fm.r * mat.furMax;
+	let thick = mix( 0.8, 0.08, pow( H, 0.7 ) ) * ( 0.8 + 0.4 * clump ) * mix( 1.0, 0.5, isWisp );
 	// the shell shows the strand while its height fraction is within the strand's share of the fur_map length
-	let keep = live * f32( H * fm.r <= strandLen ) * f32( rad < thick ) * f32( fm.r > 0.01 );
+	let keep = live * f32( H <= strandLen ) * f32( rad < thick ) * f32( fm.r > 0.01 );
 	// taper: the share of strands still alive falls toward the tip, and grazing views drop the outer shells
 	let Vg = normalize( in.V );
 	let edge = 1.0 - clamp( abs( dot( normalize( s.normal ), Vg ) ), 0.0, 1.0 );
 	let dither = fract( sin( dot( cell + vec2f( H * 7.3, H * 3.1 ), vec2f( 41.3, 289.1 ) ) ) * 43758.5 );
 	let taper = f32( dither < 1.0 - 0.8 * pow( H, 1.6 ) );
 	let grazing = f32( H <= 1.0 - 0.55 * edge * edge * ( 0.5 + h1 ) );
-	s.alpha = keep * taper * grazing;
+	// wisps are fainter: a share of their shells drops out
+	let wispFade = mix( 1.0, f32( dither < 0.6 ), isWisp );
+	s.alpha = keep * taper * grazing * wispFade;
 	// colour: root darker, tip lighter, per-strand tint
 	let tint = 0.85 + 0.3 * h1;
 	let ao = mix( mix( 1.0, 0.28, smoothstep( 0.04, 0.35, fm.r ) ), 1.0, pow( H, 0.7 ) );
 	s.albedo = s.albedo * tint * ao * mix( 1.0, 1.18, H * H );
+	s.albedo = mix( s.albedo, vec3f( 0.95, 0.9, 0.8 ), 0.45 * isWisp );
+	// collar transition: each strand takes pure buff or pure brown by a noise threshold, so the edge reads as mixed fur
+	let h5 = fract( sin( dot( cell, vec2f( 5.7, 171.3 ) ) ) * 43758.5453 );
+	let pickBuff = f32( mix( h5, clump, 0.3 ) < cm );
+	let mixAmt = clamp( 4.0 * cm * ( 1.0 - cm ), 0.0, 1.0 );
+	let strandCol = mix( vec3f( 0.102, 0.043, 0.019 ), vec3f( 0.608, 0.462, 0.270 ), pickBuff ) * tint * ao * mix( 1.0, 1.18, H * H );
+	s.albedo = mix( s.albedo, strandCol, mixAmt );
 	s.roughness = 0.75;
 	s.metalness = 0.0;
 	// Kajiya-Kay: highlight from the strand tangent

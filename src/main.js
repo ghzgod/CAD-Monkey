@@ -1,5 +1,7 @@
 import './ui/app.css';
 import { App } from './ui/App.js';
+import { FieldScreen } from './ui/fieldscreen.js';
+import { Buddy } from './buddy/Buddy.js';
 
 // URLs that depend on the deploy base ( a subpath on GitHub Pages ) are built here, never written as /paths
 const BASE = new URL( import.meta.env.BASE_URL, document.baseURI ).href; // absolute: a url() inside a custom property resolves against the stylesheet that uses it
@@ -12,18 +14,12 @@ document.head.appendChild( style );
 const app = new App( document.getElementById( 'app' ), document.getElementById( 'stage' ) );
 window.cadMonkey = window.cadMonkey || {};
 window.cadMonkey.app = app;
+if ( ! /[?&]buddy=0/.test( location.search ) ) new Buddy(); // ?buddy=0 leaves him out ( test pages )
 
-// The field half replaces this. Until it does: log the hand-off and show a placeholder.
-if ( ! window.cadMonkey.goToField ) {
-
-	window.cadMonkey.goToField = ( model, spec, launch ) => {
-
-		console.log( 'cadMonkey.goToField (stub)', { file: model.fileName, motor: launch.motorId, seed: launch.seed } );
-		app.showPlaceholder( model, spec, launch );
-
-	};
-
-}
+const fieldScreen = new FieldScreen( app );
+app.fieldScreen = fieldScreen;
+window.cadMonkey.fieldScreen = fieldScreen;
+window.cadMonkey.goToField = ( model, spec, launch ) => fieldScreen.enter( model, spec, launch );
 
 app.readyPromise = app.init();
 app.readyPromise.catch( ( e ) => console.error( 'init failed', e ) );

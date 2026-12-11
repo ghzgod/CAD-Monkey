@@ -568,7 +568,11 @@ export function flyRocket(s) {
       const ke = 0.5 * props(motorMass(t), true).m * vland * vland;
       ev('landing', t);
       s.landingSpeed = vland;
-      if (ke > landCap) fail('landingDamage', t, [], `Landing at ${vland.toFixed(1)} m/s (${ke.toFixed(1)} J) exceeds what the printed shell absorbs (${landCap.toFixed(1)} J)`);
+      if (!deployed && !noChute) fail('noDeploy', t, [], Number.isFinite(tEject) ? `Landed at ${t.toFixed(1)} s, before the ejection charge at ${tEject.toFixed(1)} s; pick a shorter delay or open at the top` : 'Landed before the parachute opened');
+      if (ke > landCap) {
+        const d = ke.toFixed(1) === landCap.toFixed(1) ? 2 : 1;
+        fail('landingDamage', t, [], `Landing at ${vland.toFixed(1)} m/s (${ke.toFixed(d)} J) exceeds what the printed shell absorbs (${landCap.toFixed(d)} J)`);
+      }
       sampleFlight(t, true);
       break;
     }

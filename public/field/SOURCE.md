@@ -33,8 +33,29 @@ at run time, so the app works under a GitHub Pages subpath.
 
 See clouds/LICENSING.md.
 
+## Trees (generated locally)
+
+trees/trees_albedo.jpg, trees/trees_hint.png, trees/trees.json: ten photographic tree cut-outs packed in a 4 x 3 atlas of
+512 px cells (hackberry, Osage orange, Siberian elm, bur oak, cottonwood, two more hackberry/oak, two junipers).
+
+- Generated on the local ComfyUI server (no cloud service), checkpoint juggernautXL_juggXIByRundiffusion (SDXL),
+  1024 x 1024, 28 steps, cfg 5, seeds 101 to 109 and 201 to 205.
+- Prompt: "photograph of a single isolated <species> tree [in full summer leaf, lush green foliage], side view, midday
+  sun, entire tree in frame with margin, plain pure white seamless background, no ground, no shadow, sharp detail,
+  professional nature photography". Negative: "ground, grass, sky, clouds, shadow, people, text, watermark, cropped,
+  yellow leaves, autumn, bare branches, winter".
+- Cut-out: chroma key against the white backdrop (alpha from the distance to white, colour un-premultiplied), grey
+  ground and shadow remnants removed, largest connected crown kept, interior gaps filled with dark foliage so distant
+  mips keep coverage. Yellow generations were hue-turned toward green.
+- Hint: trees_hint.png stores the normal xy (r, g) of a dome from the blurred coverage plus luminance relief, and the
+  coverage in b. The albedo has the crown-interior exposure baked in.
+- The images are output of the local model run (no third-party photographs). The checkpoint is an SDXL derivative; its
+  own licence terms were not re-checked here.
+- The server returns image bytes only inline, so the outputs were copied off the host's ComfyUI output folder with scp
+  (the one ssh gap, since the gateway cannot hand over files).
+
 ## Not used
 
 Poly Haven's CC0 tree models (https://polyhaven.com/models/nature) contain no temperate deciduous species
 (fir_tree_01, pine_tree_01, island_tree_01..03, jacaranda_tree, tree_small_02 are conifer, tropical or savanna),
-so the procedural oak and ash crowns stay.
+so the trees are generated instead (above); the procedural crowns remain only for shrubs.

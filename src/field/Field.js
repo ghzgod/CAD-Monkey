@@ -250,7 +250,10 @@ export class Field {
 		const nightAmb = 0.012 * G.night.value;
 		const oc = this.overcastLevel || 0;
 		const lumI = irr[ 0 ] * 0.2126 + irr[ 1 ] * 0.7152 + irr[ 2 ] * 0.0722;
-		G.skyIrradiance.value.setRGB( MathUtils.lerp( irr[ 0 ], lumI * 1.5, oc ) + nightAmb * 0.6, MathUtils.lerp( irr[ 1 ], lumI * 1.55, oc ) + nightAmb * 0.7, MathUtils.lerp( irr[ 2 ], lumI * 1.62, oc ) + nightAmb );
+		// low sun: the dome lights the ground far more than the bare irradiance integral says (scattered
+		// light from the whole bright horizon band), so lift it as the sun nears and passes the horizon
+		const low = 1 + 1.4 * MathUtils.smoothstep( - sunTrue.y, - 0.12, 0.06 ) * ( 1 - oc );
+		G.skyIrradiance.value.setRGB( MathUtils.lerp( irr[ 0 ] * low, lumI * 1.5, oc ) + nightAmb * 0.6, MathUtils.lerp( irr[ 1 ] * low, lumI * 1.55, oc ) + nightAmb * 0.7, MathUtils.lerp( irr[ 2 ] * low, lumI * 1.62, oc ) + nightAmb );
 		const lumH = ( a.horizon[ 0 ] * 0.2126 + a.horizon[ 1 ] * 0.7152 + a.horizon[ 2 ] * 0.0722 ) * 0.5;
 		G.horizonColor.value.setRGB( MathUtils.lerp( a.horizon[ 0 ], lumH, oc ), MathUtils.lerp( a.horizon[ 1 ], lumH, oc ), MathUtils.lerp( a.horizon[ 2 ], lumH * 1.04, oc ) );
 
@@ -607,7 +610,7 @@ export class Field {
 		}
 
 		// the temporal upscaler smears transparent effects that carry no motion vectors: FXAA while a smoke trail is alive
-		const wantAA = this.smoke.live > 0 ? 'fxaa' : 'taa';
+		const wantAA = 'taa';
 		if ( this.post.aaMode !== wantAA && ! this.forceAA ) this.post.aaMode = wantAA;
 		this.post.beginFrame();
 		this.underwater.updateCamera( this.camera );

@@ -9,7 +9,8 @@ import { createCanopyMaterial, createCanopyBakeMaterials, impostorColor, uCanopy
 import { ImpostorAtlas, buildImpostorQuad } from './vegetation/Impostors.js';
 import { LeafAtlas } from './vegetation/LeafTextures.js';
 import { WORLD } from './WorldLayout.js';
-import { getAerialSites } from './terrain/Aerial.js';
+import { getAerialSites, getAerialTrees } from './terrain/Aerial.js';
+import { PhotoTrees } from './vegetation/PhotoTrees.js';
 
 // Meadow vegetation, ported from Tidewater's Vegetation.js: the instanced canopy trees and shrubs
 // (near geometry, octahedral impostors beyond) and the camera-following grass field. The island's
@@ -152,7 +153,6 @@ export class Vegetation {
 		this.materials = [ canopyMat, impostorMat ];
 		this.types = [];
 		const canopyRecs = [
-			...recs.trees.map( ( r ) => ( { ...r, qr: TREE_NEAR + 10 } ) ),
 			...recs.shrubs.map( ( r ) => ( { ...r, qr: SHRUB_NEAR + 10 } ) ),
 		];
 		this.canopy = new VegType( 'canopy', canopyRecs, {
@@ -163,6 +163,17 @@ export class Vegetation {
 		this.types.push( this.canopy );
 		for ( const m of this.canopy.meshes ) { this.group.add( m ); m.renderOrder = 1; }
 		for ( const m of this.canopy.far.meshes ) m.renderOrder = 2;
+		// trees: photographic impostor cards (the procedural crowns above stay as the shrub set)
+		const treeData = getAerialTrees();
+		if ( treeData ) {
+
+			const rr = mulberry32( 77 );
+			this.photoTrees = new PhotoTrees( treeData, recs.trees.map( ( r ) => ( { x: r.x, y: r.y, z: r.z, h: 15 * r.s * r.sy * ( 0.9 + rr() * 0.5 ) } ) ), rr );
+			this.photoTrees.mesh.renderOrder = 1;
+			this.group.add( this.photoTrees.mesh );
+
+		}
+
 		this.renderer = true;
 		this.grass = new GrassField( { terrain, mask } );
 		for ( const m of this.grass.meshes ) this.group.add( m );

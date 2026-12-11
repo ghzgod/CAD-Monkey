@@ -7,7 +7,7 @@ import bmesh
 import math
 import os
 import sys
-from mathutils import Vector
+from mathutils import Vector, kdtree
 import numpy as np
 import json
 
@@ -190,7 +190,7 @@ bpy.ops.object.shade_smooth()
 # Head frame: centre HC, the face looks toward -Y (Blender), up is +Z. Round cranium, short flat face, the muzzle
 # protruding about 15 percent of head length, brow ridge over forward-facing eyes in shallow sockets.
 HC = Vector((0.0, -0.222, 0.295))
-EYE_X, EYE_Z = 0.0135, 0.006
+EYE_X, EYE_Z = 0.0115, 0.006
 EYES_ON = False
 HR = (0.040, 0.046, 0.044)  # cranium radii x, y, z
 
@@ -213,41 +213,58 @@ def head_point(d):
     x = HR[0] * dx
     y = HR[1] * dy
     z = HR[2] * dz
-    # lower face: a short flat muzzle block rather than a tube
-    mz = gauss(dz, -0.42, 0.34) * gauss(dx, 0.0, 0.42) * front
-    y -= 0.0145 * mz
-    x *= 1.0 - 0.18 * mz
-    z -= 0.004 * mz
-    # chin and jaw tuck
+    # lower face: a gentle taper toward the muzzle (the dome below carries the protrusion)
+    mz = gauss(dz, -0.40, 0.34) * gauss(dx, 0.0, 0.50) * front
+    y -= 0.0030 * mz
+    x *= 1.0 - 0.16 * mz
+    z -= 0.002 * mz
+    # chin and jaw tuck, face narrowing toward the chin (heart shape)
     z += 0.003 * sstep_(-0.55, -0.95, dz) * front
+    x *= 1.0 - 0.10 * sstep_(-0.25, -0.90, dz) * front
     # cheeks swell sideways
     ch = gauss(dz, -0.25, 0.4) * sstep_(0.2, 0.7, abs(dx)) * (1.0 - 0.5 * front)
-    x *= 1.0 + 0.10 * ch
+    x *= 1.0 + 0.14 * ch
     # flatten the face plane between the eyes and the mouth
     y += 0.003 * front * gauss(dx, 0.0, 0.5) * gauss(dz, 0.0, 0.5)
-    # brow ridge
-    br = gauss(dz, 0.30, 0.11) * front * gauss(dx, 0.0, 0.62)
-    y -= 0.0045 * br
-    z += 0.001 * br
-    # eye sockets
+    # muzzle as a tapered dome: narrow bridge from between the eyes, rounded nose tip, convex upper lip, rounded chin
+    y -= (
+        0.0016
+        * front
+        * gauss(x, 0.0, 0.0045)
+        * sstep_(0.008, -0.010, z)
+        * sstep_(-0.026, -0.018, z)
+    )
+    y -= 0.0042 * front * math.exp(-((x / 0.0062) ** 2 + ((z + 0.0185) / 0.0068) ** 2))
+    y -= 0.0058 * front * math.exp(-((x / 0.0105) ** 2 + ((z + 0.0270) / 0.0100) ** 2))
+    y -= 0.0020 * front * math.exp(-((x / 0.0080) ** 2 + ((z + 0.0405) / 0.0050) ** 2))
+    # lips: small mouth, groove with raised corners, convex upper lip, fuller lower lip
+    mw = (1.0 - sstep_(0.0065, 0.0100, abs(x))) * front
+    gz = z + 0.0275 - 0.0010 * (x / 0.008) ** 2
+    y += 0.0008 * gauss(gz, 0.0, 0.0016) * mw
+    y -= 0.0008 * gauss(gz, 0.0030, 0.0022) * mw
+    y -= 0.0007 * gauss(gz, -0.0045, 0.0026) * mw
+    # brow: no ridge, just a soft crease above each eye (below)
     for sx_ in (-1, 1):
-        eg = gauss(dx, 0.33 * sx_, 0.17) * gauss(dz, 0.10, 0.17) * front
-        y += 0.0042 * eg
-    # eyelids: a soft opening pushed back, ringed by raised upper and lower lids that overlap the eyeball edge
+        eg = gauss(dx, 0.29 * sx_, 0.17) * gauss(dz, 0.10, 0.17) * front
+        y += 0.0016 * eg
+    # eyelids: eye opening pushed back so the ball sits recessed, a hooded upper lid and a thinner lower lid
     if EYES_ON:
         for sx_ in (-1, 1):
-            rx = (x - EYE_X * sx_) / 1.3
+            rx = (x - EYE_X * sx_) / 1.25
             rz = z - EYE_Z
             r = math.hypot(rx, rz)
-            y += 0.0034 * sstep_(0.0062, 0.0036, r) * front
-            y -= gauss(r, 0.0066, 0.0019) * (0.0019 if rz > 0 else 0.0012) * front
-    # nose bridge ridge, small and flat
-    nb = gauss(dx, 0.0, 0.16) * gauss(dz, -0.12, 0.2) * front
-    y -= 0.0025 * nb
+            y += 0.0040 * sstep_(0.0125, 0.0055, r) * front
+            y -= (
+                gauss(r, 0.0090 if rz > 0 else 0.0098, 0.0030)
+                * (0.0018 if rz > 0 else 0.0008)
+                * front
+            )
+            if rz > 0:
+                y += 0.0004 * gauss(r, 0.0132, 0.0018) * front
     return Vector((x, y, z))
 
 
-EYE_R = 0.0058
+EYE_R = 0.0094
 # surface depth where the eye sits (lids off), found by sampling the sphere around the eye position
 _best = None
 for _a in range(0, 400):
@@ -288,10 +305,10 @@ HBOX = (
     Vector((max(c.x for c in hv), max(c.y for c in hv), max(c.z for c in hv))),
 )
 EYE_C = [
-    Vector((EYE_X * sx_, HC.y + EYE_Y0 - 0.0020 + EYE_R, HC.z + EYE_Z))
+    Vector((EYE_X * sx_, HC.y + EYE_Y0 + 0.0005 + EYE_R, HC.z + EYE_Z))
     for sx_ in (1, -1)
 ]
-EAR_C = [Vector((0.0385 * sx_, HC.y + 0.006, HC.z - 0.004)) for sx_ in (1, -1)]
+EAR_C = [Vector((0.0425 * sx_, HC.y + 0.012, HC.z + 0.002)) for sx_ in (1, -1)]
 
 
 def blob(name, loc, rad, scale=(1, 1, 1), seg=16):
@@ -311,7 +328,7 @@ eyes = []
 for c in EYE_C:
     eyes.append(blob("eye", c, EYE_R, seg=40))
 for c in EAR_C:
-    parts.append(blob("ear", c, 0.0115, (0.38, 0.85, 1.0), seg=18))
+    parts.append(blob("ear", c, 0.0135, (0.42, 0.78, 1.0), seg=20))
 # every eye vertex must sit inside the head bounds (no floating eyeballs)
 for o in eyes:
     for vv in o.data.vertices:
@@ -320,6 +337,18 @@ for o in eyes:
             "eye vertex outside head",
             tuple(w),
         )
+# exact keys of the eyeball vertices, so skin vertices that happen to lie near the sphere radius are never mistaken for eye
+_pts = [o.matrix_world @ vv.co for o in eyes for vv in o.data.vertices]
+EYE_TREE = kdtree.KDTree(len(_pts))
+for _i, _p in enumerate(_pts):
+    EYE_TREE.insert(_p, _i)
+EYE_TREE.balance()
+
+
+def eye_key(co):
+    return EYE_TREE.find(co)[2] < 2e-5
+
+
 parts += eyes
 for nm, loc, rad, sc in PALMS:
     parts.append(blob(nm, loc, rad, sc, seg=20))
@@ -333,6 +362,9 @@ bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.mesh.remove_doubles(threshold=0.0002)
 bpy.ops.object.mode_set(mode="OBJECT")
 me = body.data
+me.update()
+# the head and eyeballs were built as raw meshes (flat shaded); smooth-shade the joined mesh so the lids and cheeks do not facet
+me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
 me.update()
 _g = [(c.x, c.z, -c.y) for c in (HBOX[0], HBOX[1])]
 META = {
@@ -432,14 +464,85 @@ def vnoise(p, f):
     return (a * (1 - fy) + b * fy) * (1 - fz) + (cc * (1 - fy) + d * fy) * fz
 
 
-BROWN = (0.30, 0.19, 0.10)
-DARK = (0.13, 0.09, 0.06)
-CREAM = (0.80, 0.70, 0.53)
+BROWN = (0.353, 0.227, 0.149)
+DARK = (0.227, 0.153, 0.106)
+CREAM = (0.804, 0.710, 0.557)
 CAP = (0.06, 0.045, 0.035)
-PEACH = (0.72, 0.55, 0.45)
+PEACH = (0.750, 0.580, 0.490)
+MUZC = (0.715, 0.530, 0.450)
+NOSTRIL = (0.20, 0.12, 0.10)
+LIDC = (0.769, 0.604, 0.525)
+NOSEC = (0.620, 0.440, 0.370)
+LIPC = (0.66, 0.45, 0.40)
+FRAME = (0.95, 0.84, 0.64)
 DSKIN = (0.20, 0.135, 0.115)
 PALM = (0.44, 0.31, 0.27)
-TAILC = (0.15, 0.10, 0.065)
+TAILC = (0.227, 0.153, 0.106)
+
+
+def head_masks(u):
+    """Cap, bare-skin and wisp masks for a head-local point u: dark cap with a tufted peak, one continuous oval heart of
+    bare skin (wide at the eyes, narrow at the mouth) that blends into cream fur over about 4 mm."""
+    hx = abs(u.x)
+    bz = 0.032 - 0.009 * math.exp(-((hx / 0.010) ** 2))
+    bz = bz + (-0.016 - bz) * sstep(-0.016, 0.004, u.y)
+    cap = sstep(bz - 0.003, bz + 0.003, u.z)
+    w = 0.0235 - 0.0070 * sstep(0.006, 0.030, u.z)
+    w -= 0.0130 * sstep(0.006, -0.030, u.z)
+    inside = 1 - sstep(w - 0.0040, w, hx)
+    front_ok = sstep(-0.026, -0.0295, u.y) * sstep(-0.0445, -0.0385, u.z)
+    face = inside * (1 - cap) * front_ok
+    wisp = (
+        gauss(hx, 0.031, 0.007)
+        * sstep(-0.004, -0.020, u.y)
+        * sstep(-0.040, -0.028, u.z)
+        * sstep(0.024, 0.012, u.z)
+    )
+    return cap, face, wisp
+
+
+def head_bare(u):
+    """Lip band and nostril masks (no fur there). Nostrils are commas opening down and outwards."""
+    hx = abs(u.x)
+    gz = u.z + 0.0275 - 0.0010 * (hx / 0.008) ** 2
+    lip = (1 - sstep(0.0065, 0.0100, hx)) * sstep(0.0050, 0.0028, abs(gz - 0.0004))
+    lip *= sstep(-0.034, -0.038, u.y)
+    a = hx - 0.0036
+    b = u.z + 0.0182
+    along = a * 0.55 - b * 0.83
+    across = a * 0.83 + b * 0.55
+    dn = math.hypot(along / 0.0028, across / 0.0012)
+    nos = sstep(1.0, 0.55, dn) * sstep(-0.036, -0.040, u.y)
+    return lip, nos
+
+
+def head_colour(p):
+    """Head skin and hood colour at a surface point, evaluated per texel (vertex spacing is too coarse for lids, nostrils, lips)."""
+    u = p - HC
+    hx = abs(u.x)
+    cap, face, _ = head_masks(u)
+    col = lerp3(FRAME, CAP, cap)
+    skin = lerp3(PEACH, MUZC, sstep(-0.004, -0.018, u.z))
+    col = lerp3(col, skin, face)
+    for ec in EYE_C:
+        d_ = math.hypot(u.x - (ec.x - HC.x), u.z - (ec.z - HC.z))
+        rz = u.z - (ec.z - HC.z)
+        # soft crease shadow right above each eye, a faint lower-lid line
+        up = sstep(0.0, 0.004, rz)
+        crease = math.exp(-(((d_ - EYE_R * 1.45) / (EYE_R * 0.32)) ** 2)) * face
+        socket = math.exp(-(((d_ - EYE_R * 1.2) / (EYE_R * 0.9)) ** 2)) * face
+        # the same skin tone, a little darker (about -10 percent value), never grey
+        k_ = 1.0 - 0.10 * socket - 0.05 * crease * up
+        col = tuple(c_ * k_ for c_ in col)
+    # darker nose tip pad that ends the narrow bridge
+    tip = math.exp(-((hx / 0.0060) ** 2 + ((u.z + 0.0185) / 0.0068) ** 2)) * face
+    col = lerp3(col, NOSEC, 0.5 * tip)
+    lip, nos = head_bare(u)
+    gz = u.z + 0.0275 - 0.0010 * (hx / 0.008) ** 2
+    col = lerp3(col, LIPC, 0.55 * lip * face)
+    col = lerp3(col, (0.42, 0.26, 0.22), 0.5 * sstep(0.0013, 0.0004, abs(gz)) * lip)
+    col = lerp3(col, NOSTRIL, nos)
+    return col
 
 
 def fam(name):
@@ -466,15 +569,20 @@ for vert in me.vertices:
         col = lerp3(TAILC, BROWN, 0.25 + 0.2 * sstep(0.5, 0.55, p[1]))
     elif f in ("forearm", "thigh", "shin"):
         col = DARK
-    # pale shoulders and chest: cream mantle
-    mantle = sstep(-0.075, -0.125, p[1]) * sstep(0.12, 0.18, p[2])
+    # buff-cream collar only: throat, upper chest and shoulder caps, ending about a third of the way down the torso
+    # and fading over about 18 mm through a mottled noise edge; belly and everything below is brown
+    m1 = vnoise(n_, 45)
+    m2 = vnoise(n_, 130)
+    jy = (m1 - 0.5) * 0.050 + (m2 - 0.5) * 0.024
+    jz = (m2 - 0.5) * 0.040 + (m1 - 0.5) * 0.016
+    mantle = sstep(-0.020 + jy, -0.062 + jy, p[1]) * sstep(0.205 + jz, 0.245 + jz, p[2])
     if f in ("upperarm", "clavicle"):
-        mantle = max(mantle, 0.9 * sstep(0.15, 0.19, p[2]))
+        mantle = max(mantle, 0.9 * sstep(0.190 + jz, 0.222 + jz, p[2]))
     if f in ("neck",):
         mantle = 1.0
     cream_amt = mantle
     if f in ("forearm", "hand", "fingers", "thumb"):
-        cream_amt *= 0.0 if p[2] < 0.07 else 0.5
+        cream_amt = 0.0
     col = lerp3(col, CREAM, cream_amt)
     furlen, dens, rgh = 0.55, 1.0, 0.82
     if f in ("thigh", "shin"):
@@ -486,66 +594,37 @@ for vert in me.vertices:
     # head, in head-local coordinates (u): cap, bare face disc, eyes, nostrils, mouth, ears
     u = p - HC
     face = 0.0
-    hd_e = (u.x / 0.052) ** 2 + (u.y / 0.058) ** 2 + (u.z / 0.054) ** 2
+    wisp_v = 0.0
+    in_head_v = False
+    lift = 0.0
+    hd_e = 9.0
+    hd_e = (u.x / 0.056) ** 2 + (u.y / 0.070) ** 2 + (u.z / 0.058) ** 2
     if hd_e < 1.0 and p[1] < -0.178:
         hx = abs(u.x)
-        # hood: dark cap from the brow back over the crown, dipping to a widow's peak on the forehead
-        bz = 0.020 - 0.013 * math.exp(-((hx / 0.011) ** 2))
-        bz = bz + (-0.016 - bz) * sstep(-0.016, 0.004, u.y)
-        cap = sstep(bz - 0.003, bz + 0.003, u.z)
-        col = lerp3(CREAM, CAP, cap)
-        furlen = 0.30 + 0.25 * (1 - cap)
-        # bare peach-tan face disc around the eyes, nose and mouth
-        face = (
-            sstep(-0.026, -0.0295, u.y)
-            * (1 - cap)
-            * (1 - sstep(0.0215, 0.0245, hx))
-            * sstep(-0.0455, -0.0425, u.z)
-        )
-        col = lerp3(col, PEACH, face)
-        # fur fades out over about 3 mm, leaving a few short sparse hairs at the edge
-        furlen = furlen * (1 - face) * 0.7
-        dens = (1.0 - face) * 0.8
+        cap, face, wisp = head_masks(u)
+        col = head_colour(p)
+        in_head_v = True
+        lift = cap * sstep(-0.006, -0.026, u.y) * sstep(0.040, 0.026, u.z)
+        furlen = 0.22 + 0.40 * cap * (1 + 0.15 * lift) + 0.30 * wisp
+        furlen = furlen * (1 - face)
+        dens = 1.0 - 0.85 * face
         rgh = 0.82 - 0.22 * face
-        # darker lids ring the eyes
-        for ec in EYE_C:
-            de = (p - ec).length
-            lid = sstep(EYE_R * 3.4, EYE_R * 1.3, de) * sstep(-0.026, -0.036, u.y)
-            col = lerp3(col, (0.60, 0.45, 0.37), 0.35 * lid)
-        # nostrils: small, wide-set, facing sideways
-        dn = math.hypot(hx - 0.0085, (u.y + 0.0455) * 0.9, (u.z + 0.0185) * 1.25)
-        if dn < 0.0042 and u.y < -0.036:
-            col = (0.055, 0.035, 0.03)
-            furlen, dens, rgh = 0.0, 0.0, 0.5
-        # mouth line
-        if (
-            u.y < -0.034
-            and hx < 0.016
-            and abs(u.z + 0.0285 + 0.0012 * (hx / 0.016) ** 2) < 0.0013
-        ):
-            col = lerp3(col, (0.16, 0.08, 0.07), 0.85)
-            furlen = 0.0
+        lip, nos = head_bare(u)
+        if lip > 0.3 or nos > 0.3:
+            furlen, dens = 0.0, 0.0
+        wisp_v = wisp
     for ec in EYE_C:
         rel = p - ec
-        if abs(rel.length - EYE_R) < 0.0004:
-            # iris, pupil and sclera by the angle from the gaze axis (straight ahead, -Y)
-            cs = -rel.y / rel.length
-            if cs > 0.965:
-                col = (0.012, 0.008, 0.006)
-            elif cs > 0.74:
-                t_ = (cs - 0.74) / 0.225
-                col = lerp3(
-                    (0.11, 0.05, 0.02), (0.42, 0.22, 0.07), math.sin(t_ * 2.6) ** 2
-                )
-            else:
-                col = (0.60, 0.53, 0.44)
-            furlen, dens, rgh = 0.0, 0.0, 0.04
+        if eye_key(p):
+            col = (0.10, 0.045, 0.02)  # replaced per texel by iris_colour
+            furlen, dens, rgh = 0.0, 0.0, 0.5
     for ec in EAR_C:
         de = math.hypot((p[0] - ec.x) * 2.4, (p[1] - ec.y) * 1.1, p[2] - ec.z)
-        if de < 0.0125:
-            col = lerp3(col, (0.42, 0.30, 0.26), 0.7)
-            furlen = min(furlen, 0.16)
-            dens = 0.7
+        if de < 0.0150:
+            col = lerp3(col, (0.74, 0.55, 0.48), 0.9)
+            furlen = min(furlen, 0.03)
+            dens = 0.3
+            rgh = 0.6
     # five dark digits on every hand and foot
     in_hand = p[1] < -0.128 and p[2] < 0.030 and abs(p[0]) > 0.035
     in_foot = 0.082 < p[1] < 0.140 and p[2] < 0.030 and abs(p[0]) > 0.030
@@ -558,8 +637,8 @@ for vert in me.vertices:
         col = lerp3(col, PALM, 0.85 * sstep(0.0085, 0.0055, p[2]))
         furlen, dens, rgh = 0.05, 0.3, 0.6
     # tail tip fades pale-brown
-    mot = 0.88 + 0.24 * nz
-    if face > 0.5:
+    mot = 1.0 + 0.16 * (0.65 * vnoise(n_, 50) + 0.35 * vnoise(n_, 140) - 0.5)
+    if hd_e < 1.0 and p[1] < -0.178:
         mot = 1.0
     col = tuple(max(0.0, min(1.0, c * mot)) for c in col)
     albedo.data[vert.index].color = (*s2l(col), 1.0)
@@ -570,6 +649,8 @@ for vert in me.vertices:
         base = -base
     d = (base + Vector((0, 0, -0.35))).normalized()
     nrm = vert.normal
+    if lift > 0.0:
+        d = (d + Vector((0, -0.2, 1.0)) * 1.5 * lift).normalized()
     d = d - nrm * d.dot(nrm)
     if d.length < 1e-4:
         d = base
@@ -584,18 +665,84 @@ for vert in me.vertices:
     furp.data[vert.index].color = (
         max(0, min(1, furlen * clump)),
         dens,
-        0.5 + 0.5 * (0.6 + 0.4 * nz),
+        0.49 * max(0.0, min(1.0, wisp_v)) if in_head_v else 0.5 + 0.5 * cream_amt,
         1.0,
     )
     rough.data[vert.index].color = (rgh, rgh, rgh, 1.0)
 
+
 # ------------------------------------------------------------------ UVs
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.mode_set(mode="EDIT")
-bpy.ops.mesh.select_all(action="SELECT")
+bm_ = bmesh.from_edit_mesh(me)
+bm_.faces.ensure_lookup_table()
+
+
+def in_head(co):
+    u_ = co - HC
+    return (u_.x / 0.056) ** 2 + (u_.y / 0.070) ** 2 + (
+        u_.z / 0.058
+    ) ** 2 < 1.0 and co.y < -0.178
+
+
+def is_eye(co):
+    return eye_key(co)
+
+
+def is_ear(co):
+    return any(
+        math.hypot((co.x - ec_.x) * 2.4, (co.y - ec_.y) * 1.1, co.z - ec_.z) < 0.0150
+        for ec_ in EAR_C
+    )
+
+
+# eyeballs and ears keep their own islands (a shared chart would overlap the skin texels around the eyes)
+head_faces = [
+    f_
+    for f_ in bm_.faces
+    if all(in_head(vv_.co) for vv_ in f_.verts)
+    and not all(is_eye(vv_.co) for vv_ in f_.verts)
+    and not all(is_ear(vv_.co) for vv_ in f_.verts)
+]
+head_set = set(f_.index for f_ in head_faces)
+eye_set = set(f_.index for f_ in bm_.faces if all(is_eye(vv_.co) for vv_ in f_.verts))
+bpy.ops.mesh.select_all(action="DESELECT")
+for f_ in bm_.faces:
+    f_.select_set(f_.index not in head_set and f_.index not in eye_set)
+bm_.select_flush(True)
+bmesh.update_edit_mesh(me)
+# body: smart project and pack into the lower 62 percent of the atlas
 bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0.004)
 bpy.ops.uv.average_islands_scale()
 bpy.ops.uv.pack_islands(margin=0.004)
+bm_ = bmesh.from_edit_mesh(me)
+bm_.faces.ensure_lookup_table()
+uvl = bm_.loops.layers.uv.verify()
+zlo = min(vv_.co.z for f_ in bm_.faces if f_.index in head_set for vv_ in f_.verts)
+zhi = max(vv_.co.z for f_ in bm_.faces if f_.index in head_set for vv_ in f_.verts)
+for f_ in bm_.faces:
+    if f_.index in eye_set:
+        k_ = min(range(2), key=lambda i_: (f_.calc_center_median() - EYE_C[i_]).length)
+        for lp_ in f_.loops:
+            rel_ = lp_.vert.co - EYE_C[k_]
+            lp_[uvl].uv = (
+                0.83 + 0.05 + 0.047 * rel_.x / EYE_R,
+                0.70 + 0.14 * k_ + 0.047 * rel_.z / EYE_R,
+            )
+        continue
+    if f_.index not in head_set:
+        for lp_ in f_.loops:
+            lp_[uvl].uv = (lp_[uvl].uv.x * 0.99 + 0.005, lp_[uvl].uv.y * 0.62)
+        continue
+    # head: one continuous cylindrical chart around the head axis (face at the middle), 8 px per mm
+    th = [math.atan2(lp_.vert.co.x - HC.x, -(lp_.vert.co.y - HC.y)) for lp_ in f_.loops]
+    if max(th) - min(th) > math.pi:
+        th = [t_ + 2 * math.pi if t_ < -math.pi / 2 else t_ for t_ in th]
+    for lp_, t_ in zip(f_.loops, th):
+        uu = (t_ + math.pi) / (2 * math.pi + 0.5) * 0.80 + 0.01
+        vv = 0.64 + (lp_.vert.co.z - zlo) / (zhi - zlo) * 0.35
+        lp_[uvl].uv = (uu, vv)
+bmesh.update_edit_mesh(me)
 bpy.ops.object.mode_set(mode="OBJECT")
 me.calc_loop_triangles()
 print("TRIS", len(me.loop_triangles), "VERTS", len(me.vertices))
@@ -636,9 +783,83 @@ def bake_attr(attr, name, size, noncolor):
     return img
 
 
+def iris_colour(p):
+    """Eyeball texel: near-black pupil, dark brown streaked iris, limbal ring, no sclera. Uses only the (x, z) offset
+    from the eye centre so front and back faces of the ball paint the same texel identically."""
+    k_ = min(range(2), key=lambda i_: abs(p.x - EYE_C[i_].x))
+    rel = p - EYE_C[k_]
+    r = math.hypot(rel.x, rel.z) / EYE_R
+    ang = math.atan2(rel.z, rel.x)
+    streak = hash3(int(ang * 22.0 + 50), int(r * 6.0), 3)
+    streak2 = hash3(int(ang * 55.0 + 90), int(r * 10.0), 7)
+    col = lerp3((0.17, 0.10, 0.065), (0.227, 0.141, 0.094), sstep(0.30, 0.55, r))
+    ring = math.exp(-(((r - 0.66) / 0.14) ** 2))
+    col = lerp3(col, (0.42, 0.24, 0.10), 0.7 * ring * (0.5 + 0.5 * streak))
+    col = lerp3(col, (0.30, 0.18, 0.09), 0.3 * streak2 * sstep(0.3, 0.5, r))
+    col = lerp3(col, (0.012, 0.008, 0.006), sstep(0.34, 0.26, r))
+    col = lerp3(col, (0.05, 0.03, 0.02), sstep(0.78, 0.92, r))
+    # small warm catch-light, upper left of the pupil
+    cd = math.hypot(rel.x / EYE_R + 0.30, rel.z / EYE_R - 0.34)
+    col = lerp3(col, (0.95, 0.88, 0.78), 0.9 * sstep(0.10, 0.05, cd))
+    return col
+
+
+def raster_head(img, size):
+    """Overwrite the head chart texels of a baked albedo with the per-texel head colour."""
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(size, size, 4)
+    uvd = me.uv_layers.active.data
+    tex = []
+    for tri in me.loop_triangles:
+        in_eye = tri.polygon_index in eye_set
+        if tri.polygon_index not in head_set and not in_eye:
+            continue
+        uv3 = [uvd[li].uv for li in tri.loops]
+        co3 = [me.vertices[vi].co for vi in tri.vertices]
+        xs = [q.x * size for q in uv3]
+        ys = [q.y * size for q in uv3]
+        x0, x1 = int(math.floor(min(xs))) - 1, int(math.ceil(max(xs))) + 1
+        y0, y1 = int(math.floor(min(ys))) - 1, int(math.ceil(max(ys))) + 1
+        d = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
+        if abs(d) < 1e-9:
+            continue
+        for yy in range(max(y0, 0), min(y1, size - 1) + 1):
+            for xx in range(max(x0, 0), min(x1, size - 1) + 1):
+                cx, cy = xx + 0.5, yy + 0.5
+                l0 = (
+                    (ys[1] - ys[2]) * (cx - xs[2]) + (xs[2] - xs[1]) * (cy - ys[2])
+                ) / d
+                l1 = (
+                    (ys[2] - ys[0]) * (cx - xs[2]) + (xs[0] - xs[2]) * (cy - ys[2])
+                ) / d
+                l2 = 1.0 - l0 - l1
+                if min(l0, l1, l2) < -0.02:
+                    continue
+                pos = co3[0] * l0 + co3[1] * l1 + co3[2] * l2
+                tex.append((yy, xx, iris_colour(pos) if in_eye else head_colour(pos)))
+    # the stored values may be display-encoded or linear: pick the encoding closest to the baked pixels
+    ys_ = np.array([t[0] for t in tex])
+    xs_ = np.array([t[1] for t in tex])
+    cols = np.array([t[2] for t in tex], dtype=np.float32)
+    old = px[ys_, xs_, :3]
+    lin = np.array(
+        [s2l(c) for c in cols[:: max(1, len(cols) // 400)]], dtype=np.float32
+    )
+    sub = old[:: max(1, len(cols) // 400)]
+    sel = (
+        np.abs(sub - cols[:: max(1, len(cols) // 400)]).mean()
+        <= np.abs(sub - lin).mean()
+    )
+    print("RASTER_HEAD texels", len(tex), "encoded" if sel else "linear")
+    if not sel:
+        cols = np.array([s2l(c) for c in cols], dtype=np.float32)
+    px[ys_, xs_, :3] = cols
+    img.pixels = px.ravel().tolist()
+
+
 body.select_set(True)
 imgs = {}
 imgs["albedo"] = bake_attr("albedo", "albedo", TEX, False)
+raster_head(imgs["albedo"], TEX)
 imgs["rough"] = bake_attr("rough", "rough", TEX, True)
 imgs["fur"] = bake_attr("furp", "fur", FURTEX, True)
 imgs["furdir"] = bake_attr("furdir", "furdir", FURTEX, True)
@@ -655,7 +876,7 @@ nz.inputs["Roughness"].default_value = 0.62
 tc = nt.nodes.new("ShaderNodeTexCoord")
 nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
 bump = nt.nodes.new("ShaderNodeBump")
-bump.inputs["Strength"].default_value = 0.5
+bump.inputs["Strength"].default_value = 0.16
 bump.inputs["Distance"].default_value = 0.002
 nt.links.new(nz.outputs["Fac"], bump.inputs["Height"])
 nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])

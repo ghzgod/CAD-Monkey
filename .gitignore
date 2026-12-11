@@ -1,6 +1,6 @@
 node_modules/
 dist/
-samples/
+/samples/
 test/.shots/
 test/python/.venv/
 docs/superpowers/

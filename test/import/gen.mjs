@@ -282,6 +282,8 @@ export function generate() {
 	writeStl( path.join( outDir, 'rocket_fused.stl' ), fusedMesh( SPEC ) );
 	files.push( path.join( outDir, 'rocket_fused.stl' ) );
 	bundle( 'rocket_finless.stl', explodedParts( SPEC, { fins: false } ) );
+	bundle( 'rocket_nonose.stl', explodedParts( SPEC ).filter( p => p.name !== 'nose' ) );
+	bundle( 'rocket_nomount.stl', explodedParts( SPEC ).filter( p => ! [ 'mount', 'ring_aft', 'ring_fwd' ].includes( p.name ) ) );
 	return files;
 
 }

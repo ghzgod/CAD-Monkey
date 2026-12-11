@@ -157,6 +157,20 @@ const ex = models.exploded, pl = models.plated, fu = models.fused, fl = models.f
 	check( 'finned rocket is above 1.0 cal with its motor, finless below', mf > 1.0 && mu < 1.0, motor.id + ': ' + mf.toFixed( 2 ) + ' vs ' + mu.toFixed( 2 ) );
 	check( 'finned rocket raises no unstable problem', ! ex.problems.some( p => p.code === 'unstable' ) );
 	check( 'a 24.6 mm bore with a 24 mm motor raises no loose-fit note (0.6 mm)', ! ex.problems.some( p => p.code === 'loose-fit' ) );
+	// a problem the user answered by placing a part by hand leaves the list, survives a save and reload, and comes back when cleared
+	{
+		const pr = fl.problems.find( p => p.code === 'unstable' ), key = I.problemKey( pr ), n0 = fl.problems.length;
+		fl.dismissed = [ key ];
+		I.deriveSpec( fl );
+		const gone = ! fl.problems.some( p => I.problemKey( p ) === key ) && fl.problems.length === n0 - 1;
+		const saved = JSON.parse( JSON.stringify( I.configOf( fl ) ) );
+		fl.dismissed = [];
+		I.applyConfig( fl, saved );
+		const kept = ! fl.problems.some( p => I.problemKey( p ) === key ) && fl.dismissed.includes( key );
+		fl.dismissed = [];
+		I.deriveSpec( fl );
+		check( 'a problem confirmed by hand leaves the list, persists in the config, and returns when cleared', gone && kept && fl.problems.some( p => I.problemKey( p ) === key ), key );
+	}
 	// an unstable rocket that already has fins: nose weight first, bigger fins second
 	const tail = { ...ex.spec, dry: { ...ex.spec.dry, cg: ex.spec.dry.cg + 0.12 } };
 	const probs = PR.findProblems( ex, tail );
@@ -188,6 +202,53 @@ const ex = models.exploded, pl = models.plated, fu = models.fused, fl = models.f
 	const c = await I.saveConfig( ex ), l = await I.loadConfig( ex.fileHash );
 	check( 'config store round trip by file hash', l && l.fileHash === ex.fileHash && l.parts.length === ex.parts.length && c.parts.length === l.parts.length );
 	check( 'config store: unknown hash gives null', ( await I.loadConfig( 'ffff' ) ) === null );
+}
+
+// ---------------------------------------------------------------------------------------------- add and remove parts
+{
+	const stlOf = tris => { const n = tris.length / 9, b = new Uint8Array( 84 + n * 50 ), dv = new DataView( b.buffer ); dv.setUint32( 80, n, true ); for ( let i = 0; i < n; i ++ ) for ( let k = 0; k < 9; k ++ ) dv.setFloat32( 84 + i * 50 + 12 + k * 4, tris[ i * 9 + k ], true ); return b; };
+	const spin = ( t, a ) => { const o = []; for ( let i = 0; i < t.length; i += 3 ) { const x = t[ i ], y = t[ i + 1 ], z = t[ i + 2 ]; o.push( x * Math.cos( a ) + z * Math.sin( a ), y, - x * Math.sin( a ) + z * Math.cos( a ) ); } return o; };
+	const fin = G.partFin( S );
+	const finFile = { name: 'fins.stl', bytes: stlOf( [ 0, 1, 2 ].flatMap( k => spin( fin, k * 2 * Math.PI / 3 ) ) ) };
+	const m = await I.importFiles( [ gen( 'finless' ) ], { inThread: true, usePreset: false } );
+	const n0 = m.parts.length;
+	check( 'add parts: the finless rocket starts unstable', m.problems.some( p => p.code === 'unstable' ) && ! m.spec.finSets.length );
+	await I.addFiles( m, [ finFile ], { inThread: true } );
+	const fins = m.parts.filter( p => p.role === 'fin' );
+	check( 'add parts: a fin STL adds three fins under fresh ids', m.parts.length === n0 + 3 && fins.length === 3 && new Set( m.parts.map( p => p.id ) ).size === m.parts.length && m.lastAdded.length === 3, m.lastAdded.join() );
+	check( 'add parts: the fins are placed on the aft body as a 3-fin set', fins.every( p => p.meta.placed && p.meta.placeKind === 'fin' ) && m.spec.finSets.length === 1 && m.spec.finSets[ 0 ].n === 3 );
+	check( 'add parts: adding fins clears unstable', ! m.problems.some( p => p.code === 'unstable' ), m.problems.map( p => p.code ).join() );
+	for ( const f of fins ) I.removePart( m, f.id );
+	check( 'remove part: the fins go to model.ignored, still in model.parts', fins.every( f => m.ignored.includes( f.id ) && m.parts.includes( f ) ) );
+	check( 'remove part: removing the fins re-raises unstable', m.problems.some( p => p.code === 'unstable' ) && ! m.spec.finSets.length );
+	for ( const f of fins ) I.restorePart( m, f.id );
+	check( 'remove part: restoring the fins clears unstable again', ! m.problems.some( p => p.code === 'unstable' ) && m.ignored.length === 0 );
+	let threw = false; try { I.removePart( m, 'nope' ); } catch ( e ) { threw = true; }
+	check( 'remove part: an unknown id throws', threw );
+}
+
+// ---------------------------------------------------------------------------------------------- problem focus
+{
+	const fixtures = {};
+	for ( const n of [ 'finless', 'nomount', 'nonose', 'plated', 'fused', 'exploded' ] ) fixtures[ n ] = await I.importFiles( [ gen( n ) ], { inThread: true, usePreset: false } );
+	let total = 0;
+	const bad = [], codes = new Set();
+	for ( const [ n, mdl ] of Object.entries( fixtures ) ) for ( const pr of mdl.problems ) {
+		total ++; codes.add( pr.code );
+		const f = pr.focus, L = mdl.spec.length;
+		const ok = f && isFinite( f.s0 ) && isFinite( f.s1 ) && f.s0 >= 0 && f.s1 <= L + 1e-9 && f.s0 < f.s1 && Array.isArray( f.partIds ) && ( f.joint === null || Number.isInteger( f.joint ) );
+		if ( ! ok ) bad.push( n + ':' + pr.code );
+	}
+	check( 'focus: every problem from the fixtures has a finite station span inside the rocket', total >= 10 && ! bad.length, total + ' problems, bad: ' + bad.join() );
+	check( 'focus: the fixtures cover unstable, no-nose, no-mount, no-launch-guide, no-recovery-bay and thin-wall', [ 'unstable', 'no-nose', 'no-mount', 'no-launch-guide', 'no-recovery-bay', 'thin-wall' ].every( c => codes.has( c ) ), [ ...codes ].join() );
+	const un = fixtures.finless.problems.find( p => p.code === 'unstable' ).focus, FL = fixtures.finless.spec.length;
+	check( 'focus: unstable covers the aft fin region and has no joint', un.s1 > FL - 0.02 && un.joint === null, un.s0.toFixed( 3 ) + '..' + un.s1.toFixed( 3 ) );
+	const nb = fixtures.nonose.problems.find( p => p.code === 'no-recovery-bay' ).focus;
+	check( 'focus: a recovery bay problem names the stack joint inside its span', Number.isInteger( nb.joint ) && nb.jointS >= nb.s0 && nb.jointS <= nb.s1, 'joint ' + nb.joint + ' at ' + nb.jointS );
+	const nn = fixtures.nonose.problems.find( p => p.code === 'no-nose' ).focus;
+	check( 'focus: no-nose is the top of the stack', nn.s0 === 0 && nn.s1 > 0 && nn.s1 < 0.1 );
+	const tw = fixtures.finless.problems.find( p => p.code === 'thin-wall' ).focus;
+	check( 'focus: a problem with parts carries their ids', tw.partIds.length > 0 && tw.partIds.every( id => fixtures.finless.parts.some( p => p.id === id ) ) );
 }
 
 // ---------------------------------------------------------------------------------------------- Falcon 9 kit

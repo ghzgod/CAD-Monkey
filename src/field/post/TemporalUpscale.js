@@ -342,7 +342,14 @@ struct TaauOut { @location( 0 ) color: vec4f, @location( 1 ) lock: vec4f, @locat
 	// the water surface keeps its history (its depth changes with the waves, not with occlusion)
 	let ms = vec2i( textureDimensions( taauMask ) );
 	let isWater = taau.hasWaterMask > 0.5 && textureLoad( taauMask, clamp( closestTap, vec2i( 0 ), ms - 1 ), 0 ).g > 0.5;
-	let isExistingSample = taauInside( historyUV );
+	// reactive mask: translucent effects (smoke) write their coverage to mask.r; they have no usable motion
+	// vectors, so those pixels take no history
+	let reactiveFx = select( 0.0, textureLoad( taauMask, clamp( closestTap, vec2i( 0 ), ms - 1 ), 0 ).r, taau.hasWaterMask > 0.5 );
+	// the resolved alpha marks pixels that held a translucent effect last frame: their history carries that
+	// effect at positions it has since left (a ghost trail), so it is dropped for one frame
+	let fxFlagged = reactiveFx > 0.01;
+	let fxInHistory = textureSampleLevel( taauHistory, smpLinearClamp, historyUV, 0.0 ).a < 0.995;
+	let isExistingSample = taauInside( historyUV ) && ! fxFlagged && ! fxInHistory;
 	let depthClip = select( 0.0, 1.0, isDisocclusion && ! isEdge && ! isWater );
 	let isNewSample = ! isExistingSample || taau.reset > 0.5;
 
@@ -549,7 +556,7 @@ struct TaauOut { @location( 0 ) color: vec4f, @location( 1 ) lock: vec4f, @locat
 	if ( sat( hrVelocity * 10.0 ) >= 1.0 ) { newReactive = -max( TAAU_EPS, newReactive ); }
 
 	var out: TaauOut;
-	out.color = vec4f( max( outColor, vec3f( 0.0 ) ) / exposure, 1.0 );
+	out.color = vec4f( max( outColor, vec3f( 0.0 ) ) / exposure, select( 1.0, 0.99, fxFlagged ) );
 	out.lock = vec4f( lockStatus, newReactive, select( blurAcc * ( 1.0 - alphaOut ), 0.0, isNewSample ) );
 	out.lumaHistory = lumaHist;
 DEBUG_OUTPUT

@@ -46,3 +46,17 @@ Assets: `public/field/clouds/{baseShape64.bin,blueNoise.bin}` are Sky Pro cloud 
 - Smoke: emission jittered across the trail and per-puff radius variance; still FXAA while smoke is alive (transparent
   layers write no motion vectors).
 - No change under `src/engine`.
+
+## Round 4
+
+- Trees: `world/vegetation/PhotoTrees.js` renders photographic impostor cards (atlas loaded by `Aerial.js`,
+  `getAerialTrees()`), instanced at the orthophoto canopy sites. Cards hold the vertical axis, with per-instance
+  height, hue turn, brightness and flip. Lighting uses the baked dome normal (sun-aware shading). In the depth pass the
+  card turns to face the sun and is alpha tested, so each crown casts a full-width shadow. Procedural crowns remain for
+  shrubs only.
+- Smoke: a volume per puff (world-space noise density, 3 ray-march steps toward the sun for self shadow, multi-scatter
+  approximation). The ground blast is 260 small swirling puffs. Smoke writes its alpha to `mask.r`.
+- TAA stays on always: `TemporalUpscale` drops history where `mask.r >= 0.12` (reactive mask from smoke density).
+- Dusk: the shot used an unconverged exposure (settle 1) and a sun below the horizon (hour 19.9). Fixed by a low-sun
+  sky irradiance lift in `Field.applyAtmosphereReadback`, a smaller low-sun grass darkening, hour 19.6, settle 90.
+- No change under `src/engine`; no public API signature changed.

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>viewer tests</title>
+<style>
+	html, body { margin: 0; background: #111; }
+	canvas { display: block; }
+	#left-body { position: fixed; left: -9999px; top: 0; }
+</style>
+</head>
+<body data-screen="hangar">
+<canvas id="c" width="1920" height="1080" style="width:1920px;height:1080px"></canvas>
+<div class="top" style="position:fixed;left:0;right:0;top:0;height:60px;pointer-events:none"></div>
+<div id="dock" style="position:fixed;left:0;right:0;bottom:0;height:150px;pointer-events:none"></div>
+<div id="left-body"></div>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>

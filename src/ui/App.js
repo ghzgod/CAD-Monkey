@@ -1,7 +1,8 @@
 // The hangar flow: drop, inspect, assemble, rate, pick a motor, then "To the pad".
-import { Hangar } from '../hangar/Hangar.js';
+import { SlicerView } from '../viewer/SlicerView.js';
 import { defaultFinished, defaultPrinted, toLinear } from '../hangar/materials.js';
-import { importFiles, reassemble, setPartAssembled, setFlightState, deriveSpec, saveConfig, configOf, applyConfig } from '../import/index.js';
+import { saveLastFiles, loadLastFiles, clearLastFiles } from './lastfile.js';
+import { importFiles, reassemble, setPartAssembled, setFlightState, deriveSpec, saveConfig, configOf, applyConfig, problemKey } from '../import/index.js';
 import { DEFAULT_PRINT } from '../import/mass.js';
 import { createPhysics } from '../physics/index.js';
 import { getMotorLibrary } from '../physics/simulate.js';
@@ -80,11 +81,14 @@ export class App {
 
 	async init() {
 
+		// a refresh reopens the last rocket: show its parse screen at once instead of the drop zone
+		const last = await loadLastFiles().catch( () => null );
+		if ( last ) { this.q( 'fname' ).textContent = last.map( ( f ) => f.name ).join( ', ' ); this.setScreen( 'parse' ); }
 		this.physics = await createPhysics( { dataUrl: import.meta.env.BASE_URL + 'data' } );
 		this.filaments = this.physics.filaments.materials || this.physics.filaments;
 		try {
 
-			this.hangar = new Hangar( this.canvas );
+			this.hangar = new SlicerView( this.canvas );
 			await this.hangar.init( { hdriUrl: import.meta.env.BASE_URL + 'hdri/studio_small_09_2k.hdr' } );
 			this.hangar.on( 'ready', ( s ) => { this.stats = s; } );
 
@@ -97,6 +101,7 @@ export class App {
 		}
 
 		this.ready = true;
+		if ( last ) this.open( last, { restored: true } );
 
 	}
 
@@ -111,6 +116,7 @@ export class App {
 <div class="top">
 	<div class="brand"><img src="${ import.meta.env.BASE_URL }logo.svg" alt="" width="26" height="26"><b>CAD Monkey</b><span id="fname"></span></div>
 	<div class="tools">
+		<button class="ibtn wide" id="b-open" aria-label="Open rocket" title="Open another rocket file">${ icon( 'i-open' ) }<span>Open rocket</span></button>
 		<button class="ibtn" id="b-sound" aria-label="Sound" title="Sound">${ icon( 'i-vol' ) }</button>
 		<button class="ibtn" id="b-theme" aria-label="Theme" title="Theme">${ icon( 'i-moon' ) }</button>
 	</div>
@@ -121,7 +127,7 @@ export class App {
 		${ icon( 'i-box' ).replace( '<svg', '<svg class="big"' ) }
 		<h1>Drop a rocket here</h1>
 		<p>STL, 3MF or OBJ. Drop every part at once, or one file with all of them.</p>
-		<button class="btn primary" id="choose">Choose files</button>
+		<div class="drop-actions"><button class="btn primary" id="choose">Choose files</button><button class="btn" id="sample">Try a sample rocket</button></div>
 		<input type="file" id="file" multiple accept=".stl,.3mf,.obj,model/stl" hidden>
 	</div></div>
 </section>
@@ -216,18 +222,7 @@ export class App {
 	</div>
 </section>
 
-<section class="scr scr-pad">
-	<div class="slab center pad-note"><div class="head"><h2>The field is still being built</h2></div>
-	<div class="body"><p id="pad-msg"></p><pre id="pad-json"></pre><button class="btn" id="pad-back">${ icon( 'i-back' ) }Back to the hangar</button></div></div>
-	<div class="slab dock armwrap pad-dock">
-		<div class="lcd"><span class="n" data-ghost="888" id="lcd-top">0</span><span class="u">Forecast top, m</span></div>
-		<div class="lcd"><span class="n" data-ghost="88" id="lcd-count">10</span><span class="u">Countdown, s</span></div>
-		<div class="arm">
-			<div><div class="lamp"></div><label class="keysw" aria-label="Arming key"><input type="checkbox" id="key"><span class="k"></span></label><div class="lbl">Turn to arm</div></div>
-			<div class="launchwell"><button class="dome" id="dome">Launch</button><div class="cover" id="cover"></div></div>
-		</div>
-	</div>
-</section>`;
+<section class="scr scr-field" id="field-ui"></section>`;
 		this.q = ( id ) => this.root.querySelector( '#' + id );
 		this.setSoundIcon();
 		this.renderSteps();
@@ -241,7 +236,9 @@ export class App {
 		const q = this.q;
 		// first gesture unlocks audio ( audio/ui.js listens on the window too )
 		q( 'choose' ).addEventListener( 'click', () => { sound.tick(); q( 'file' ).click(); } );
+		q( 'sample' ).addEventListener( 'click', () => { sound.tick(); this.openSample(); } );
 		q( 'err-again' ).addEventListener( 'click', () => { sound.tick(); q( 'file' ).click(); } );
+		q( 'b-open' ).addEventListener( 'click', () => { sound.tick(); q( 'file' ).click(); } );
 		q( 'file' ).addEventListener( 'change', ( e ) => { const f = Array.from( e.target.files ); e.target.value = ''; if ( f.length ) this.open( f ); } );
 		const zone = q( 'zone' );
 		window.addEventListener( 'dragover', ( e ) => { e.preventDefault(); zone.classList.add( 'over' ); } );
@@ -291,9 +288,6 @@ export class App {
 		this.on( 'motors', 'click', ( e ) => { const m = e.target.closest( '.motor' ); if ( m ) { sound.click( true ); this.setMotor( m.dataset.id ); } } );
 
 		q( 'go' ).addEventListener( 'click', () => { sound.thunk(); this.goToPad(); } );
-		q( 'pad-back' ).addEventListener( 'click', () => { sound.tick(); this.setScreen( 'hangar' ); } );
-		q( 'key' ).addEventListener( 'change', ( e ) => { sound.keyTurn( e.target.checked ); setTimeout( () => sound.coverFlip( e.target.checked ), 120 ); } );
-		q( 'dome' ).addEventListener( 'click', () => { sound.thunk(); console.log( 'cadMonkey: launch pressed (field not wired yet)' ); } );
 
 		// left panel and flight setup: delegated
 		this.on( 'left-body', 'click', ( e ) => this.onLeftClick( e ) );
@@ -376,14 +370,28 @@ export class App {
 
 	}
 
-	async open( files ) {
+	/** the bundled rocket goes through the same import path as a dropped file */
+	async openSample() {
 
-		this.begin();
-		try { await this.openInner( files ); } finally { this.done(); }
+		try {
+
+			const res = await fetch( new URL( 'samples/sample_rocket.stl', new URL( import.meta.env.BASE_URL, document.baseURI ) ) );
+			if ( ! res.ok ) throw new Error( 'HTTP ' + res.status );
+			const blob = await res.blob();
+			await this.open( [ new File( [ blob ], 'sample_rocket.stl', { type: 'model/stl' } ) ] );
+
+		} catch ( e ) { this.q( 'err-msg' ).textContent = 'The sample rocket did not load: ' + e.message + '.'; this.setScreen( 'error' ); }
 
 	}
 
-	async openInner( files ) {
+	async open( files, { restored = false } = {} ) {
+
+		this.begin();
+		try { await this.openInner( files, restored ); } finally { this.done(); }
+
+	}
+
+	async openInner( files, restored = false ) {
 
 		if ( ! this.ready ) await this.readyPromise;
 		sound.tick();
@@ -410,10 +418,12 @@ export class App {
 			this.currentStage = 'done'; this.renderSteps();
 			this.setScreen( 'hangar' );
 			this.q( 'fname' ).textContent = model.fileName;
+			if ( ! restored ) saveLastFiles( files ).catch( ( err ) => console.warn( 'could not keep the file for next time:', err.message ) );
 
 		} catch ( e ) {
 
 			console.error( e );
+			if ( restored ) clearLastFiles().catch( () => {} );
 			this.q( 'err-msg' ).textContent = String( e && e.message || e ) + '. Choose another file, or export it as STL.';
 			this.setScreen( 'error' );
 
@@ -837,7 +847,7 @@ export class App {
 		if ( act === 'isolate' ) { e.stopPropagation(); sound.click( true ); this.isolate( id ); return; }
 		if ( act === 'restore' ) { e.stopPropagation(); sound.click( true ); await this.restore( id ); return; }
 		if ( act === 'select' ) { sound.tick(); this.select( id ); return; }
-		if ( act === 'place' ) { sound.click( true ); const pr = this.model.problems[ i ]; this.startPlacing( pr && pr.partIds[ 0 ] ); return; }
+		if ( act === 'place' ) { const pr = Number.isInteger( i ) ? this.model.problems[ i ] : null; this.startPlacing( pr && pr.partIds[ 0 ], pr ); return; }
 		if ( act === 'origin' ) { sound.click( true ); await this.originalLayout(); return; }
 		if ( act === 'anyway' ) { sound.thunk(); this.goToPad(); return; }
 		if ( act === 'problem' ) {
@@ -845,7 +855,7 @@ export class App {
 			sound.tick();
 			this.selectedProblem = i;
 			const pr = this.model.problems[ i ];
-			if ( this.hangar ) this.hangar.highlight( pr.partIds );
+			if ( this.hangar ) this.hangar.focusProblem( pr, this.model );
 			$$( '.prob', this.q( 'left-body' ) ).forEach( ( el ) => el.classList.toggle( 'sel', + el.dataset.i === i ) );
 			return;
 
@@ -1057,15 +1067,19 @@ export class App {
 
 	// ------------------------------------------------------------------ manual assembly
 
-	startPlacing( partId ) {
+	startPlacing( partId, fromProblem = null ) {
 
 		sound.click( true );
+		this.placingFrom = fromProblem ? { key: problemKey( fromProblem ), tab: this.leftTab } : null;
 		this.placing = true; this.leftTab = 'parts';
 		this.setLayout( 'assembled' );
 		this.q( 'a-layout' ).textContent = 'Show file layout';
 		document.body.dataset.asm = '1';
 		const first = partId || ( this.groups().tray[ 0 ] || {} ).id || this.selected;
 		if ( first ) this.select( first ); else { this.renderLeft(); this.updateAsm(); }
+		// a part still on the tray goes straight to its best snap point, so it shows up in place at once
+		const p = this.partById( first );
+		if ( p && ! p.meta.placed && this.snaps && this.snaps.length ) this.manual( ( q ) => snapTo( q, this.snaps[ 0 ].y ), 'Placed at ' + this.snaps[ 0 ].label + '. Nudge it or press Done placing.' );
 
 	}
 
@@ -1073,6 +1087,15 @@ export class App {
 
 		sound.click( true );
 		this.placing = false; document.body.dataset.asm = '0';
+		const from = this.placingFrom; this.placingFrom = null;
+		if ( from ) {
+
+			// placing by hand answers the problem it came from: it leaves the "Can it fly?" list
+			this.model.dismissed = [ ...new Set( [ ...( this.model.dismissed || [] ), from.key ] ) ];
+			this.leftTab = from.tab;
+
+		}
+
 		await this.commitEdit();
 
 	}
@@ -1157,17 +1180,6 @@ export class App {
 		try { await saveConfig( this.model ); } catch ( _ ) { /* storage unavailable */ }
 		const go = window.cadMonkey && window.cadMonkey.goToField;
 		if ( go ) go( this.model, this.model.spec, launch );
-
-	}
-
-	showPlaceholder( model, spec, launch ) {
-
-		this.q( 'pad-msg' ).textContent = 'The flight half is being built. Your rocket and launch settings are ready and waiting.';
-		const r = this.rating;
-		this.q( 'pad-json' ).textContent = JSON.stringify( { file: model.fileName, motor: launch.motorId, delay: launch.delay, deploy: launch.deploy, chute: launch.parachute, seed: launch.seed, monkey: launch.monkey }, null, 1 );
-		this.q( 'lcd-top' ).textContent = r && r.estimate ? String( Math.round( r.estimate.apogee ) ) : '0';
-		this.q( 'key' ).checked = false;
-		this.setScreen( 'pad' );
 
 	}
 
