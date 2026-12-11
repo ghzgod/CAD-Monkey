@@ -56,7 +56,7 @@ export default async function drive( page, { root } ) {
 			const rows = [];
 			const dir = `${ out }/c${ cm }`;
 			mkdirSync( dir, { recursive: true } );
-			let tDeploy = null, shotAt = 0, n = 0;
+			let tDeploy = null, shotAt = 0, n = 0, lastShot = -1e9;
 			for ( ;; ) {
 
 				const m = await page.evaluate( ( [ wantCam, deployed ] ) => {
@@ -87,6 +87,28 @@ export default async function drive( page, { root } ) {
 						res.diam = Math.max( u1 - u0, w1 - w0 ); res.height = h1 - h0;
 						res.full = 2 * cl.Rs * Math.sin( cl.phiMax ); res.D = cl.D;
 						res.centre = [ cx / nV, cy / nV, cz / nV ];
+						// the canopy in its own frame: the axis runs from the rim's centre to the apex ring's centre (not the frame the sim hands the
+						// cloth), and the true rim radius is the mean distance of the rim vertices from that axis. The swing tilts the axis, never the radius.
+						{
+
+							const COLS = 36, RINGS = 20;
+							const cen = ( ring ) => { const c = [ 0, 0, 0 ]; for ( let j = 0; j < COLS; j ++ ) { const k = ( ring * COLS + j ) * 3; c[ 0 ] += pos[ k ]; c[ 1 ] += pos[ k + 1 ]; c[ 2 ] += pos[ k + 2 ]; } return c.map( ( v ) => v / COLS ); };
+							const rc = cen( RINGS ), ac = cen( 0 );
+							let ax2 = [ ac[ 0 ] - rc[ 0 ], ac[ 1 ] - rc[ 1 ], ac[ 2 ] - rc[ 2 ] ]; const an = Math.hypot( ...ax2 ); ax2 = ax2.map( ( v ) => v / an );
+							let rs = 0;
+							for ( let j = 0; j < COLS; j ++ ) {
+
+								const k = ( RINGS * COLS + j ) * 3, d = [ pos[ k ] - rc[ 0 ], pos[ k + 1 ] - rc[ 1 ], pos[ k + 2 ] - rc[ 2 ] ];
+								const al = d[ 0 ] * ax2[ 0 ] + d[ 1 ] * ax2[ 1 ] + d[ 2 ] * ax2[ 2 ];
+								rs += Math.hypot( d[ 0 ] - ax2[ 0 ] * al, d[ 1 ] - ax2[ 1 ] * al, d[ 2 ] - ax2[ 2 ] * al );
+
+							}
+
+							res.rim = 2 * rs / COLS;
+							res.tilt = Math.acos( Math.max( - 1, Math.min( 1, ax2[ 1 ] ) ) ) * 180 / Math.PI; // the canopy axis from the vertical
+
+						}
+
 						res.infl = F.result.samples ? 0 : 0;
 						res.attach = [ f.chute.attach.x, f.chute.attach.y, f.chute.attach.z ];
 						res.axis = [ ax.x, ax.y, ax.z ];
@@ -100,10 +122,11 @@ export default async function drive( page, { root } ) {
 				if ( m.dep && tDeploy === null ) tDeploy = m.t;
 				if ( m.dep && m.centre ) {
 
+					m.ss = m.t - lastShot; // seconds since the last photo (a photo renders extra short frames: the cloth is read apart from them)
 					rows.push( m );
-					if ( m.t >= shotAt && ( m.t - tDeploy < 6 ) ) {
+					if ( process.env.NOSHOTS !== '1' && m.t >= shotAt && ( m.t - tDeploy < 6 ) ) {
 
-						shotAt = m.t + 0.25;
+						shotAt = m.t + 0.25; lastShot = m.t;
 						const c = m.centre, d = m.D * 3.2;
 						await page.evaluate( ( [ cc, dd, ax ] ) => {
 
@@ -132,10 +155,17 @@ export default async function drive( page, { root } ) {
 			const maxAll = Math.max( ...rows.map( ( r ) => r.diam / r.full ) );
 			check( cm + ' cm canopy: projected diameter reaches 95% of full open', maxAll >= 0.95, 'max ' + ( maxAll * 100 ).toFixed( 1 ) + '% of ' + ( full * 100 ).toFixed( 1 ) + ' cm' );
 			check( cm + ' cm canopy: holds 90% or more on average and never drops under 80% while descending', meanLate >= 0.9 && minLate >= 0.8, 'min ' + ( minLate * 100 ).toFixed( 1 ) + '%, mean ' + ( meanLate * 100 ).toFixed( 1 ) + '%' );
-			const rl = late.map( ( r ) => r.diam / r.full ), ml = rl.reduce( ( a, b ) => a + b, 0 ) / Math.max( 1, rl.length );
+			// breathing is the true rim diameter in the canopy's own frame (the projected size also carries the swing's tilt)
+			const calm = late.filter( ( r ) => r.ss > 0.12 && r.t - tDeploy > 3.0 ); // after the opening overshoot has settled (a big canopy takes about 3 s)
+			const rl = calm.map( ( r ) => r.rim / r.full ), ml = rl.reduce( ( a, b ) => a + b, 0 ) / Math.max( 1, rl.length );
 			const pp = rl.length ? ( Math.max( ...rl ) - Math.min( ...rl ) ) / ml : 1;
-			// projected diameter: the ±0.8% breathing plus the swing tilting the disc ( a small canopy swings most ); the old pumping was 50% or more
-			check( cm + ' cm canopy: breathing no more than 5% peak to peak while descending', pp <= 0.05, ( pp * 100 ).toFixed( 1 ) + '% over ' + rl.length + ' frames' );
+			check( cm + ' cm canopy: breathing (true rim diameter, own frame) no more than 3% peak to peak while descending', pp <= 0.03, ( pp * 100 ).toFixed( 1 ) + '% over ' + rl.length + ' frames, mean ' + ( ml * 100 ).toFixed( 1 ) + '% of full' );
+			// the swing, on its own: the canopy axis from the vertical, and how fast it changes
+			const tl = calm.map( ( r ) => r.tilt );
+			let sw = 0; for ( let i = 1; i < calm.length; i ++ ) if ( calm[ i ].t - calm[ i - 1 ].t < 0.05 ) sw = Math.max( sw, Math.abs( calm[ i ].tilt - calm[ i - 1 ].tilt ) / Math.max( 1e-3, calm[ i ].t - calm[ i - 1 ].t ) );
+			check( cm + ' cm canopy: swing stays under 35 degrees and 90 deg/s', Math.max( ...tl ) < 35 && sw < 90, 'tilt max ' + Math.max( ...tl ).toFixed( 1 ) + ' deg, mean ' + ( tl.reduce( ( a, b ) => a + b, 0 ) / Math.max( 1, tl.length ) ).toFixed( 1 ) + ', max rate ' + sw.toFixed( 0 ) + ' deg/s' );
+			const projPP = ( () => { const q = calm.map( ( r ) => r.diam / r.full ), m0 = q.reduce( ( a, b ) => a + b, 0 ) / Math.max( 1, q.length ); return q.length ? ( Math.max( ...q ) - Math.min( ...q ) ) / m0 : 0; } )();
+			console.log( cm + ' cm: projected diameter varies ' + ( projPP * 100 ).toFixed( 1 ) + '% (rim ' + ( pp * 100 ).toFixed( 1 ) + '%)' );
 			void tFill; void full;
 			await page.evaluate( () => window.cadMonkey.field.start() );
 			await setTs( 8 );

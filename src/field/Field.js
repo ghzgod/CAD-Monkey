@@ -18,7 +18,7 @@ import { installGroundBounce } from './materials/GroundBounce.js';
 import { Underwater } from './post/Underwater.js';
 import { AirHaze } from './post/AirHaze.js';
 import { PostFX } from './post/PostFX.js';
-import { updateCameraVelocity } from './post/CameraVelocity.js';
+import { updateCameraVelocity, resetCameraVelocity } from './post/CameraVelocity.js';
 import { Vegetation } from './world/Vegetation.js';
 import { Rain } from './Rain.js';
 import { Pad } from './Pad.js';
@@ -423,7 +423,9 @@ export class Field {
 		const ax = new Vector3( 0, 1, 0 ).applyQuaternion( q );
 		this.cameras.thrust = s.thrust;
 		this.cameras.simDt = sdt;
-		this.cameras.track( pos, q, this.rocketLength, s.vel );
+		const cf = this.crash.framing(); // while a crash plays out the tracking cameras hold the debris, not the frozen pose
+		this.cameras.debris = !! cf;
+		if ( cf ) this.cameras.track( cf.pos, new Quaternion(), cf.length, cf.vel ); else this.cameras.track( pos, q, this.rocketLength, s.vel ); // cf.vel keeps the operator off the wide pad shot and the chase camera above the debris
 
 		// events
 		while ( F.next < F.events.length && F.events[ F.next ].t <= F.t + 1e-6 ) {
@@ -572,6 +574,7 @@ export class Field {
 
 	setTimeScale( s ) {
 
+		if ( s !== this.timeScale ) this.cameras.cut();
 		this.timeScale = s;
 		this.emit( 'timescale', s );
 
@@ -623,17 +626,19 @@ export class Field {
 		this.applyAtmosphereReadback();
 		this.clouds.update( dt, this.camera );
 		this.environment.update( dt );
-		this.terrain.update( this.camera );
-		this.vegetation.update( dt, this.camera );
 		this.flightStep( dt );
 		this.cameras.update( dt );
 		this.camera.updateMatrixWorld( true );
+		// after the camera moved: after a cut the tiles and the vegetation belong to the new view this very frame, not the last one
+		this.terrain.update( this.camera );
+		this.vegetation.update( dt, this.camera );
 		this.rain.intensity = this.rain.intensity + ( this.rainTarget - this.rain.intensity ) * ( 1 - Math.exp( - dt / 3 ) );
 		this.rain.update( dt, this.camera );
 		this.post.lens.update( dt, false, this.rain.intensity );
 		G.exposure.value = this.exposure;
 
 		this.camera.updateMatrixWorld();
+		if ( this.cameras.cutPending ) { this.cameras.cutPending = false; this.post.resetHistory(); resetCameraVelocity(); this.cuts = ( this.cuts || 0 ) + 1; }
 		updateCameraVelocity( this.camera );
 		if ( this.post.flare ) {
 
@@ -658,15 +663,49 @@ export class Field {
 
 	}
 
-	// Adaptive resolution: the temporal upscaler reconstructs the output, so the internal scale steps
-	// down (0.5 at the lowest) when frames run long and back up when there is headroom.
+	/** frame cost with the GPU awaited after every frame (not capped by the display): ms per frame, for the loop stopped mid flight */
+	async benchmark( frames = 90, dt = 1 / 60 ) {
+
+		await GPU.queue.onSubmittedWorkDone();
+		const out = [];
+		for ( let i = 0; i < frames; i ++ ) {
+
+			const t0 = performance.now();
+			this.step( dt );
+			await GPU.queue.onSubmittedWorkDone();
+			out.push( performance.now() - t0 );
+
+		}
+
+		return out;
+
+	}
+
+	// Adaptive resolution: the temporal upscaler reconstructs the output, so the internal scale steps down (0.5 at the lowest)
+	// when frames run long and back up when they keep the display's pace. A display capped at 60 Hz never shows a frame under
+	// 16.7 ms, so "keeping pace" (not "headroom") is what lets it recover. A step up that fails is not tried again for 30 s, so
+	// a machine at its limit does not flip between two scales. On the pad nothing moves: it only drops under 30 fps.
 	adapt( dt ) {
 
 		const q = this.quality;
 		this._frameMs = this._frameMs * 0.92 + dt * 1000 * 0.08;
 		if ( ! q.auto || ! this.running ) return;
-		if ( this._frameMs > 19 ) { this._slow ++; this._fast = 0; } else if ( this._frameMs < 13.5 ) { this._fast ++; this._slow = 0; } else { this._slow = 0; this._fast = 0; }
-		if ( this._slow > 45 && q.scale > 0.5 ) { this.setRenderScale( q.scale - 0.05 ); this._slow = 0; } else if ( this._fast > 240 && q.scale < 1 ) { this.setRenderScale( q.scale + 0.05 ); this._fast = 0; }
+		const now = performance.now();
+		const limit = this.flight ? 19 : 34;
+		if ( this._frameMs > limit ) { this._slow ++; this._fast = 0; } else if ( this._frameMs < 17.6 ) { this._fast ++; this._slow = 0; } else { this._slow = 0; this._fast = 0; }
+		if ( this._slow > 45 && q.scale > 0.5 ) {
+
+			this._failScale = q.scale; this._failAt = now;
+			this.setRenderScale( q.scale - 0.05 ); this._slow = 0;
+
+		} else if ( this._fast > 60 && q.scale < 1 ) {
+
+			this._fast = 0;
+			const next = q.scale + 0.05;
+			if ( this._failScale && next >= this._failScale - 1e-6 && now - this._failAt < 30000 ) return;
+			this.setRenderScale( next );
+
+		}
 
 	}
 

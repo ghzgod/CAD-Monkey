@@ -643,6 +643,17 @@ fn fragment( in: FSIn ) -> vec4f {
 
 	}
 
+	// a camera cut, teleport or time jump: nothing from the previous view may reach this frame (upscaler history, the motion
+	// blur's and the velocity pass's previous matrices)
+	resetHistory() {
+
+		this._hasPrev = false;
+		this.motionBlur._hasPrev = false;
+		this.taau._needsRestart = true;
+		this.taau._hasPrevInvVP = false;
+
+	}
+
 	render() {
 
 		if ( ! this._built ) this.beginFrame();

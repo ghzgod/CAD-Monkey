@@ -201,7 +201,7 @@ export class Cloth {
 
 	// attach: world position the shroud lines meet; axis: unit vector from the load to the apex
 	reset( attach, axis ) {
-		this._o = null;
+		this._o = null; this._h = 0;
 		this._basis( axis );
 		const o = this._origin( attach, axis );
 		for ( let i = 0; i < this.n; i ++ ) {
@@ -248,7 +248,11 @@ export class Cloth {
 	update( dt, s ) {
 
 		if ( ! this.initialized ) this.reset( s.attach, s.axis );
-		dt = Math.min( dt, 1 / 30 );
+		// a frame much shorter than a display's own (two renders in one tick) is carried into the next: the solver's position
+		// corrections, read as velocity over a very short step, would otherwise ring the cloth
+		this._acc = ( this._acc || 0 ) + dt;
+		if ( this._acc < 0.004 && this.initialized && this._h ) return;
+		dt = Math.min( this._acc, 1 / 30 ); this._acc = 0;
 		this.time += dt;
 		const infl = Math.max( 0, Math.min( 1, s.inflation ));
 		this.collapse = s.landed ? Math.min( 1, this.collapse + dt / 2.0 ) : 0;
@@ -258,6 +262,9 @@ export class Cloth {
 		const breathe = 1 + 0.008 * eff * Math.sin( this.time * 7.5 ), sh = ( 0.1 + 0.9 * Math.pow( eff, 0.7 ) ) * breathe, sv = 0.25 + 0.75 * eff;
 		const sub = 3;
 		const h = dt / sub;
+		// the Verlet history holds positions one substep ago: when the frame time changes, the step it was taken over differs from h,
+		// so velocity is (x - xp) / hp and the carried step is scaled by h / hp (otherwise a short frame reads the last one's motion as 5x faster)
+		let hp = this._h || h, hr = h / hp;
 		// the pressure spring has to beat gravity and gusts to within a few percent of the canopy's size, so it scales with 1 / D
 		const k = ( this.umbrella ? 120 : Math.max( 36, 130 / this.D ) ) * eff * eff;
 		const rel = new Vector3();
@@ -274,7 +281,7 @@ export class Cloth {
 			for ( let i = 0; i < this.n; i ++ ) {
 
 				const q = i * 3;
-				const vx = ( this.x[ q ] - this.xp[ q ] ) / h, vy = ( this.x[ q + 1 ] - this.xp[ q + 1 ] ) / h, vz = ( this.x[ q + 2 ] - this.xp[ q + 2 ] ) / h;
+				const vx = ( this.x[ q ] - this.xp[ q ] ) / hp, vy = ( this.x[ q + 1 ] - this.xp[ q + 1 ] ) / hp, vz = ( this.x[ q + 2 ] - this.xp[ q + 2 ] ) / hp;
 				this._target( i, o, sh, sv, tgt );
 				const nz = this.noise.noise( this.x[ q ] * 3.1 + this.time * 1.7, this.x[ q + 2 ] * 3.1 ) - 0.5;
 				const turb = ( 0.08 + 2.2 * ( 1 - eff ) ) * nz;
@@ -285,13 +292,14 @@ export class Cloth {
 				let ay = - 9.81 * 0.35 + ( rvy - vy ) * cd + k * ( tgt.y - this.x[ q + 1 ] ) + turb * 3.0;
 				let az = ( rvz - vz ) * cd + k * ( tgt.z - this.x[ q + 2 ] ) - turb * 3.0;
 				const px = this.x[ q ], py = this.x[ q + 1 ], pz = this.x[ q + 2 ];
-				this.x[ q ] += ( px - this.xp[ q ] ) * 0.998 + ax * h * h;
-				this.x[ q + 1 ] += ( py - this.xp[ q + 1 ] ) * 0.998 + ay * h * h;
-				this.x[ q + 2 ] += ( pz - this.xp[ q + 2 ] ) * 0.998 + az * h * h;
+				this.x[ q ] += ( px - this.xp[ q ] ) * 0.998 * hr + ax * h * h;
+				this.x[ q + 1 ] += ( py - this.xp[ q + 1 ] ) * 0.998 * hr + ay * h * h;
+				this.x[ q + 2 ] += ( pz - this.xp[ q + 2 ] ) * 0.998 * hr + az * h * h;
 				this.xp[ q ] = px; this.xp[ q + 1 ] = py; this.xp[ q + 2 ] = pz;
 
 			}
 
+			hp = h; hr = 1; // the next substep follows this one directly
 			for ( let it = 0; it < 4; it ++ ) {
 
 				for ( const e of this.edges ) {
@@ -332,6 +340,7 @@ export class Cloth {
 
 		}
 
+		this._h = h;
 		this._normals();
 		this.posAttr.needsUpdate = true;
 		this.norAttr.needsUpdate = true;

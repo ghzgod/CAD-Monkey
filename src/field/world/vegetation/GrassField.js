@@ -704,6 +704,8 @@ function createGrassMaterial( field ) {
 		side: 'double',
 		roughness: 0.8,
 		metalness: 0,
+		// a torn-up patch of turf (crash divot): x, z, radius, seed. Radius 0 = none. Blades inside shrink to stubble.
+		uniforms: { clearDisc: [ 'vec4f', new THREE.Vector4( 0, 0, 0, 0 ) ], flatDisc: [ 'vec4f', new THREE.Vector4( 0, 0, 0, 0 ) ] },
 		modules: [ vegModule, grassModule, aerialModule() ],
 		textures: {
 			grassHeights: field.heightTex,
@@ -792,7 +794,17 @@ function createGrassMaterial( field ) {
 	let ground = mix( mix( ha, hb, hfr.x ), mix( hc, hd, hfr.x ), hfr.y );
 	let base = vec3f( xz.x, ground - 0.03, xz.y );
 	let pl = vec3f( P.x * spread, P.y, P.z * spread );
-	let o0 = vec3f( pl.x * cy - pl.z * sy, pl.y, pl.x * sy + pl.z * cy ) * scale;
+	// divot: a ragged-edged disc where the turf was torn out, blades pressed to stubble at the middle and bent low at the edge
+	let cdv = xz - mat.clearDisc.xy;
+	let cdl = length( cdv );
+	let cang = atan2( cdv.y, cdv.x );
+	let crag = 0.72 + 0.5 * vegHash12( vec2f( floor( cang * 3.2 ), mat.clearDisc.w ) ) + 0.18 * sin( cang * 5.0 + mat.clearDisc.w * 6.0 );
+	let cR = mat.clearDisc.z * crag;
+	let cK = select( 1.0, mix( 0.04, 1.0, smoothstep( cR * 0.6, cR * 1.3, cdl ) ), mat.clearDisc.z > 0.0 );
+	// round it, the blast and the tumbling pieces lay the sward over (to a third of its height, fading out at the edge)
+	let fdl = length( xz - mat.flatDisc.xy );
+	let fK = select( 1.0, mix( 0.16, 1.0, smoothstep( mat.flatDisc.z * 0.75, mat.flatDisc.z * 1.25, fdl ) ), mat.flatDisc.z > 0.0 );
+	let o0 = vec3f( pl.x * cy - pl.z * sy, pl.y, pl.x * sy + pl.z * cy ) * scale * cK * fK;
 
 	// wind: travelling gusts bend blades downwind (length preserving), plus flutter
 	let w = vegWindStrength();

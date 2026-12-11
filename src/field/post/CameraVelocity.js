@@ -37,6 +37,13 @@ export function updateCameraVelocity( camera ) {
 
 }
 
+// forget last frame's camera (a cut: the next frame's motion vectors are zero)
+export function resetCameraVelocity() {
+
+	_hasPrev = false;
+
+}
+
 // Use the static velocity for every mesh under root.
 export function useStaticVelocity( root ) {
 

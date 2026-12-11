@@ -538,7 +538,7 @@ export function simulateBreakup(spec, mat, st) {
       members, m: f.m, c: f.c, Ib: f.I, Ibi: inv3(f.I), n,
       px: new Float64Array(n), py: new Float64Array(n), pz: new Float64Array(n), nx: new Float64Array(n), ny: new Float64Array(n), nz: new Float64Array(n),
       area: new Float64Array(n), cap: new Int16Array(n), mem: [], x: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], wb: [0, 0, 0], R: new Array(9), F: [0, 0, 0], T: [0, 0, 0],
-      rBound: 0, Atot: 0, Acon: 0, caps: [], off: memOffs, gn: [0, 0, 0, 0, 0, 0], gf: [0, 0, 0, 0, 0, 0], jf: [0, 0, 0, 0, 0, 0], cf: [0, 0, 0, 0, 0, 0],
+      rBound: 0, Atot: 0, Acon: 0, caps: [], off: memOffs, gn: [0, 0, 0, 0, 0, 0], gf: [0, 0, 0, 0, 0, 0], jf: [0, 0, 0, 0, 0, 0], cf: [0, 0, 0, 0, 0, 0], af: [0, 0, 0, 0, 0, 0],
     };
     let o = 0;
     for (const [mk, i] of members.entries()) {
@@ -574,7 +574,7 @@ export function simulateBreakup(spec, mat, st) {
   setDyn(bodies.map((_, i) => { const d = mkDyn([i]); d.x = S[i].x.slice(); d.v = S[i].v.slice(); d.q = S[i].q.slice(); d.wb = S[i].wb.slice(); return d; }));
 
   // energies
-  const E = { fracture: 0, soil: 0, friction: 0, damping: 0, frag: 0, structural: 0, Wn: 0, Wf: 0, Wj: 0, Wc: 0, Urel: 0 };
+  const E = { fracture: 0, soil: 0, friction: 0, damping: 0, frag: 0, structural: 0, Wn: 0, Wf: 0, Wj: 0, Wc: 0, Wa: 0, Urel: 0 };
   const keOf = (d) => 0.5 * d.m * (d.v[0] * d.v[0] + d.v[1] * d.v[1] + d.v[2] * d.v[2]) + 0.5 * (d.wb[0] * (d.Ib[0] * d.wb[0] + d.Ib[1] * d.wb[1] + d.Ib[2] * d.wb[2]) + d.wb[1] * (d.Ib[3] * d.wb[0] + d.Ib[4] * d.wb[1] + d.Ib[5] * d.wb[2]) + d.wb[2] * (d.Ib[6] * d.wb[0] + d.Ib[7] * d.wb[1] + d.Ib[8] * d.wb[2]));
   const peOf = (d) => d.m * G * d.x[1];
   const totalKE = () => dyn.reduce((s, d) => s + keOf(d), 0);
@@ -907,6 +907,15 @@ export function simulateBreakup(spec, mat, st) {
     const v0x = d.v[0], v0y = d.v[1], v0z = d.v[2];
     const w0 = mv(d.R, d.wb[0], d.wb[1], d.wb[2]);
     d.F[1] -= d.m * G;
+    // air drag on a tumbling bluff body: F = 0.5 rho Cd A |v| v, Cd 1.0 to 1.2 for a cylinder in cross flow (Hoerner, Fluid-Dynamic
+    // Drag, 1965, ch. 3 fig. 21; https://archive.org/details/FluidDynamicDragHoerner), rho 1.225 kg/m3 (ISA sea level,
+    // https://www.grc.nasa.gov/www/k-12/airplane/atmosmet.html), A taken as a quarter of the bounding-circle area
+    {
+      const sp = Math.hypot(d.v[0], d.v[1], d.v[2]);
+      const k = 0.5 * 1.225 * 1.1 * (0.25 * Math.PI * d.rBound * d.rBound) * sp;
+      d.F[0] -= k * d.v[0]; d.F[1] -= k * d.v[1]; d.F[2] -= k * d.v[2];
+      d.af[0] = -k * d.v[0]; d.af[1] = -k * d.v[1]; d.af[2] = -k * d.v[2];
+    }
     const im = 1 / d.m;
     d.v[0] += d.F[0] * im * dt; d.v[1] += d.F[1] * im * dt; d.v[2] += d.F[2] * im * dt;
     const tb = mtv(d.R, d.T[0], d.T[1], d.T[2]);
@@ -922,8 +931,8 @@ export function simulateBreakup(spec, mat, st) {
     const mx = 0.5 * (v0x + d.v[0]), my = 0.5 * (v0y + d.v[1]), mz = 0.5 * (v0z + d.v[2]);
     const wx = 0.5 * (w0[0] + w1[0]), wy = 0.5 * (w0[1] + w1[1]), wz = 0.5 * (w0[2] + w1[2]);
     const wk = (g) => (g[0] * mx + g[1] * my + g[2] * mz + g[3] * wx + g[4] * wy + g[5] * wz) * dt;
-    E.Wn += wk(d.gn); E.Wf += wk(d.gf); E.Wj += wk(d.jf); E.Wc += wk(d.cf);
-    d.gn.fill(0); d.gf.fill(0); d.jf.fill(0); d.cf.fill(0);
+    E.Wn += wk(d.gn); E.Wf += wk(d.gf); E.Wj += wk(d.jf); E.Wc += wk(d.cf); E.Wa += wk(d.af);
+    d.gn.fill(0); d.gf.fill(0); d.jf.fill(0); d.cf.fill(0); d.af.fill(0);
     d.F[0] = d.F[1] = d.F[2] = 0; d.T[0] = d.T[1] = d.T[2] = 0;
   }
 
@@ -942,7 +951,7 @@ export function simulateBreakup(spec, mat, st) {
   for (const d of dyn) rotOf(d.q, d.R);
   const rng2 = new Rng((st.seed ^ 0x9e3779b1) >>> 0);
   let t = 0, nextRec = 0;
-  const tMax = st.tMax || 8;
+  const tMax = st.tMax || 14;
   let calm = 0, lastFracture = -1, atRest = false, stepsFlex = 0, stepsRigid = 0;
   let steps = 0;
   const kePrev = { v: 0 };
@@ -1037,11 +1046,11 @@ export function simulateBreakup(spec, mat, st) {
   const frac = Math.max(0, jointDissipated - E.damping);
   E.fracture = frac;
   // energy bucket derivation from work: soil = -(normal work) - stored; friction = -(friction work)
-  const soil = -E.Wn - Usoil, friction = -E.Wf, frag = -E.Wc;
+  const soil = -E.Wn - Usoil, friction = -E.Wf, frag = -E.Wc, air = -E.Wa;
   const Ef = KEf + PEf + Usoil;
-  const booked = frac + soil + friction + E.damping + frag + E.structural;
+  const booked = frac + soil + friction + E.damping + frag + air + E.structural;
   const energy = {
-    E0, KE0, fracture: frac, soil, friction, damping: E.damping, fragmentContact: frag, structural: E.structural, KEfinal: KEf, PEfinal: PEf, soilElastic: Usoil,
+    E0, KE0, fracture: frac, soil, friction, damping: E.damping, fragmentContact: frag, air, structural: E.structural, KEfinal: KEf, PEfinal: PEf, soilElastic: Usoil,
     residual: E0 - (booked + KEf + PEf), closure: Math.abs(E0 - (booked + KEf + PEf)) / Math.max(E0, 1e-9),
   };
 
@@ -1122,7 +1131,7 @@ function describeImpact(lay, st, S, q0, O, fc) {
   let mode;
   if (angleFromHorizontal < (35 * Math.PI) / 180) mode = 'side';
   else mode = down > 0 ? 'nose' : 'tail';
-  return { speed, vertical: -v[1], horizontal: Math.hypot(v[0], v[2]), mode, axis: ax, angleDeg: (angleFromHorizontal * 180) / Math.PI, pos: O.slice() };
+  return { speed, vel: v, mass: M, vertical: -v[1], horizontal: Math.hypot(v[0], v[2]), mode, axis: ax, angleDeg: (angleFromHorizontal * 180) / Math.PI, pos: O.slice() };
 }
 
 // ------------------------------------------------------------------------------------------ shards

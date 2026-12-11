@@ -50,6 +50,8 @@ export class Cameras {
 		this.pose = { pos: new Vector3( 0, 1.7, 8 ), quat: new Quaternion(), fov: 55 };
 		this.override = null; // { pos: Vector3, target: Vector3, fov } fixed pose for tests and cut scenes
 		this.from = null;
+		this.debris = false; // set by the field while the crash framing feeds the track
+		this.cutPending = false; this._lastPose = null; this._ovSeen = null;
 		this.blend = 1;
 		this.blendTime = 0.4;
 		this.rocketPos = new Vector3( 0, 1, 0 );
@@ -101,6 +103,7 @@ export class Cameras {
 
 		if ( this.autoTrack === on ) return;
 		this.autoTrack = on;
+		this.cut();
 		if ( on ) { this._g.tcBoost = 1.2; this._g.reacq = true; } // slow re-acquire from where the view is, easing to the operator's response
 		this.field.emit( 'autotrack', this.autoTrack );
 
@@ -146,9 +149,17 @@ export class Cameras {
 		if ( ! NAMES.includes( name ) || name === this.name ) return;
 		this.from = { pos: this.pose.pos.clone(), quat: this.pose.quat.clone(), fov: this.pose.fov };
 		this.blend = 0;
+		this.cut();
 		this.name = name;
 		this._g.init = false; this._c.init = false; this._c.aimInit = false;
 		this.field.emit( 'camera', name );
+
+	}
+
+	// a camera cut, teleport or time jump: the field drops the previous view's temporal history before the next render
+	cut() {
+
+		this.cutPending = true;
 
 	}
 
@@ -198,6 +209,7 @@ export class Cameras {
 		this.ground.pos.set( x, y, z );
 		this.ground.tripod = true;
 		this._g.init = false;
+		this.cut();
 		this.setAutoTrack( true );
 		if ( this.name === 'ground' ) { this.from = { pos: this.pose.pos.clone(), quat: this.pose.quat.clone(), fov: this.pose.fov }; this.blend = 0; }
 
@@ -233,7 +245,7 @@ export class Cameras {
 		// around the tail, the nose and the canopy disc, and its size the box diagonal.
 		const nose = this.rocketPos.clone().addScaledVector( new Vector3( 0, 1, 0 ).applyQuaternion( this.rocketQuat ), L );
 		const lo = this.rocketPos.clone().min( nose ), hi = this.rocketPos.clone().max( nose );
-		if ( this.focus ) {
+		if ( this.focus && ! this.debris ) { // the debris framing holds the debris, not a canopy
 
 			const rr = this.focus.size * 0.5;
 			lo.min( _v2.copy( this.focus.pos ).subScalar( rr ) ); hi.max( _v2.copy( this.focus.pos ).addScalar( rr ) );
@@ -245,7 +257,8 @@ export class Cameras {
 		const d = Math.max( 1, c.distanceTo( g.pos ) );
 		const alt = Math.max( 0, this.rocketPos.y - ( this.field.pad ? this.field.pad.rodBase().y : 0 ) );
 		// the subject fills about a quarter of the frame height (15 to 30% is the band)
-		const FR = 0.26;
+		// (a crash: the debris box is held at 24%)
+		const FR = this.debris ? 0.24 : 0.26;
 		// lead room: aim a little ahead of the motion
 		const lead = this.rocketVel.clone().multiplyScalar( 0.3 );
 		const ll = lead.length(), cap = 2 * d * Math.tan( Math.exp( S.lfov === undefined ? Math.log( 40 ) : S.lfov ) * DEG / 2 ) * 0.2;
@@ -277,7 +290,7 @@ export class Cameras {
 		// zoom like an operator on a 24 to 600 mm lens (full frame equivalent, vertical field): the subject's size is low passed
 		// (0.3 s) so the target is steady, and the log of the field of view follows it on a critically damped spring with its
 		// rate limited, so the zoom never pumps. The target is set for where the subject will be about a second from now.
-		S.lext = S.lext === undefined ? Math.log( extent ) : S.lext + ( Math.log( extent ) - S.lext ) * ( 1 - Math.exp( - dt / 0.3 ) );
+		S.lext = S.lext === undefined ? Math.log( extent ) : S.lext + ( Math.log( extent ) - S.lext ) * ( 1 - Math.exp( - dt / ( this.debris ? 0.12 : 0.3 ) ) );
 		const dAhead = Math.max( 1, _v3.copy( c ).addScaledVector( this.rocketVel, 0.8 ).distanceTo( g.pos ) );
 		let want = 2 * Math.atan( Math.exp( S.lext ) / ( 2 * dAhead * FR ) ) / DEG;
 		// the pursuit error must stay well inside the frame: widen as the subject nears the edge
@@ -287,11 +300,13 @@ export class Cameras {
 		// at the pad and through the first metres the operator holds a wide shot, tightening as the rocket climbs away
 		const padWide = this.rocketVel.y > - 0.5 && ! this.focus ? 30 * ( 1 - smooth( clamp( ( alt - 3 ) / 25, 0, 1 ) ) ) : 0;
 		want = clamp( Math.max( want, S.llag, padWide ), LENS_TELE, LENS_WIDE );
-		const lw = Math.log( want ), om = 3.2;
+		const lw = Math.log( want ), om = this.debris ? 5 : 3.2;
 		// coming onto this camera, start from the framing it would have, not from where it was last left
 		if ( S.fresh ) { S.fresh = false; if ( S.reacq ) S.lfov = Math.log( clamp( g.fov, LENS_TELE, LENS_WIDE ) ); else if ( this.blend >= 1 || ! this.from ) { S.lfov = lw; S.lfv = 0; } else S.lfov = Math.log( clamp( this.from.fov, LENS_TELE, LENS_WIDE ) ); }
 		S.lfv = ( S.lfv || 0 ) + ( om * om * ( lw - S.lfov ) - 2 * om * ( S.lfv || 0 ) ) * dt;
-		S.lfv = clamp( S.lfv, - 0.8, 0.8 );
+		// the zoom rate is capped at 0.8 log units per second, and at 2.0 only while the crash framing holds the debris
+		const lfMax = this.debris ? 2.0 : 0.8;
+		S.lfv = clamp( S.lfv, - lfMax, lfMax );
 		S.lfov = clamp( S.lfov + S.lfv * dt, Math.log( LENS_TELE ), Math.log( LENS_WIDE ) );
 		S.reacq = false;
 		out.fov = Math.exp( S.lfov );
@@ -489,6 +504,19 @@ export class Cameras {
 		if ( nearChanged || Math.abs( cam.fov - this.pose.fov ) > 1e-4 ) { cam.fov = this.pose.fov; cam.updateProjectionMatrix(); }
 		this._keepClear( this.pose.pos );
 		cam.updateMatrixWorld( true );
+		// a jump the frame-to-frame motion vectors cannot describe (a fixed pose swapped, a teleport, a lens jump): a cut
+		const lp = this._lastPose;
+		if ( lp ) {
+
+			const jump = lp.pos.distanceTo( cam.position ) > 20 + 3 * this.rocketVel.length() * this._dt;
+			const turn = 2 * Math.acos( Math.min( 1, Math.abs( lp.quat.dot( cam.quaternion ) ) ) ) > 0.6;
+			const lens = Math.max( lp.fov, cam.fov ) / Math.min( lp.fov, cam.fov ) > 1.8;
+			if ( jump || turn || lens || ( this.override && this._ovSeen !== this.override ) ) this.cut();
+
+		}
+		this._ovSeen = this.override;
+		if ( ! this._lastPose ) this._lastPose = { pos: new Vector3(), quat: new Quaternion(), fov: 55 };
+		this._lastPose.pos.copy( cam.position ); this._lastPose.quat.copy( cam.quaternion ); this._lastPose.fov = cam.fov;
 
 	}
 

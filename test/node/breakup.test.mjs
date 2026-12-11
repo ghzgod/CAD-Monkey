@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as I from '../../src/import/index.js';
 import { simulateBreakup, describeBreakup } from '../../src/physics/breakup.js';
+import { simulate } from '../../src/physics/simulate.js';
+import { loadAll, baseEnv } from '../physics/rockets.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let pass = 0, fail = 0;
@@ -27,6 +29,9 @@ const qFrom = (ax) => {
 };
 const run = (vel, axis, seed = 1, h = 0.6, tMax = 6) => simulateBreakup(spec, mat, { pos: [0, h, 0], vel, q: qFrom(axis), w: [0, 0, 0], mass: 0.2, cgStation: spec.dry.cg, seed, tMax });
 
+// The cases below set the arrival state by hand (speed, attitude), to probe the physics at known loads. The real-flight
+// cases at the end take the state from the 6-DOF flight instead.
+
 // 5 m/s under a chute, tipped over: nothing breaks
 {
   const r = run([0, -5, 0], [0.3, -1, 0]);
@@ -35,7 +40,7 @@ const run = (vel, axis, seed = 1, h = 0.6, tMax = 6) => simulateBreakup(spec, ma
   ok('5 m/s: describeBreakup says no breakage', !describeBreakup(r).broke);
 }
 
-// 40 m/s nose-first lawn dart
+// hand-set 40 m/s nose-first lawn dart
 const dart = run([0, -40, 0], [0, -1, 0]);
 {
   const d = describeBreakup(dart);
@@ -47,7 +52,7 @@ const dart = run([0, -40, 0], [0, -1, 0]);
   ok('40 m/s: energy closes within 1 %', Math.abs(dart.energy.closure) < 0.01, `closure ${(dart.energy.closure * 100).toFixed(3)} %`);
 }
 
-// 20 m/s flat side slap
+// hand-set 20 m/s flat side slap
 const slap = run([0, -20, 0], [1, 0, 0], 2, 0.2);
 {
   const d = describeBreakup(slap);
@@ -78,6 +83,25 @@ for (const [name, r] of [['dart', dart], ['slap', slap]]) {
   ok(name + ': no fragment centre below the soil dent, no NaN', lowCom > -dent && bad === 0, `lowest centre ${(lowCom * 1000).toFixed(1)} mm`);
   ok(name + ': no fragment deeper than the soil dent', r.fragments.every((f) => f.lowest > -dent), `lowest ${(Math.min(...r.fragments.map((f) => f.lowest)) * 1000).toFixed(1)} mm, dent ${(r.soil.maxDepth * 1000).toFixed(1)} mm`);
   ok(name + ': debris shards stay above y=0', r.shards.every((s) => { let m = Infinity; for (let i = 1; i < s.track.length; i += 3) m = Math.min(m, s.track[i]); return m >= -1e-9; }));
+}
+
+// Real flights: the sample rocket, ejection too late for the chute, state from the 6-DOF. The breakup runs on whatever
+// pose, velocity and spin it arrives with, and the flight result reports it through landingDamage.
+{
+  loadAll();
+  const still = baseEnv({});
+  const fly = (motorId) => simulate(spec, { motorId, delay: 60, deploy: 'ejection', parachute: { diameter: 0.45, cd: 0.75, mass: 0.01 }, rail: { length: 0.91, angle: 0, heading: 0 }, env: still, monkey: { ride: false, canopy: 0 }, seed: 20260611 });
+  const a = await fly('Estes_C11_24');
+  const b = a.breakup;
+  ok('real flight, C11 no chute: arrives nose-first at 35 to 45 m/s', !!b && b.impact.mode === 'nose' && b.impact.speed > 35 && b.impact.speed < 45, b && `${b.impact.mode} ${b.impact.speed.toFixed(1)} m/s`);
+  ok('real flight: breakup closes energy within 1 %', !!b && Math.abs(b.energy.closure) < 0.01, b && `${(b.energy.closure * 100).toFixed(3)} %`);
+  const f = a.failures.find((x) => x.type === 'landingDamage');
+  ok('real flight: landingDamage carries the breakup words', !!f && !!b && f.message === describeBreakup(b).text, f && f.message);
+  ok('real flight: fragment count is the physics count and every fragment rests above the soil dent', !!b && b.fragmentCount >= 1 && b.fragments.every((fr) => fr.lowest > -(b.soil.maxDepth + 0.004)), b && `${b.fragmentCount} fragments`);
+  const a2 = await fly('Estes_C11_24');
+  ok('real flight: same seed gives the same breakup', JSON.stringify(a2.breakup.joints.map((j) => j.broken)) === JSON.stringify(b.joints.map((j) => j.broken)) && a2.breakup.fragmentCount === b.fragmentCount);
+  const c = await fly('AeroTech_E30T_24');
+  ok('real flight, E30T no chute: arrives tail-first at 35 to 45 m/s and breaks', !!c.breakup && c.breakup.impact.mode === 'tail' && c.breakup.impact.speed > 35 && c.breakup.impact.speed < 45 && describeBreakup(c.breakup).broke, c.breakup && describeBreakup(c.breakup).text);
 }
 
 console.log(`RESULT ${pass} ${fail}`);

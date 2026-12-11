@@ -43,7 +43,7 @@ export class Smoke {
 
 		this.field = field;
 		this.rand = mulberry32( 77 );
-		this.puffs = new Array( MAX ).fill( null ).map( () => ( { alive: false, p: new Vector3(), v: new Vector3(), age: 0, life: 1, r0: 0.03, r1: 0.5, seed: 0, dens: 1, hot: 0 } ) );
+		this.puffs = new Array( MAX ).fill( null ).map( () => ( { alive: false, p: new Vector3(), v: new Vector3(), age: 0, life: 1, r0: 0.03, r1: 0.5, seed: 0, dens: 1, hot: 0, shear: 0, y0: 0 } ) );
 		this.head = 0;
 		this.lastEmit = null;
 		this.carry = 0;
@@ -52,7 +52,7 @@ export class Smoke {
 		const { mesh, material } = fxMesh( {
 			name: 'Smoke', count: MAX, uniforms: this.uniforms, uniformName: 'smoke', code: FX_COMMON + SMOKE_FN,
 			textures: { smokeA: this.tex.a.tex, smokeB: this.tex.b.tex },
-			varyings: { vUV: 'vec2f', vP: 'vec4f', vRight: 'vec3f', vUp: 'vec3f', vVd: 'vec3f', vC: 'vec4f' },
+			varyings: { vT: 'f32', vUV: 'vec2f', vP: 'vec4f', vRight: 'vec3f', vUp: 'vec3f', vVd: 'vec3f', vC: 'vec4f' },
 			order: 23,
 			vertex: /* wgsl */`
 	let id = i32( v.instance );
@@ -67,6 +67,7 @@ export class Smoke {
 	let corner = v.position.xy;
 	let world = A.xyz + right * ( corner.x * R ) + up * ( corner.y * R );
 	o.vUV = corner;
+	o.vT = select( 0.0, 1.0, B.y > 1.5 ); // 2 marks soil dust (tinted), 1 plain smoke
 	o.vP = vec4f( B.x, B.z, B.w, dist );
 	o.vC = vec4f( A.xyz, A.w );
 	o.vRight = right; o.vUp = up; o.vVd = Vd;
@@ -100,20 +101,23 @@ export class Smoke {
 		let zz = z0 - ( f32( i ) + jitter ) * stepL;
 		let p = vec3f( q, zz );
 		let rr = dot( p, p );
-		let core = sat( ( exp( - rr * 3.2 ) - 0.04 ) * 1.05 );
 		let wp = C.xyz + ( rgt * p.x + upv * p.y + vdv * p.z ) * C.w;
-		let n = smokeFbmLite( wp * 1.0 + vec3f( t, -t * 0.7, t * 0.4 ) );
-		let d = core * sat( 0.6 + ( n - 0.3 ) * ( 0.9 + age * 2.0 ) ) * dens * ( 1.0 + young * 0.3 );
+		let n = smokeFbm( p * 2.6 + sd + vec3f( t, -t * 0.7, t * 0.4 ) ) * 0.65 + smokeFbmLite( wp * 0.9 + sd ) * 0.35; // billows scale with the puff, a slower field of the world makes neighbours differ
+		// the outline is carved by the noise (a ragged, uneven edge, never a circle) and its edge is a long soft ramp
+		let rw = rr * ( 0.3 + 1.8 * n );
+		let core = sat( ( exp( - rw * 2.6 ) - 0.03 ) * 1.04 );
+		let d = core * sat( 0.25 + ( n - 0.3 ) * ( 2.0 + age * 3.0 ) ) * dens * ( 1.0 + young * 0.3 );
 		if ( d > 0.002 ) {
 			// two taps toward the sun: self shadowing
 			let pa = p + Ll * 0.45; let pb = p + Ll * 0.95;
 			let da = exp( - dot( pa, pa ) * 3.2 );
 			let db = exp( - dot( pb, pb ) * 3.2 );
-			let shade = exp( - ( da + db ) * dens * 0.8 );
-			let albedo = mix( vec3f( 0.96, 0.96, 0.95 ), vec3f( 0.74, 0.72, 0.66 ), sat( age * 1.3 ) );
-			let amb = frame.skyIrradiance * ( 0.8 + 0.3 * smoothstep( -0.6, 0.8, p.x * Ll.x * 0.0 + dot( p, vec3f( 0.0, 1.0, 0.0 ) ) ) ) * 0.34;
-			let light = frame.sunColor * shade * phase * 0.34 + amb;
-			let ext = d * stepL * 3.6;
+			let shade = mix( 1.0, exp( - ( da + db ) * dens * 0.8 ), 0.6 );
+			var albedo = mix( vec3f( 0.97, 0.97, 0.96 ), vec3f( 0.84, 0.85, 0.86 ), sat( age * 1.1 ) );
+			albedo = mix( albedo, vec3f( 0.42, 0.35, 0.28 ), in.vs.vT * 0.85 ); // soil dust: brown grey
+			let amb = frame.skyIrradiance * ( 0.8 + 0.3 * smoothstep( -0.6, 0.8, p.x * Ll.x * 0.0 + dot( p, vec3f( 0.0, 1.0, 0.0 ) ) ) ) * 0.5;
+			let light = frame.sunColor * shade * phase * 0.42 + amb;
+			let ext = d * stepL * 3.0;
 			let tr = exp( - ext );
 			acc += T * ( 1.0 - tr ) * albedo * light;
 			T *= tr;
@@ -133,7 +137,7 @@ export class Smoke {
 
 	}
 
-	_spawn( p, v, { life = 12, r0 = 0.03, r1 = 0.5, dens = 1, hot = 1 } = {} ) {
+	_spawn( p, v, { life = 12, r0 = 0.03, r1 = 0.5, dens = 1, hot = 1, shear = 0, dust = false } = {} ) {
 
 		const s = this.puffs[ this.head ];
 		this.head = ( this.head + 1 ) % MAX;
@@ -147,6 +151,7 @@ export class Smoke {
 		s.seed = this.rand();
 		s.dens = dens * ( 0.8 + this.rand() * 0.4 );
 		s.hot = hot;
+		s.shear = shear; s.y0 = p.y; s.dust = dust;
 
 	}
 
@@ -180,15 +185,19 @@ export class Smoke {
 
 	}
 
-	// the ejection charge: a grey-white burst of 24 puffs
+	// the ejection charge: a burst of many overlapping soft puffs. They start in a tight, uneven knot, are thrown out and slow
+	// at once, differ in size and density so they merge into one ragged cloud, and are sheared by the wind (the higher ones
+	// drift faster), growing and thinning over about five seconds.
 	puff( position, amount = 1, spread = 1.3 ) {
 
 		const v = new Vector3(), p = new Vector3();
-		for ( let i = 0; i < 24 * amount; i ++ ) {
+		for ( let i = 0; i < 90 * amount; i ++ ) {
 
-			v.set( this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5 ).normalize().multiplyScalar( spread * ( 0.35 + this.rand() ) );
-			p.copy( position ).addScaledVector( v, 0.03 );
-			this._spawn( p, v, { life: 9, r0: 0.05, r1: 0.7 + this.rand() * 0.4, dens: 1.1, hot: 0.2 } );
+			v.set( this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5 ).normalize().multiplyScalar( spread * ( 0.2 + Math.pow( this.rand(), 0.7 ) ) );
+			v.y *= 0.7;
+			const big = this.rand() < 0.25;
+			p.copy( position ).addScaledVector( v, 0.05 * this.rand() );
+			this._spawn( p, v, { life: 4.2 + this.rand() * 2.4, r0: 0.08 + this.rand() * 0.1, r1: big ? 1.3 + this.rand() * 0.8 : 0.5 + this.rand() * 0.6, dens: 0.8 + this.rand() * 0.6, hot: 0.2, shear: 0.1 + this.rand() * 0.1 } );
 
 		}
 
@@ -254,6 +263,7 @@ export class Smoke {
 					s.v.z += ( wind.z * wk - s.v.z ) * rate;
 					s.v.y += ( ( s.hot * 0.35 * Math.exp( - s.age / 3.5 ) ) - s.v.y ) * rate * 0.5;
 					s.p.addScaledVector( s.v, dt );
+					if ( s.shear ) { const sh = s.shear * ( s.p.y - s.y0 ) * dt; const wl = Math.max( Math.hypot( wind.x, wind.z ), 1 ); s.p.x += wind.x / wl * sh * wl; s.p.z += wind.z / wl * sh * wl; }
 					const gy = ground.heightAt( s.p.x, s.p.z ) + 0.03;
 					if ( s.p.y < gy ) { s.p.y = gy; s.v.y = Math.max( s.v.y, 0 ); }
 
@@ -268,7 +278,7 @@ export class Smoke {
 				const k = s.age / s.life;
 				const r = s.r0 + ( s.r1 - s.r0 ) * ( 1 - Math.exp( - s.age / 1.8 ) );
 				A[ j ] = s.p.x; A[ j + 1 ] = s.p.y; A[ j + 2 ] = s.p.z; A[ j + 3 ] = r;
-				B[ j ] = k; B[ j + 1 ] = 1; B[ j + 2 ] = s.seed; B[ j + 3 ] = s.dens * ( 1 - k ) * ( 1 - k ) * 0.9 + ( 1 - k ) * 0.1;
+				B[ j ] = k; B[ j + 1 ] = s.dust ? 2 : 1; B[ j + 2 ] = s.seed; B[ j + 3 ] = s.dens * ( 1 - k ) * ( 1 - k ) * 0.9 + ( 1 - k ) * 0.1;
 
 			} else { B[ j + 1 ] = 0; A[ j + 3 ] = 0; }
 

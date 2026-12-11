@@ -59,3 +59,9 @@ trees/trees_albedo.jpg, trees/trees_hint.png, trees/trees.json: ten photographic
 Poly Haven's CC0 tree models (https://polyhaven.com/models/nature) contain no temperate deciduous species
 (fir_tree_01, pine_tree_01, island_tree_01..03, jacaranda_tree, tree_small_02 are conifer, tropical or savanna),
 so the trees are generated instead (above); the procedural crowns remain only for shrubs.
+
+## Crash soil (crash/*)
+
+- soil_albedo.jpg, soil_normal.jpg (OpenGL normals), soil_rough.jpg: ambientCG "Ground048", 1K-JPG downsized to 512 px.
+  https://ambientcg.com/a/Ground048 , licence CC0 1.0: https://docs.ambientcg.com/license/
+  Used for the divot and torn-sod soil in field/Breakup.js.
