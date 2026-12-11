@@ -123,10 +123,22 @@ export class App {
 		<button class="ibtn" id="b-theme" aria-label="Theme" title="Theme">${ icon( 'i-moon' ) }</button>
 	</div>
 </div>
-<div class="slab settings" id="settings" role="dialog" aria-label="Settings" hidden>
-	<h3>Settings</h3>
-	<div class="field-row"><label class="lbl" for="s-monkey">Monkey</label><span class="toggle"><input type="checkbox" id="s-monkey"><i></i></span></div>
-	<p class="hint">The monkey buddy who walks around every page.</p>
+<div class="scrim" id="settings-scrim" hidden>
+	<div class="slab settings" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-h">
+		<header><h2 id="settings-h">Settings</h2><button class="ibtn" id="s-close" aria-label="Close settings">${ icon( 'i-x' ) }</button></header>
+		<section>
+			<div class="field-row"><label class="lbl" for="s-monkey">Monkey</label><span class="toggle"><input type="checkbox" id="s-monkey"><i></i></span></div>
+			<p class="hint">Hangs around every page. He never touches the rocket.</p>
+		</section>
+		<section>
+			<div class="field-row"><label class="lbl" for="s-sound">Sound effects</label><span class="row-end"><button class="btn sm" id="s-test" type="button">Test</button><span class="toggle"><input type="checkbox" id="s-sound"><i></i></span></span></div>
+			<p class="hint" id="s-test-out" aria-live="polite"></p>
+		</section>
+		<section>
+			<div class="field-row"><span class="lbl" id="s-theme-l">Theme</span><div class="seg-ctl" id="s-theme" role="radiogroup" aria-labelledby="s-theme-l"><label><input type="radio" name="s-theme" value="dark"><span>Dark</span></label><label><input type="radio" name="s-theme" value="light"><span>Light</span></label></div></div>
+		</section>
+		<footer><span class="unsaved" id="s-unsaved" hidden>Unsaved changes</span><button class="btn" id="s-cancel" type="button">Cancel</button><button class="btn primary" id="s-save" type="button">Save</button></footer>
+	</div>
 </div>
 
 <section class="scr scr-drop">
@@ -254,13 +266,7 @@ export class App {
 
 		q( 'b-sound' ).addEventListener( 'click', () => { sound.setMuted( ! sound.isMuted() ); this.setSoundIcon(); sound.click( true ); } );
 		q( 'b-theme' ).addEventListener( 'click', () => this.setTheme( this.theme === 'dark' ? 'light' : 'dark' ) );
-		const sp = q( 'settings' ), sb = q( 'b-settings' );
-		const showSettings = ( on ) => { sp.hidden = ! on; sb.setAttribute( 'aria-expanded', String( on ) ); };
-		sb.addEventListener( 'click', () => { sound.tick(); showSettings( sp.hidden ); } );
-		document.addEventListener( 'pointerdown', ( e ) => { if ( ! sp.hidden && ! sp.contains( e.target ) && ! sb.contains( e.target ) ) showSettings( false ); } );
-		document.addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && ! sp.hidden ) { showSettings( false ); sb.focus(); } } );
-		q( 's-monkey' ).checked = getSetting( 'monkey' );
-		q( 's-monkey' ).addEventListener( 'change', ( e ) => { setSetting( 'monkey', e.target.checked ); sound.click( e.target.checked ); } );
+		this.wireSettings();
 
 		this.on( 'left-tabs', 'change', ( e ) => { this.leftTab = e.target.value; sound.click( true ); this.renderLeft(); } );
 		this.on( 'right-tabs', 'change', ( e ) => { this.rightTab = e.target.value; sound.click( true ); this.showRight(); } );
@@ -340,6 +346,71 @@ export class App {
 	}
 
 	on( id, ev, fn ) { this.q( id ).addEventListener( ev, fn ); }
+
+	// Settings: a centred modal over a scrim. Edits are a draft until Save; Cancel, X, Esc or a click outside
+	// close it, except that a click outside with unsaved changes calls them out instead of throwing them away.
+	// Whether it is open survives a reload.
+	wireSettings() {
+
+		const q = this.q, scrim = q( 'settings-scrim' ), sb = q( 'b-settings' );
+		const saved = () => ( { monkey: !! getSetting( 'monkey' ), sound: ! sound.isMuted(), theme: this.theme } );
+		let draft = null;
+		const read = () => ( { monkey: q( 's-monkey' ).checked, sound: q( 's-sound' ).checked, theme: scrim.querySelector( 'input[name="s-theme"]:checked' ).value } );
+		const fill = ( v ) => { q( 's-monkey' ).checked = v.monkey; q( 's-sound' ).checked = v.sound; scrim.querySelector( `input[name="s-theme"][value="${ v.theme }"]` ).checked = true; };
+		const dirty = () => { const a = read(), b = draft; return a.monkey !== b.monkey || a.sound !== b.sound || a.theme !== b.theme; };
+		const mark = () => { const d = dirty(); q( 's-unsaved' ).hidden = ! d; q( 's-unsaved' ).classList.remove( 'call' ); q( 's-save' ).disabled = ! d; };
+		const remember = ( on ) => { try { sessionStorage.setItem( 'cadmonkey.settingsOpen', on ? '1' : '0' ); } catch ( _ ) { /* no storage */ } };
+		const open = () => { draft = saved(); fill( draft ); q( 's-test-out' ).textContent = ''; mark(); scrim.hidden = false; sb.setAttribute( 'aria-expanded', 'true' ); remember( true ); q( 's-close' ).focus(); };
+		const close = () => { scrim.hidden = true; sb.setAttribute( 'aria-expanded', 'false' ); remember( false ); sb.focus(); };
+		const save = () => {
+
+			const v = read();
+			if ( v.monkey !== !! getSetting( 'monkey' ) ) setSetting( 'monkey', v.monkey );
+			if ( v.sound === sound.isMuted() ) { sound.setMuted( ! v.sound ); this.setSoundIcon(); }
+			if ( v.theme !== this.theme ) this.setTheme( v.theme );
+			sound.click( true );
+			close();
+
+		};
+		sb.addEventListener( 'click', () => { sound.tick(); if ( scrim.hidden ) open(); else close(); } );
+		q( 's-close' ).addEventListener( 'click', close );
+		q( 's-cancel' ).addEventListener( 'click', close );
+		q( 's-save' ).addEventListener( 'click', save );
+		scrim.addEventListener( 'change', mark );
+		scrim.addEventListener( 'pointerdown', ( e ) => {
+
+			if ( e.target !== scrim ) return;
+			if ( dirty() ) { const u = q( 's-unsaved' ); u.classList.remove( 'call' ); void u.offsetWidth; u.classList.add( 'call' ); } else close();
+
+		} );
+		document.addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && ! scrim.hidden ) { e.stopPropagation(); close(); } }, true );
+		scrim.addEventListener( 'keydown', ( e ) => {
+
+			if ( e.key !== 'Tab' ) return; // keep focus inside the dialog
+			const f = [ ...scrim.querySelectorAll( 'button:not([disabled]), input' ) ].filter( ( el ) => el.offsetParent !== null );
+			const first = f[ 0 ], last = f[ f.length - 1 ];
+			if ( e.shiftKey && document.activeElement === first ) { e.preventDefault(); last.focus(); } else if ( ! e.shiftKey && document.activeElement === last ) { e.preventDefault(); first.focus(); }
+
+		} );
+		// the test plays a click through the same path every UI sound takes and says whether it was heard
+		q( 's-test' ).addEventListener( 'click', () => {
+
+			const out = q( 's-test-out' );
+			if ( ! q( 's-sound' ).checked ) { out.textContent = 'Sound effects are off. Switch them on to test.'; out.dataset.state = 'warn'; return; }
+			const wasMuted = sound.isMuted();
+			if ( wasMuted ) sound.setMuted( false );
+			sound.click( true );
+			const ok = sound.isLive();
+			if ( wasMuted ) sound.setMuted( true );
+			out.textContent = ok ? 'Pass: you should have heard a click.' : 'Fail: the browser is blocking audio. Click anywhere on the page, then test again.';
+			out.dataset.state = ok ? 'pass' : 'fail';
+
+		} );
+		let reopen = false;
+		try { reopen = sessionStorage.getItem( 'cadmonkey.settingsOpen' ) === '1'; } catch ( _ ) { /* no storage */ }
+		if ( reopen ) open();
+
+	}
 
 	setSoundIcon() { const b = this.q( 'b-sound' ); if ( b ) b.innerHTML = icon( sound.isMuted() ? 'i-mute' : 'i-vol' ); }
 

@@ -43,6 +43,8 @@ export function setMuted( m ) {
 }
 
 const live = () => ctx && ctx.state === 'running' && ! muted;
+/** true when a UI sound played now would be heard: the context is running and nothing is muted */
+export function isLive() { return !! live(); }
 
 let noiseBuf = null;
 function noise() {
