@@ -4,6 +4,8 @@
 
 **[Launch it in your browser](https://ghzgod.github.io/CAD-Monkey/)**
 
+> Building in public. The hangar is live today: drop a rocket, inspect it, fix what is missing, pick a filament and a motor, and get graded. The field, the monkey and the launch arrive in the next updates.
+
 You printed a rocket, or you are about to. CAD Monkey tells you whether it will fly, then flies it.
 
 Drop in the STL, 3MF or OBJ you would send to your slicer. It finds the parts, works out which tube slides into which, assembles the rocket, and points out what is missing before you waste a spool on it: no motor mount, no fins, nowhere to pack a parachute, a center of pressure in the wrong place. Pick a filament and a real motor. It grades the print on stability, structure, heat, recovery and performance. Then you carry it out to a grassy field, turn the arming key, lift the safety cover, and a capuchin runs over and hits the launch button.
