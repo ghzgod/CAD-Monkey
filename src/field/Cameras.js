@@ -56,7 +56,8 @@ export class Cameras {
 		this.rocketPosRaw = new Vector3( 0, 1, 0 );
 		this.stepOff = new Vector3();
 		this.stepEase = true; // absorb a step in the flight data (tests switch it off to assert the data itself is continuous)
-		this._prevMid = new Vector3(); this._hasMid = false; this._dt = 1 / 60;
+		this._prevMid = new Vector3(); this._prevVel = new Vector3(); this._hasMid = false; this._dt = 1 / 60;
+		this.simDt = 0; // flight seconds advanced since the last track() call (the Field sets it; 0 falls back to the last frame)
 		this.rocketQuat = new Quaternion();
 		this.rocketLength = 0.7;
 		this.rocketVel = new Vector3();
@@ -170,13 +171,15 @@ export class Cameras {
 		const mid = _v1.set( 0, 1, 0 ).applyQuaternion( this.rocketQuat ).multiplyScalar( length * 0.5 ).add( this.rocketPosRaw );
 		if ( this._hasMid && this.stepEase ) {
 
-			const pred = _v2.copy( this._prevMid ).addScaledVector( this.rocketVel, this._dt );
+			// where the pose should be after the flight time actually advanced this frame, on the mean velocity of the step
+			const sdt = this.simDt > 0 ? this.simDt : this._dt;
+			const pred = _v2.copy( this._prevMid ).addScaledVector( _v3.copy( this._prevVel ).add( this.rocketVel ), 0.5 * sdt );
 			const err = _v3.copy( pred ).sub( mid );
 			if ( err.length() > 0.1 + 0.2 * length ) this.stepOff.add( err );
 
 		}
 
-		this._prevMid.copy( mid ); this._hasMid = true;
+		this._prevMid.copy( mid ); this._prevVel.copy( this.rocketVel ); this._hasMid = true;
 		this.rocketPos.copy( position ).add( this.stepOff );
 
 	}
@@ -255,7 +258,7 @@ export class Cameras {
 			S.init = true;
 			// the very first acquisition after a cut keeps the current heading; the pursuit closes in smoothly
 			const cur = new Vector3( 0, 0, - 1 ).applyQuaternion( this.pose.quat );
-			const keep = this.blend < 1 && this.from;
+			const keep = false; // the 0.4 s pose blend carries the cut; the aim starts on the subject
 			S.yaw = keep ? Math.atan2( - cur.x, - cur.z ) : S.reacq ? g.yaw : ty;
 			S.pitch = keep ? Math.asin( clamp( cur.y, - 1, 1 ) ) : S.reacq ? g.pitch : tp;
 			S.ey = wrap( S.yaw - ty ); S.ep = S.pitch - tp; S.eyv = 0; S.epv = 0;
@@ -388,7 +391,8 @@ export class Cameras {
 		const right = new Vector3().crossVectors( look, _up ).normalize();
 		// behind along the path, a touch above and to the side, so the camera stays out of the plume
 		const off = look.clone().multiplyScalar( - dist ).addScaledVector( _up, dist * 0.14 ).addScaledVector( right, dist * 0.07 );
-		if ( ! C.ready ) { C.ready = true; }
+		// a first frame far from where the camera should sit (a stale pose from another place) starts there, not a sweep away from it
+		if ( ! C.ready ) { C.ready = true; if ( off.distanceTo( C.off ) > 6 * dist ) C.off.copy( off ); }
 		// the offset eases toward the wanted one (rigid follow in position, so no lag behind a fast rocket)
 		const d = off.clone().sub( C.off );
 		C.off.addScaledVector( d, 1 - Math.exp( - dt / 0.35 ) );

@@ -1233,6 +1233,21 @@ export class FieldScreen {
 
 	}
 
+	/** the field goes quiet: no frames, no sim, no sound, no canvas. App.setScreen calls it for any screen that is not the field's own. */
+	halt() {
+
+		if ( this.phase === 'none' || this.phase === 'loading' ) return;
+		this.token = ( this.token || 0 ) + 1;
+		this.stopSparks();
+		this.audio.hush();
+		if ( this.field ) { this.field.stop(); this.field.stopLoop(); }
+		if ( this.heat ) this.heat.reset();
+		this.canvas.style.display = 'none';
+		delete document.body.dataset.fphase; delete document.body.dataset.fsheet;
+		this.phase = 'none';
+
+	}
+
 	/** back to the hangar */
 	async leave() {
 
@@ -1241,12 +1256,7 @@ export class FieldScreen {
 		this.stopSparks();
 		this.fade.classList.add( 'on' ); document.getElementById( 'fade-t' ).textContent = 'Back to the hangar';
 		await sleep( 420 );
-		this.audio.hush();
-		if ( this.field ) { this.field.stop(); this.field.stopLoop(); }
-		if ( this.heat ) this.heat.reset();
-		this.canvas.style.display = 'none';
-		delete document.body.dataset.fphase; delete document.body.dataset.fsheet;
-		this.phase = 'none';
+		this.halt();
 		app.setScreen( 'hangar' );
 		if ( app.hangar ) { app.hangar.start(); app.hangar.resize(); app.frameView(); }
 		await sleep( 60 );

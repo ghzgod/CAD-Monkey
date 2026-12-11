@@ -22,9 +22,9 @@ function assertCam( tag, cam, frames, check ) {
 	let maxW = 0, maxA = 0, pw = 0, maxWt = 0, maxAt = 0;
 	for ( let i = 1; i < settled.length; i ++ ) {
 
-		const w = qang( settled[ i - 1 ].q, settled[ i ].q ) * 60;
+		const w = qang( settled[ i - 1 ].q, settled[ i ].q ) / ( settled[ i ].dt || 1 / 60 );
 		if ( i === 1 ) pw = w;
-		if ( w > maxW ) maxWt = settled[ i ].t; maxW = Math.max( maxW, w ); if ( Math.abs( w - pw ) * 60 > maxA ) maxAt = settled[ i ].t; maxA = Math.max( maxA, Math.abs( w - pw ) * 60 ); pw = w;
+		if ( w > maxW ) maxWt = settled[ i ].t; maxW = Math.max( maxW, w ); if ( Math.abs( w - pw ) / ( settled[ i ].dt || 1 / 60 ) > maxA ) maxAt = settled[ i ].t; maxA = Math.max( maxA, Math.abs( w - pw ) / ( settled[ i ].dt || 1 / 60 ) ); pw = w;
 
 	}
 
@@ -178,9 +178,11 @@ export default async function drive( page, { root } ) {
 
 			for ( const ride of ( rocket === 'sample' ? [ true, false ] : [ false ] ) ) {
 
-				for ( const cam of CAMS ) {
+				// the chase case is also flown with a jittered frame time (8 to 50 ms, as the app sees under load) and the real step easing on
+				const runs = CAMS.flatMap( ( c ) => c === 'chase' ? [ [ c, false ], [ c, true ] ] : [ [ c, false ] ] ).filter( ( [ , j ] ) => ! j || process.env.NOJITTER !== '1' );
+				for ( const [ cam, jit ] of runs ) {
 
-					const tag = `${ rocket }_${ ride ? 'ride' : 'noride' }_${ cam }`;
+					const tag = `${ rocket }_${ ride ? 'ride' : 'noride' }_${ cam }${ jit ? '_jitter' : '' }`;
 					await page.evaluate( () => window.cadMonkey.app.setScreen( 'drop' ) );
 					if ( rocket === 'sample' ) { await page.locator( '#sample' ).click(); await waitModel( 'sample_rocket.stl', 120000 ); } else { await page.setInputFiles( '#file', resolve( root, 'samples/falcon9_crew_dragon.stl' ) ); await waitModel( 'falcon9_crew_dragon.stl' ); }
 					await page.evaluate( () => window.cadMonkey.idle() );
@@ -202,17 +204,20 @@ export default async function drive( page, { root } ) {
 						const off = f.addUpdate( () => { if ( fs.phase === 'flight' ) { off(); f.stopLoop(); res(); } } );
 
 					} ) );
-					await page.evaluate( () => { const f = window.cadMonkey.field; f.setTimeScale( 1 ); f.setCamera( 'chase' ); } );
-					await page.evaluate( ( c ) => { const f = window.cadMonkey.field; f.cameras.stepEase = false; f.setCamera( c ); f.cameras.blend = 1; }, cam );
+					await page.evaluate( ( c ) => { const f = window.cadMonkey.field; f.setTimeScale( 1 ); f.setCamera( c === 'chase' ? 'ground' : 'chase' ); }, cam ); // a different camera first, so the one under test starts from a fresh state
+					await page.evaluate( ( [ c, j ] ) => { const f = window.cadMonkey.field; f.cameras.stepEase = j; f.setCamera( c ); f.cameras.blend = 1; window.__rng = 12345; }, [ cam, jit ] );
 					mkdirSync( `${ out }/${ tag }`, { recursive: true } );
 					const frames = [];
 					let shotAt = 0, i = 0;
 					for ( ;; ) {
 
-						const m = await page.evaluate( () => {
+						const m = await page.evaluate( ( j ) => {
 
 							const w = window, fs = w.cadMonkey.fieldScreen, f = fs.field;
-							f.step( 1 / 60 );
+							// jittered runs: a seeded 8 to 50 ms frame time
+							let fdt = 1 / 60;
+							if ( j ) { w.__rng = ( w.__rng * 1664525 + 1013904223 ) >>> 0; fdt = 0.008 + 0.042 * ( w.__rng / 4294967296 ); }
+							f.step( fdt );
 							const F = f.flight;
 							const cam = f.camera;
 							cam.updateMatrixWorld( true );
@@ -267,13 +272,14 @@ export default async function drive( page, { root } ) {
 							const rgt = new P.constructor( 1, 0, 0 ).applyQuaternion( cam.quaternion );
 							const nozzleD = Math.hypot( cam.position.x - P.x, cam.position.y - P.y, cam.position.z - P.z );
 							return {
+								dt: fdt,
 								P: [ P.x, P.y, P.z ], SP: f._s ? [ f._s.pos.x, f._s.pos.y, f._s.pos.z ] : [ 0, 0, 0 ], SQ: f._s ? [ f._s.q.x, f._s.q.y, f._s.q.z, f._s.q.w ] : [ 0, 0, 0, 1 ], V: f._s ? [ f._s.vel.x, f._s.vel.y, f._s.vel.z ] : [ 0, 0, 0 ], t: F ? F.t : -1, dur: F ? F.duration : 0, phase: fs.phase, cam: f.cameras.name,
 								ndc: a, len, sh, front: a[ 2 ] < 1, q: [ e.x, e.y, e.z, e.w ], pos: [ cam.position.x, cam.position.y, cam.position.z ], fov: cam.fov, rq: [ Q.x, Q.y, Q.z, Q.w ], thr: f.cameras.thrust,
 								events: fs.events ? fs.events.length : 0,
 								gclear: cam.position.y - f.terrainData.heightAt( cam.position.x, cam.position.z ), near: cam.near, clear, hit, tube, nozzleD, roll: Math.asin( Math.max( -1, Math.min( 1, rgt.y ) ) ), fovv: cam.fov, aspect,
 							};
 
-						} );
+						}, jit );
 						frames.push( m );
 						if ( m.phase !== 'flight' ) break;
 						if ( m.t >= shotAt ) {

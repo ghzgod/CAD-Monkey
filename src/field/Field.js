@@ -422,6 +422,7 @@ export class Field {
 		this.rocket.setPose( pos, q );
 		const ax = new Vector3( 0, 1, 0 ).applyQuaternion( q );
 		this.cameras.thrust = s.thrust;
+		this.cameras.simDt = sdt;
 		this.cameras.track( pos, q, this.rocketLength, s.vel );
 
 		// events

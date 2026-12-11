@@ -26,7 +26,9 @@ export default async function drive( page, { root } ) {
 		await page.evaluate( () => window.__booted );
 		for ( const cm of SIZES ) {
 
-			await page.evaluate( () => window.cadMonkey.app.setScreen( 'drop' ) );
+			// leaving the field for another screen (no Back click: a dropped file or Open rocket does the same) must stop its loop at once
+			const quiet = await page.evaluate( () => { const f = window.cadMonkey.field; window.cadMonkey.app.setScreen( 'drop' ); return ! f || ( ! f.running && window.cadMonkey.fieldScreen.phase === 'none' ); } );
+			check( cm + ' cm: leaving the field stops its loop', quiet, quiet ? 'ok' : 'field still running' );
 			await page.locator( '#sample' ).click();
 			await page.waitForFunction( () => document.body.dataset.screen === 'hangar' && window.cadMonkey.app.model && window.cadMonkey.app.model.fileName === 'sample_rocket.stl', null, { timeout: 120000 } );
 			await page.evaluate( () => window.cadMonkey.idle() );
@@ -139,8 +141,7 @@ export default async function drive( page, { root } ) {
 			await setTs( 8 );
 			await phase( 'result', 300000 ).catch( () => {} );
 			await setTs( 1 );
-			await page.locator( '#r-back' ).click().catch( () => {} );
-			await sleep( 800 );
+			await sleep( 300 );
 
 		}
 

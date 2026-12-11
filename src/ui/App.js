@@ -425,11 +425,13 @@ export class App {
 
 	setScreen( s ) {
 
+		// leaving for any screen that is not the field's own stops its loop, sim and sound at once (a dropped file, the sample button)
+		if ( this.fieldScreen && s !== 'pad' && s !== 'fly' && s !== 'result' ) this.fieldScreen.halt();
 		this.screen = s;
 		document.body.dataset.screen = s;
 		if ( s !== 'hangar' ) document.body.dataset.asm = '0';
 		else document.body.dataset.asm = this.placing ? '1' : '0';
-		if ( s === 'hangar' && this.hangar ) this.hangar.resize();
+		if ( s === 'hangar' && this.hangar ) { this.hangar.start(); this.hangar.resize(); } // start is a no-op while it runs
 
 	}
 
