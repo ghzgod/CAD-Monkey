@@ -1,0 +1,180 @@
+// Findings and their fixes. Stability comes from the physics module (the lightest-loaded motor that fits the mount).
+import { stability, getMotorLibrary } from '../physics/simulate.js';
+import { DEFAULT_PRINT, LOCAL_DENSITIES } from './mass.js';
+import { motorsFor } from '../physics/motor.js';
+
+export const MOTOR_DIAMETERS = [ 13, 18, 24, 29, 38, 54, 75, 98 ]; // mm
+export const LOOSE_NOTE_OVER = 0.6e-3; // more clearance than this earns the masking tape note
+
+/** Motors that fit a mount: bore >= motor diameter, at most 3.5 mm over it, and short enough for the tube. Lightest first. */
+export function fittingMotors( index, mount ) {
+
+	if ( ! index || ! mount ) return [];
+	return motorsFor( index, mount ).sort( ( a, b ) => a.totalMass - b.totalMass || a.id.localeCompare( b.id ) );
+
+}
+
+/** The standard motor diameter (mm) nearest to a bore, for the no-mount fix. */
+export function nearestMotor( boreDiameter ) {
+
+	const mm = boreDiameter * 1000;
+	let best = MOTOR_DIAMETERS[ 0 ];
+	for ( const d of MOTOR_DIAMETERS ) if ( Math.abs( d + 0.3 - mm ) < Math.abs( best + 0.3 - mm ) ) best = d;
+	return best;
+
+}
+
+const marginOf = ( spec, id ) => stability( spec, id );
+
+/** Fins sized to 1.5 cal: n fins, root 1.5 body diameters, span grown until the margin reaches the target. */
+export function finFix( spec, motorId, density, target = 1.5 ) {
+
+	const d = 2 * spec.refRadius, n = 3;
+	const rootChord = 1.5 * d, tipChord = 0.5 * rootChord, sweep = 0.5 * rootChord, thickness = Math.max( 0.002, 0.06 * rootChord * 0.3 );
+	const s0 = spec.length - rootChord;
+	let span = 0.8 * d, best = null;
+	for ( let i = 0; i < 80; i ++ ) {
+
+		const fix = { n, rootChord, tipChord, span, sweep, thickness, s0 };
+		const m = n * 0.5 * ( rootChord + tipChord ) * span * thickness * density;
+		const cgNew = ( spec.dry.mass * spec.dry.cg + m * ( s0 + rootChord / 2 ) ) / ( spec.dry.mass + m );
+		const trial = { ...spec, finSets: [ ...spec.finSets, { ...fix, bodyRadius: spec.refRadius, cant: 0, misalignment: 0, crossSection: 'square' } ], dry: { ...spec.dry, mass: spec.dry.mass + m, cg: cgNew } };
+		const r = marginOf( trial, motorId );
+		best = { fix, margin: r.margin };
+		if ( r.margin >= target ) break;
+		span *= 1.06;
+
+	}
+
+	return best;
+
+}
+
+/** Nose weight that lifts the margin to the target: a lump at 60 % of the nose length, mass solved from the cg shift. */
+export function noseWeightFix( spec, motorId, target = 1.5 ) {
+
+	const meta = getMotorLibrary().meta( motorId );
+	const nose = spec.body.find( s => s.type === 'nose' );
+	const s = ( nose ? nose.length : 0.15 * spec.length ) * 0.6;
+	let r = marginOf( spec, motorId ), mass = 0, best = null;
+	const dRef = 2 * spec.refRadius, Mtot = spec.dry.mass + meta.totalMass;
+	const cgTarget = r.cp - target * dRef;
+	if ( r.cg > cgTarget ) mass = Mtot * ( r.cg - cgTarget ) / ( cgTarget - s );
+	for ( let i = 0; i < 6 && mass > 0; i ++ ) { // refine: the added mass also moves the cg of the whole
+		const cgDry = ( spec.dry.mass * spec.dry.cg + mass * s ) / ( spec.dry.mass + mass );
+		const t = marginOf( { ...spec, dry: { ...spec.dry, mass: spec.dry.mass + mass, cg: cgDry } }, motorId );
+		best = { mass, s, margin: t.margin };
+		if ( Math.abs( t.margin - target ) < 0.01 ) break;
+		mass *= 1 + ( target - t.margin ) * 0.15;
+	}
+
+	return best || { mass: 0, s, margin: r.margin };
+
+}
+
+/**
+ * @returns {import('../contracts.js').Problem[]}
+ */
+export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LOCAL_DENSITIES ) {
+
+	const out = [];
+	const lib = getMotorLibrary();
+	const flight = model.parts.filter( p => p.meta.placed && ! p.flight.removed );
+	const rho = densities[ print.filament ] ?? 1240;
+	const nose = flight.find( p => p.role === 'nose' ) || flight.find( p => p.meta.axisym && p.meta.feat && p.meta.feat.top.rOut < 0.2 * p.meta.feat.rMax );
+	if ( ! nose ) out.push( { code: 'no-nose', severity: 'block', message: 'No nose cone: nothing closes the top of the airframe.', partIds: [], fix: null } );
+
+	// motor mount: a motor fits when bore >= diameter and the bore is at most 3.5 mm over it
+	const mountPart = flight.find( p => p.role === 'mount' );
+	const fixedMount = ( model.fixes || [] ).find( f => f.kind === 'mount' );
+	const aftBody = flight.filter( p => p.meta.stack ).sort( ( a, b ) => a.meta.stack.y0 - b.meta.stack.y0 )[ 0 ];
+	let mountSpec = spec.mount, motors = [];
+	if ( mountPart && spec.mount ) {
+
+		motors = fittingMotors( lib && lib.index, spec.mount );
+		const bore = spec.mount.innerDiameter;
+		if ( lib && ! motors.length && ! fixedMount ) {
+
+			const nd = nearestMotor( bore );
+			out.push( {
+				code: 'no-mount', severity: 'warn', partIds: [ mountPart.id ],
+				message: 'Mount bore ' + ( bore * 1000 ).toFixed( 1 ) + ' mm takes no motor in the library (a motor may be up to 3.5 mm under the bore; nearest standard is ' + nd + ' mm).',
+				fix: { kind: 'mount', params: { motor: nd, innerDiameter: ( nd + 0.3 ) / 1000, outerDiameter: ( nd + 0.3 ) / 1000 + 0.0024, length: mountPart.meta.L, sAft: spec.length, rings: { n: 2, thickness: 0.004 } } }
+			} );
+
+		} else if ( motors.length ) {
+
+			const widest = Math.max( ...motors.map( m => m.diameter ) );
+			const clearance = bore - widest;
+			if ( clearance > LOOSE_NOTE_OVER + 5e-6 ) {
+
+				out.push( {
+					code: 'loose-fit', severity: 'info', partIds: [ mountPart.id ],
+					message: 'Loose fit: bore ' + ( bore * 1000 ).toFixed( 1 ) + ' mm, ' + ( widest * 1000 ).toFixed( 0 ) + ' mm motor, ' + ( clearance * 1000 ).toFixed( 1 ) + ' mm clearance. Wrap the motor with masking tape.',
+					fix: null
+				} );
+
+			}
+
+		}
+
+	} else if ( ! fixedMount ) {
+
+		const innerBody = aftBody ? 2 * ( aftBody.meta.ends ? ( ( aftBody.meta.stack.flip ? aftBody.meta.ends.top : aftBody.meta.ends.bottom ).rIn || aftBody.meta.feat.bore ) : aftBody.meta.feat.bore ) : 0;
+		const fits = MOTOR_DIAMETERS.filter( d => ( d + 0.3 + 2.4 + 0.4 ) / 1000 <= innerBody );
+		const nd = fits.length ? fits[ fits.length - 1 ] : null;
+		out.push( {
+			code: 'no-mount', severity: 'block', partIds: [], message: 'No motor mount tube' + ( nd ? ' (a ' + nd + ' mm mount fits the aft bore)' : '' ) + '.',
+			fix: nd ? { kind: 'mount', params: { motor: nd, innerDiameter: ( nd + 0.3 ) / 1000, outerDiameter: ( nd + 0.3 + 2.4 ) / 1000, length: Math.min( 0.1, 0.6 * spec.length ), sAft: spec.length, rings: { n: 2, thickness: 0.004, outerDiameter: innerBody - 0.0004 } } } : null
+		} );
+
+	}
+
+	if ( fixedMount ) {
+
+		const q = fixedMount.params;
+		mountSpec = { sAft: q.sAft, innerDiameter: q.innerDiameter, length: q.length, wall: ( q.outerDiameter - q.innerDiameter ) / 2 };
+		motors = fittingMotors( lib && lib.index, mountSpec );
+
+	}
+
+	// stability with the lightest-loaded motor that fits
+	if ( lib && spec.body.length && motors.length ) {
+
+		const motor = motors[ 0 ], sp = mountSpec === spec.mount ? spec : { ...spec, mount: mountSpec };
+		let res = null;
+		try { res = marginOf( sp, motor.id ); } catch ( e ) { res = null; }
+		if ( res && ( ! isFinite( res.margin ) || res.margin < 1 ) ) {
+
+			const legIds = new Set( model.parts.filter( p => p.role === 'leg' ).map( p => p.id ) );
+			const hasFins = spec.finSets.some( f => ! legIds.has( f.partId ) );
+			const finsFix = finFix( sp, motor.id, rho );
+			let fix, alternatives = [];
+			if ( hasFins ) {
+
+				const nw = noseWeightFix( sp, motor.id );
+				fix = nw.mass > 0 ? { kind: 'noseWeight', params: { mass: nw.mass, s: nw.s } } : null;
+				if ( finsFix ) alternatives = [ { kind: 'fins', params: finsFix.fix } ];
+
+			} else fix = finsFix ? { kind: 'fins', params: finsFix.fix } : null;
+			out.push( {
+				code: 'unstable', severity: 'block', partIds: [], alternatives,
+				message: 'Static margin ' + ( isFinite( res.margin ) ? res.margin.toFixed( 2 ) : 'n/a' ) + ' cal with a ' + motor.commonName + ' loaded, below 1.',
+				fix
+			} );
+
+		}
+
+	}
+
+	if ( ! spec.recoveryBay || spec.recoveryBay.bayLength < Math.max( 0.04, 1.5 * spec.recoveryBay.bayDiameter ) ) out.push( { code: 'no-recovery-bay', severity: 'warn', partIds: [], message: 'No bay long enough for a parachute above the motor mount.', fix: null } );
+	const guide = flight.some( p => p.role === 'lug' ) || ( model.fixes || [] ).some( f => f.kind === 'lug' );
+	if ( ! guide && spec.body.length ) out.push( { code: 'no-launch-guide', severity: 'warn', partIds: [], message: 'No launch lug or rail button.', fix: { kind: 'lug', params: { s: spec.dry.cg, innerDiameter: 0.0045, length: 0.012 } } } );
+	const unmated = model.parts.filter( p => ! p.meta.placed && ! model.ignored.includes( p.id ) && p.role !== 'decor' );
+	if ( unmated.length ) out.push( { code: 'unmated', severity: 'warn', partIds: unmated.map( p => p.id ), message: unmated.length + ' part' + ( unmated.length === 1 ? '' : 's' ) + ' could not be placed automatically; place them by hand.', fix: null } );
+	if ( model.ignored.length ) out.push( { code: 'outlier', severity: 'info', partIds: model.ignored.slice(), message: model.ignored.length + ' stray shell' + ( model.ignored.length === 1 ? '' : 's' ) + ' ignored as far outside the part cloud (restorable).', fix: null } );
+	const thin = flight.filter( p => p.meta.feat && p.meta.axisym && p.meta.feat.boreFrac > 0.8 && ( p.meta.feat.rMax - p.meta.feat.bore ) < print.walls * print.lineWidth * 0.9 && p.meta.L > 0.02 );
+	if ( thin.length ) out.push( { code: 'thin-wall', severity: 'warn', partIds: thin.map( p => p.id ), message: 'Wall thinner than ' + print.walls + ' perimeters of ' + ( print.lineWidth * 1000 ).toFixed( 1 ) + ' mm.', fix: null } );
+	return out;
+
+}

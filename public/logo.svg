@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CAD Monkey">
+  <rect width="512" height="512" rx="112" fill="#1D2025"/>
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="#FFFFFF" stroke-opacity=".07" stroke-width="4"/>
+  <g transform="translate(6 -20) rotate(32 256 270)">
+    <!-- flame -->
+    <path d="M222 372 Q214 428 256 486 Q298 428 290 372 Z" fill="#FF5B1F"/>
+    <path d="M236 372 Q232 414 256 450 Q280 414 276 372 Z" fill="#F2BE22"/>
+    <!-- fins -->
+    <path d="M214 292 L162 348 L162 378 L214 356 Z" fill="#D7262E"/>
+    <path d="M298 292 L350 348 L350 378 L298 356 Z" fill="#B01E25"/>
+    <!-- body -->
+    <rect x="214" y="146" width="84" height="216" rx="5" fill="#F4F2ED"/>
+    <rect x="276" y="146" width="22" height="216" fill="#D9D5CC"/>
+    <rect x="214" y="236" width="84" height="9" fill="#2F5BD3"/>
+    <!-- nose -->
+    <path d="M214 150 C214 102 238 66 256 48 C274 66 298 102 298 150 Z" fill="#D7262E"/>
+    <path d="M256 48 C274 66 298 102 298 150 L278 150 C278 108 268 76 256 48 Z" fill="#B01E25"/>
+    <!-- nozzle and centre fin -->
+    <path d="M228 360 L284 360 L292 378 L220 378 Z" fill="#3B3F46"/>
+    <rect x="250" y="306" width="12" height="70" rx="2" fill="#B01E25"/>
+    <!-- porthole -->
+    <circle cx="256" cy="190" r="17" fill="#2F5BD3" stroke="#1D2025" stroke-width="6"/>
+    <circle cx="250" cy="184" r="5" fill="#FFFFFF" fill-opacity=".55"/>
+
+    <!-- monkey: back leg, torso, tail, head, front arm -->
+    <g transform="translate(205 250) scale(1.28) translate(-205 -250)">
+    <path d="M182 288 Q196 312 216 306" fill="none" stroke="#4A2F1F" stroke-width="14" stroke-linecap="round"/>
+    <ellipse cx="188" cy="262" rx="27" ry="37" fill="#4A2F1F" transform="rotate(-14 188 262)"/>
+    <ellipse cx="197" cy="246" rx="15" ry="19" fill="#E8D6B3" transform="rotate(-14 197 246)"/>
+    <path d="M178 294 C186 330 282 328 302 302 C314 286 334 290 330 306 C327 318 314 316 316 306" fill="none" stroke="#4A2F1F" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="159" cy="210" r="8" fill="#4A2F1F"/>
+    <circle cx="159" cy="210" r="3.8" fill="#C9957E"/>
+    <circle cx="186" cy="207" r="28" fill="#E8D6B3"/>
+    <path d="M158 206 C157 174 215 172 214 206 C206 196 196 198 187 207 C178 198 167 196 158 206 Z" fill="#2A1B13"/>
+    <ellipse cx="191" cy="216" rx="13.5" ry="14.5" fill="#E7B49B"/>
+    <circle cx="185.5" cy="212" r="3.4" fill="#1D2025"/>
+    <circle cx="197.5" cy="212" r="3.4" fill="#1D2025"/>
+    <circle cx="186.6" cy="210.8" r="1.1" fill="#FFFFFF"/>
+    <circle cx="198.6" cy="210.8" r="1.1" fill="#FFFFFF"/>
+    <path d="M186 224 Q192 230 198 224" fill="none" stroke="#1D2025" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M202 238 Q224 218 246 226" fill="none" stroke="#4A2F1F" stroke-width="13" stroke-linecap="round"/>
+    <circle cx="248" cy="227" r="7.5" fill="#3A2418"/>
+    </g>
+  </g>
+</svg>

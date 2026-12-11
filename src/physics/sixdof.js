@@ -1,0 +1,588 @@
+// Six degree of freedom rigid body flight with a quaternion attitude, integrated by an adaptive Dormand-Prince
+// RK45 (Dormand and Prince 1980, FSAL). State: cg position (3), cg velocity (3), quaternion xyzw model-to-world (4),
+// angular velocity in the model frame (3). Model frame +Y runs along the axis toward the nose.
+//
+// Aerodynamic and atmospheric coefficients are frozen over each 1/120 s sample interval (changes inside 8 ms are
+// below the integration tolerance), thrust and attitude evolve continuously inside it.
+// Phases: launch rail (1-D, constrained, with tip-off at the exit), free flight (6-DOF), canopy descent (point mass
+// with the attitude slaved to a hanging pose). Unstable rockets tumble through the crossflow terms of aero.js.
+
+import { SAMPLE_STRIDE, SAMPLE_DT } from './sample.js';
+import { inflation, chuteCdS, openChute, openingShock } from './recovery.js';
+import { flutterVelocity, effectiveShear, tubeCapacity, couplerCapacity, landingCapacity } from './structure.js';
+import { makeAero } from './aero.js';
+
+// ---------- Dormand-Prince 5(4) ----------
+
+const C2 = 1 / 5, C3 = 3 / 10, C4 = 4 / 5, C5 = 8 / 9;
+const A21 = 1 / 5;
+const A31 = 3 / 40, A32 = 9 / 40;
+const A41 = 44 / 45, A42 = -56 / 15, A43 = 32 / 9;
+const A51 = 19372 / 6561, A52 = -25360 / 2187, A53 = 64448 / 6561, A54 = -212 / 729;
+const A61 = 9017 / 3168, A62 = -355 / 33, A63 = 46732 / 5247, A64 = 49 / 176, A65 = -5103 / 18656;
+const B1 = 35 / 384, B3 = 500 / 1113, B4 = 125 / 192, B5 = -2187 / 6784, B6 = 11 / 84;
+const E1 = 71 / 57600, E3 = -71 / 16695, E4 = 71 / 1920, E5 = -17253 / 339200, E6 = 22 / 525, E7 = -1 / 40;
+
+/**
+ * Integrate y' = f(t, y) from t0 to t1 with adaptive step control.
+ * @param {(t:number,y:Float64Array,dy:Float64Array)=>void} f
+ * @param {number} t0
+ * @param {Float64Array} y state, advanced in place
+ * @param {number} t1
+ * @param {{rtol?:number,atol?:number,h0?:number,hmax?:number,onStep?:Function}} [o]
+ * @returns {{steps:number,evals:number,rejected:number}}
+ */
+export function dopri45(f, t0, y, t1, o = {}) {
+  const n = y.length;
+  const rtol = o.rtol ?? 1e-7, atol = o.atol ?? 1e-9;
+  const hmax = o.hmax ?? (t1 - t0);
+  let h = Math.min(o.h0 ?? (t1 - t0), hmax);
+  const k1 = new Float64Array(n), k2 = new Float64Array(n), k3 = new Float64Array(n), k4 = new Float64Array(n);
+  const k5 = new Float64Array(n), k6 = new Float64Array(n), k7 = new Float64Array(n);
+  const yt = new Float64Array(n), yn = new Float64Array(n);
+  let t = t0, steps = 0, evals = 1, rejected = 0;
+  f(t, y, k1);
+  while (t < t1 - 1e-14) {
+    if (t + h > t1) h = t1 - t;
+    for (let i = 0; i < n; i++) yt[i] = y[i] + h * A21 * k1[i];
+    f(t + C2 * h, yt, k2);
+    for (let i = 0; i < n; i++) yt[i] = y[i] + h * (A31 * k1[i] + A32 * k2[i]);
+    f(t + C3 * h, yt, k3);
+    for (let i = 0; i < n; i++) yt[i] = y[i] + h * (A41 * k1[i] + A42 * k2[i] + A43 * k3[i]);
+    f(t + C4 * h, yt, k4);
+    for (let i = 0; i < n; i++) yt[i] = y[i] + h * (A51 * k1[i] + A52 * k2[i] + A53 * k3[i] + A54 * k4[i]);
+    f(t + C5 * h, yt, k5);
+    for (let i = 0; i < n; i++) yt[i] = y[i] + h * (A61 * k1[i] + A62 * k2[i] + A63 * k3[i] + A64 * k4[i] + A65 * k5[i]);
+    f(t + h, yt, k6);
+    for (let i = 0; i < n; i++) yn[i] = y[i] + h * (B1 * k1[i] + B3 * k3[i] + B4 * k4[i] + B5 * k5[i] + B6 * k6[i]);
+    f(t + h, yn, k7);
+    evals += 6;
+    let err = 0;
+    for (let i = 0; i < n; i++) {
+      const e = h * (E1 * k1[i] + E3 * k3[i] + E4 * k4[i] + E5 * k5[i] + E6 * k6[i] + E7 * k7[i]);
+      const sc = atol + rtol * Math.max(Math.abs(y[i]), Math.abs(yn[i]));
+      err = Math.max(err, Math.abs(e) / sc);
+    }
+    if (err <= 1 || h < 1e-9) {
+      t += h;
+      for (let i = 0; i < n; i++) { y[i] = yn[i]; k1[i] = k7[i]; }
+      steps++;
+      if (o.onStep) o.onStep(t, y);
+    } else rejected++;
+    const fac = err === 0 ? 5 : Math.min(5, Math.max(0.2, 0.9 * Math.pow(err, -0.2)));
+    h = Math.min(h * fac, hmax);
+  }
+  return { steps, evals, rejected };
+}
+
+// ---------- quaternion helpers (x y z w) ----------
+
+export function quatFromTo(ux, uy, uz) {
+  // rotation taking +Y to the unit vector u
+  const ax = uz, az = -ux, s = Math.hypot(ax, az);
+  const ang = Math.acos(Math.max(-1, Math.min(1, uy)));
+  if (s < 1e-9) return uy >= 0 ? [0, 0, 0, 1] : [1, 0, 0, 0];
+  const sn = Math.sin(ang / 2) / s;
+  return [ax * sn, 0, az * sn, Math.cos(ang / 2)];
+}
+
+/** rotate body vector by q into world, writes to out */
+export function rotate(q, x, y, z, out) {
+  const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+  const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+  out[0] = x + qw * tx + (qy * tz - qz * ty);
+  out[1] = y + qw * ty + (qz * tx - qx * tz);
+  out[2] = z + qw * tz + (qx * ty - qy * tx);
+}
+
+/** rotate world vector into body (inverse rotation) */
+export function unrotate(q, x, y, z, out) {
+  rotate([-q[0], -q[1], -q[2], q[3]], x, y, z, out);
+}
+
+// ---------- mass properties ----------
+
+export function makeMassModel(spec, motorMeta, chuteMass) {
+  const L = spec.length;
+  const sMotor = spec.mount ? spec.mount.sAft - motorMeta.length / 2 : L - motorMeta.length / 2;
+  const sChute = spec.recoveryBay ? spec.recoveryBay.sBay : 0.35 * L;
+  const rm = motorMeta.diameter / 2, lm = motorMeta.length;
+  const dry = spec.dry;
+  const out = { m: 0, cg: 0, It: 0, Ia: 0 };
+  return function props(mMotor, withChute = true) {
+    const mc = withChute ? chuteMass : 0;
+    const m = dry.mass + mMotor + mc;
+    const cg = (dry.mass * dry.cg + mMotor * sMotor + mc * sChute) / m;
+    out.m = m;
+    out.cg = cg;
+    out.It = dry.Iyy + dry.mass * Math.pow(dry.cg - cg, 2) + mMotor * (lm * lm / 12 + rm * rm / 4 + Math.pow(sMotor - cg, 2)) + mc * Math.pow(sChute - cg, 2);
+    out.Ia = dry.Ixx + (mMotor * rm * rm) / 2;
+    return out;
+  };
+}
+
+// ---------- the flight ----------
+
+/**
+ * Run the flight. Everything the physics needs is in `s`; returns raw tracks and events.
+ * @param {object} s  see simulate.js for the fields
+ */
+export function flyRocket(s) {
+  const { spec, launch, motor, chute, atm, wind, rng, thermal, mat, props } = s;
+  let aero = s.aero;
+  const L = spec.length;
+  const Aref = aero.Aref;
+  const dt = SAMPLE_DT;
+  const events = [], failures = [];
+  const ev = (type, t, detail) => events.push(detail ? { type, t, detail } : { type, t });
+  const fail = (type, t, partIds, message, extra = {}) => failures.push({ type, t, partIds, message, ...extra });
+
+  // growable sample buffer
+  let cap = 4096, buf = new Float32Array(cap * SAMPLE_STRIDE), ns = 0;
+  function put(t, o, q, v, w, m, cgS, thrust, drag, mach, alpha, infl, burning) {
+    if (ns >= cap) { const nb = new Float32Array(cap * 2 * SAMPLE_STRIDE); nb.set(buf); buf = nb; cap *= 2; }
+    const b = ns * SAMPLE_STRIDE;
+    buf[b] = t; buf[b + 1] = o[0]; buf[b + 2] = o[1]; buf[b + 3] = o[2];
+    buf[b + 4] = q[0]; buf[b + 5] = q[1]; buf[b + 6] = q[2]; buf[b + 7] = q[3];
+    buf[b + 8] = v[0]; buf[b + 9] = v[1]; buf[b + 10] = v[2];
+    buf[b + 11] = w[0]; buf[b + 12] = w[1]; buf[b + 13] = w[2];
+    buf[b + 14] = m; buf[b + 15] = cgS; buf[b + 16] = thrust; buf[b + 17] = drag; buf[b + 18] = mach; buf[b + 19] = alpha;
+    buf[b + 20] = infl; buf[b + 21] = burning;
+    ns++;
+  }
+
+  // launch geometry
+  const rail = launch.rail;
+  const th = rail.angle, hd = rail.heading;
+  const u = [Math.sin(th) * Math.sin(hd), Math.cos(th), -Math.sin(th) * Math.cos(hd)];
+  const q0 = quatFromTo(u[0], u[1], u[2]);
+  const tmp = [0, 0, 0], tmp2 = [0, 0, 0];
+  const tbn = motor.burnTime;
+  const motorTilt = s.nominal ? [0, 0] : [rng.normal(0, 0.0018), rng.normal(0, 0.0018)]; // thrust line misalignment, rad
+  const draw = () => (s.nominal ? 1 : Math.min(1.3, Math.max(0.5, rng.weibullMedian1(mat.weibull))));
+  const bucklingW = draw(), couplerW = draw(), landingW = draw();
+  const orient = spec.print.finOrientation || 'flat';
+  const Gfin = spec.finSets.map((f) => effectiveShear(mat, spec.print, f.thickness, orient));
+  const tubeCap = tubeCapacity(spec, mat, bucklingW).capacity;
+  const coupCap = couplerCapacity(spec, mat, couplerW);
+  const landCap = landingCapacity(spec, mat, landingW);
+
+  const motorMass = (t) => motor.mass(t);
+  const hasEjectCharge = motor.meta.delays.length > 0 && !motor.meta.plugged;
+  let tEject = launch.deploy === 'ejection' ? (hasEjectCharge ? motor.ejectionTime : Infinity) : Infinity;
+  let kickoutChecked = false, kicked = false;
+  let deployed = false, tDeployAt = Infinity, shearFail = false, noChute = false, apogeeT = null, apogeeY = 0;
+  let burnoutLogged = false, railExitT = null, railExitSpeed = 0, flutterT = 0, unstableT = 0, unstableLogged = false;
+  let maxCompress = 0, bucklingLogged = false, finsLost = false, landed = false, landT = 0;
+  let speedMax = 0, machMax = 0, accMax = 0, apogeeSampleY = -1;
+
+  // ---------- state ----------
+  const y = new Float64Array(13);
+  const pr = props(motorMass(0));
+  const ycg0 = L - pr.cg;
+  // rail phase: origin travel s along u
+  let sTravel = 0, sDot = 0;
+  let t = 0, nextGrid = dt;
+
+  // frozen coefficients
+  const P = { rho: 1.2, V: 0, cd0: 0.5, co: null, wx: 0, wy: 0, wz: 0, m: 1, cg: 0.3, It: 1e-3, Ia: 1e-4, Dpitch: 0, ycg: 0, ycp: 0, burning: false, finLost: false };
+  const dy13 = new Float64Array(13);
+  const qn = [0, 0, 0, 1], R3 = [0, 0, 0], B3v = [0, 0, 0];
+  let lastAlpha = 0, lastMach = 0, lastDrag = 0, lastThrust = 0;
+
+  function rhs(tt, st, d) {
+    const qx = st[6], qy = st[7], qz = st[8], qw = st[9];
+    const inv = 1 / Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+    qn[0] = qx * inv; qn[1] = qy * inv; qn[2] = qz * inv; qn[3] = qw * inv;
+    // air-relative velocity in the body frame
+    unrotate(qn, st[3] - P.wx, st[4] - P.wy, st[5] - P.wz, R3);
+    const wx = R3[0], wy = R3[1], wz = R3[2];
+    const V = Math.sqrt(wx * wx + wy * wy + wz * wz);
+    let Fx = 0, Fy = 0, Fz = 0, Tx = 0, Ty = 0, Tz = 0;
+    const ox = st[10], oy = st[11], oz = st[12];
+    const ycg = P.ycg;
+    const thr = motor.thrust(tt);
+    // thrust along +Y with a small tilt, applied at the aft end
+    Fy += thr; Fx += thr * motorTilt[0]; Fz += thr * motorTilt[1];
+    Tx += -ycg * (thr * motorTilt[1]); Tz += ycg * (thr * motorTilt[0]);
+    let drag = 0;
+    if (V > 0.05) {
+      const qd = 0.5 * P.rho * V * V;
+      const lat = Math.hypot(wx, wz);
+      const alpha = Math.atan2(lat, wy);
+      const nf = aero.normalFast(P.co, alpha);
+      const CN = Math.abs(nf.CN);
+      const qA = qd * Aref;
+      let fl = -CN * qA;
+      let fxa = 0, fza = 0;
+      if (lat > 1e-9) { fxa = (fl * wx) / lat; fza = (fl * wz) / lat; }
+      const ca = Math.cos(alpha);
+      const fya = -P.cd0 * ca * ca * qA * (wy >= 0 ? 1 : -1);
+      // fin cant and misalignment (acts along the axis flow)
+      const fin = wy > 0 && !P.finLost ? ca * ca : 0;
+      const ffx = P.co.fx * qA * fin, ffz = P.co.fz * qA * fin;
+      const ryc = L - nf.x - ycg;
+      const ryf = (P.co.cnaF > 1e-9 ? L - P.co.xnF / P.co.cnaF : L - nf.x) - ycg;
+      Fx += fxa + ffx; Fy += fya; Fz += fza + ffz;
+      Tx += ryc * fza + ryf * ffz;
+      Tz += -ryc * fxa - ryf * ffx;
+      // roll forcing and damping, pitch and yaw damping
+      const rollForce = P.co.fr * qA * fin;
+      Ty += rollForce - 0.5 * P.rho * V * P.co.rd * oy;
+      const cgS = P.cg;
+      const Dd = P.co.S0 - 2 * cgS * P.co.S1 + cgS * cgS * P.co.S2 + 0.315 * (aero.planArea / Aref) * (Math.pow(aero.xPlan - cgS, 2) + (L * L) / 12);
+      const cdamp = 0.5 * P.rho * V * Aref * Dd;
+      Tx += -cdamp * ox; Tz += -cdamp * oz;
+      drag = -(Fx * wx + Fy * wy + Fz * wz) / V; // rough, thrust excluded below
+      drag = -((fxa + ffx) * wx + fya * wy + (fza + ffz) * wz) / V;
+      lastAlpha = alpha; lastMach = V / P.a;
+    }
+    lastDrag = drag; lastThrust = thr;
+    // world acceleration
+    rotate(qn, Fx, Fy, Fz, B3v);
+    d[0] = st[3]; d[1] = st[4]; d[2] = st[5];
+    d[3] = B3v[0] / P.m; d[4] = B3v[1] / P.m - P.g; d[5] = B3v[2] / P.m;
+    // attitude
+    d[6] = 0.5 * (qw * ox + qy * oz - qz * oy);
+    d[7] = 0.5 * (qw * oy + qz * ox - qx * oz);
+    d[8] = 0.5 * (qw * oz + qx * oy - qy * ox);
+    d[9] = -0.5 * (qx * ox + qy * oy + qz * oz);
+    // Euler equations (axis is Y: Ia about Y, It transverse)
+    d[10] = (Tx - (P.It - P.Ia) * oy * oz) / P.It;
+    d[11] = Ty / P.Ia;
+    d[12] = (Tz - (P.Ia - P.It) * ox * oy) / P.It;
+  }
+
+  function freeze(tt, cgPos, vel, quat, finalMotor) {
+    const mm = motorMass(tt);
+    const pp = props(mm, true);
+    P.m = pp.m; P.cg = pp.cg; P.It = pp.It; P.Ia = pp.Ia; P.ycg = L - pp.cg;
+    const yy = Math.max(cgPos[1], 0);
+    const a = atm.at(yy);
+    P.rho = a.rho; P.a = a.a; P.g = a.g; P.mu = a.mu; P.pO2 = a.pO2; P.P = a.P;
+    const w = wind(yy, tt);
+    P.wx = w[0]; P.wy = w[1]; P.wz = w[2];
+    unrotate(quat, vel[0] - P.wx, vel[1] - P.wy, vel[2] - P.wz, tmp2);
+    const V = Math.hypot(tmp2[0], tmp2[1], tmp2[2]);
+    P.V = V;
+    const M = V / P.a;
+    P.burning = tt < tbn;
+    P.co = aero.coefs(M);
+    P.cd0 = aero.cd0(M, P.rho, P.mu, Math.max(V, 0.1), P.burning) * (P.broken ? 3 : 1);
+    P.finLost = finsLost;
+  }
+
+  function originOf(cg, quat, ycgm, out) {
+    rotate(quat, 0, ycgm, 0, out);
+    return [cg[0] - out[0], cg[1] - out[1], cg[2] - out[2]];
+  }
+
+  // ---------- pad and rail ----------
+  const railLen = rail.length;
+  const cgPos = [0, ycg0 * u[1], 0];
+  // initial sample on the pad
+  const qCur = q0.slice();
+  const zero3 = [0, 0, 0];
+  put(0, [0, 0, 0], qCur, zero3, zero3, pr.m, pr.cg, 0, 0, 0, 0, 0, 0);
+  ev('ignition', 0);
+  {
+    const hRail = 1 / 960;
+    let tt = 0, nextSample = dt, step = 0;
+    const cgOff = [u[0] * ycg0, u[1] * ycg0, u[2] * ycg0]; // cg offset from origin along the axis
+    let onRail = true;
+    while (onRail) {
+      // frozen coefficients from the rail state
+      const org = [sTravel * u[0], sTravel * u[1], sTravel * u[2]];
+      const cgp = [org[0] + cgOff[0], org[1] + cgOff[1], org[2] + cgOff[2]];
+      const vel = [sDot * u[0], sDot * u[1], sDot * u[2]];
+      if (step % 8 === 0) freeze(tt, cgp, vel, qCur, false);
+      const acc = (tg, sd) => {
+        const thr = motor.thrust(tg);
+        const vrx = sd * u[0] - P.wx, vry = sd * u[1] - P.wy, vrz = sd * u[2] - P.wz;
+        const vr = Math.hypot(vrx, vry, vrz);
+        const vax = vrx * u[0] + vry * u[1] + vrz * u[2];
+        const dr = 0.5 * P.rho * vr * vax * P.cd0 * Aref;
+        return (thr - dr - P.m * P.g * u[1] - (sd > 0.05 ? 0.06 * P.m * P.g * Math.sin(th) : 0)) / P.m;
+      };
+      // midpoint
+      const a1 = acc(tt, sDot);
+      let sd2 = sDot + a1 * hRail * 0.5;
+      let a2 = acc(tt + hRail * 0.5, sd2);
+      let sdn = sDot + a2 * hRail;
+      if (sdn < 0 && sDot <= 0 && a1 <= 0) sdn = 0; // held by the pad
+      sTravel += 0.5 * (sDot + sdn) * hRail;
+      sDot = sdn;
+      tt += hRail; step++;
+      if (!burnoutLogged && tt >= tbn) { burnoutLogged = true; ev('burnout', tbn); }
+      if (tt >= nextSample - 1e-12) {
+        const o2 = [sTravel * u[0], sTravel * u[1], sTravel * u[2]];
+        const vv = [sDot * u[0], sDot * u[1], sDot * u[2]];
+        const pp = props(motorMass(tt), true);
+        const V = Math.hypot(sDot * u[0] - P.wx, sDot * u[1] - P.wy, sDot * u[2] - P.wz);
+        put(nextSample, o2, qCur, vv, zero3, pp.m, pp.cg, motor.thrust(tt), 0.5 * P.rho * V * V * P.cd0 * Aref, V / P.a, 0, 0, tt < tbn ? 1 : 0);
+        nextSample += dt;
+        if (tt > tbn + 3 && sDot <= 0.01) { // never left the pad
+          fail('unstable', tt, [], 'Thrust never exceeded weight, the rocket stayed on the pad');
+          ev('landing', tt);
+          landed = true;
+          onRail = false;
+          break;
+        }
+      }
+      if (sTravel >= railLen) {
+        railExitT = tt; railExitSpeed = sDot; nextGrid = nextSample;
+        ev('railExit', tt, sDot.toFixed(1) + ' m/s');
+        onRail = false;
+      }
+    }
+    t = tt;
+    if (landed) return finish();
+    // hand over to free flight, start state at the exit instant
+    const pp = props(motorMass(t), true);
+    const org = [sTravel * u[0], sTravel * u[1], sTravel * u[2]];
+    y[0] = org[0] + cgOff[0]; y[1] = org[1] + cgOff[1]; y[2] = org[2] + cgOff[2];
+    y[3] = sDot * u[0]; y[4] = sDot * u[1]; y[5] = sDot * u[2];
+    y[6] = qCur[0]; y[7] = qCur[1]; y[8] = qCur[2]; y[9] = qCur[3];
+    // tip-off: the rocket pivots about the aft rail guide while the cg overhangs it
+    const dGuide = Math.max(0.05, ycg0 - 0.1 * L);
+    const k2 = pp.It / pp.m;
+    const alphaT = (P.g * Math.sin(th) * dGuide) / (k2 + dGuide * dGuide);
+    const wt = Math.min(2.0, alphaT * (dGuide / Math.max(sDot, 1)));
+    if (wt > 0) {
+      // axis: rotate u toward the downhill direction
+      let gx = 0 - 0 + u[1] * u[0], gy = -1 + u[1] * u[1], gz = u[1] * u[2];
+      const gn = Math.hypot(gx, gy, gz);
+      if (gn > 1e-6) {
+        gx /= gn; gy /= gn; gz /= gn;
+        const ax = u[1] * gz - u[2] * gy, ay = u[2] * gx - u[0] * gz, az = u[0] * gy - u[1] * gx;
+        unrotate(qCur, ax * wt, ay * wt, az * wt, tmp);
+        y[10] = tmp[0]; y[11] = 0; y[12] = tmp[2];
+      }
+    }
+    // thrust tilt spin-up and random lateral kick are produced by the dynamics
+  }
+
+  // ---------- free flight ----------
+  const quat = [y[6], y[7], y[8], y[9]];
+  const vcg = [0, 0, 0];
+  const cgv = [0, 0, 0];
+  let tk = nextGrid; // next sample time after the rail exit
+  const yp = new Float64Array(6);
+  let descent = false, chuteBody = 0;
+  let prevVy = y[4];
+  const hangQ = [0, 0, 0, 1];
+
+  // chute descent right-hand side (point mass)
+  const dp = (tt, st, d) => {
+    const vrx = st[3] - P.wx, vry = st[4] - P.wy, vrz = st[5] - P.wz;
+    const vr = Math.hypot(vrx, vry, vrz);
+    const cds = chuteCdS(chute, tt) + chuteBody;
+    const k = (-0.5 * P.rho * vr * cds) / P.m;
+    d[0] = st[3]; d[1] = st[4]; d[2] = st[5];
+    d[3] = k * vrx; d[4] = k * vry - P.g; d[5] = k * vrz;
+  };
+
+  function sampleFlight(tt, final) {
+    const pp = props(motorMass(tt), true);
+    let qn2;
+    let vOrg, wOrg;
+    if (!descent) {
+      const inv = 1 / Math.hypot(y[6], y[7], y[8], y[9]);
+      qn2 = [y[6] * inv, y[7] * inv, y[8] * inv, y[9] * inv];
+      cgv[0] = y[0]; cgv[1] = y[1]; cgv[2] = y[2];
+      const o = originOf(cgv, qn2, L - pp.cg, tmp);
+      // origin velocity: v_cg + w x (r_origin - r_cg), w world
+      rotate(qn2, y[10], y[11], y[12], tmp2);
+      const rx = o[0] - y[0], ry = o[1] - y[1], rz = o[2] - y[2];
+      vOrg = [y[3] + tmp2[1] * rz - tmp2[2] * ry, y[4] + tmp2[2] * rx - tmp2[0] * rz, y[5] + tmp2[0] * ry - tmp2[1] * rx];
+      put(tt, o, qn2, vOrg, [y[10], y[11], y[12]], pp.m, pp.cg, motor.thrust(tt), lastDrag, lastMach, lastAlpha, 0, tt < tbn ? 1 : 0);
+    } else {
+      // slaved hanging pose: nose down, leaning into the relative flow
+      const vrx = yp[3] - P.wx, vry = yp[4] - P.wy, vrz = yp[5] - P.wz;
+      let ex = -0.5 * vrx * 0.1, ey = -1, ez = -0.5 * vrz * 0.1;
+      const en = Math.hypot(ex, ey, ez);
+      ex /= en; ey /= en; ez /= en;
+      const qh = quatFromTo(ex, ey, ez);
+      qn2 = qh;
+      cgv[0] = yp[0]; cgv[1] = yp[1]; cgv[2] = yp[2];
+      const o = originOf(cgv, qn2, L - pp.cg, tmp);
+      const V = Math.hypot(yp[3] - P.wx, yp[4] - P.wy, yp[5] - P.wz);
+      put(tt, o, qn2, [yp[3], yp[4], yp[5]], zero3, pp.m, pp.cg, 0, 0.5 * P.rho * V * V * (chuteCdS(chute, tt) + chuteBody), V / P.a, 0, inflation(chute, tt), 0);
+    }
+  }
+
+  const stepOpts = { rtol: 1e-6, atol: 1e-8, hmax: dt };
+  let guard = 0, accPrevV = [y[3], y[4], y[5]];
+  const iEnd = 3600 / dt;
+
+  // first free-flight sample (at the exit instant it is not on the grid; start the grid at tk)
+  while (!landed && guard++ < iEnd) {
+    // integrate from t to tk
+    if (tk > t + 1e-12) {
+      const tgt = tk;
+      if (!descent) {
+        cgv[0] = y[0]; cgv[1] = y[1]; cgv[2] = y[2];
+        quat[0] = y[6]; quat[1] = y[7]; quat[2] = y[8]; quat[3] = y[9];
+        vcg[0] = y[3]; vcg[1] = y[4]; vcg[2] = y[5];
+        freeze(t, cgv, vcg, quat);
+        dopri45(rhs, t, y, tgt, stepOpts);
+        const inv = 1 / Math.hypot(y[6], y[7], y[8], y[9]);
+        y[6] *= inv; y[7] *= inv; y[8] *= inv; y[9] *= inv;
+      } else {
+        cgv[0] = yp[0]; cgv[1] = yp[1]; cgv[2] = yp[2];
+        vcg[0] = yp[3]; vcg[1] = yp[4]; vcg[2] = yp[5];
+        const w = wind(Math.max(yp[1], 0), t);
+        const a = atm.at(Math.max(yp[1], 0));
+        P.rho = a.rho; P.a = a.a; P.g = a.g; P.P = a.P; P.pO2 = a.pO2;
+        P.wx = w[0]; P.wy = w[1]; P.wz = w[2];
+        P.m = props(motorMass(t), true).m;
+        dopri45(dp, t, yp, tgt, stepOpts);
+      }
+      t = tgt;
+    }
+    // ---- bookkeeping at the new sample time t ----
+    const pos = descent ? yp : y;
+    const vy = pos[4];
+    const spd = Math.hypot(pos[3], pos[4], pos[5]);
+    if (spd > speedMax) speedMax = spd;
+    const dvx = pos[3] - accPrevV[0], dvy = pos[4] - accPrevV[1], dvz = pos[5] - accPrevV[2];
+    const acc = Math.hypot(dvx, dvy, dvz) / dt;
+    if (acc > accMax && t > 0.05) accMax = acc;
+    accPrevV = [pos[3], pos[4], pos[5]];
+    if (lastMach > machMax) machMax = lastMach;
+    if (!burnoutLogged && t >= tbn) { burnoutLogged = true; ev('burnout', tbn); }
+
+    if (apogeeT === null && prevVy > 0 && vy <= 0 && t > 0.2) {
+      const f = prevVy / (prevVy - vy);
+      apogeeT = t - dt * (1 - f);
+      apogeeY = pos[1];
+      ev('apogee', apogeeT);
+      if (launch.deploy === 'apogee') tEject = apogeeT + 0.3;
+    }
+    prevVy = vy;
+
+    // structure checks while the 6-DOF runs
+    if (!descent) {
+      const mm = motorMass(t);
+      const pp = props(mm, true);
+      // buckling and compression during boost: inertial load of everything ahead of the thrust ring
+      if (t < tbn + 0.05) {
+        const thr = motor.thrust(t);
+        const load = Math.max(0, (pp.m - mm - 0.0) * ((thr - lastDrag) / pp.m + 0)) + 0;
+        if (load > maxCompress) maxCompress = load;
+        if (!s.ideal && !bucklingLogged && load > tubeCap) {
+          bucklingLogged = true;
+          fail('buckling', t, spec.body.length ? [] : [], `Body tube buckled under ${load.toFixed(0)} N, capacity ${tubeCap.toFixed(0)} N`, { s: spec.length * 0.5 });
+          P.broken = true; finsLost = true; aero = makeAero({ ...spec, finSets: [] }, { rng: null });
+        }
+      }
+      // fin flutter
+      if (!s.ideal && !finsLost && spec.finSets.length && P.V > 15 && railExitT !== null) {
+        let vfMin = Infinity, who = 0;
+        for (let i = 0; i < spec.finSets.length; i++) {
+          const vf = flutterVelocity(spec.finSets[i], Gfin[i], P.a, P.P);
+          if (vf < vfMin) { vfMin = vf; who = i; }
+        }
+        if (P.V > vfMin) {
+          flutterT += dt;
+          if (flutterT > 0.05) {
+            finsLost = true;
+            const fs = spec.finSets[who];
+            fail('flutter', t, fs.partId ? [fs.partId] : [], `Fin flutter at ${P.V.toFixed(0)} m/s, boundary ${vfMin.toFixed(0)} m/s`, { s: fs.s0 + fs.rootChord * 0.5, angle: aero.finAngles[who] ? aero.finAngles[who][0] : 0 });
+            aero = makeAero({ ...spec, finSets: [] }, { rng: null });
+          }
+        } else flutterT = Math.max(0, flutterT - dt);
+      }
+      // instability
+      if (railExitT !== null && P.V > 10 && lastAlpha > 1.3) {
+        unstableT += dt;
+        if (!unstableLogged && unstableT > 0.1) {
+          unstableLogged = true;
+          fail('unstable', t, [], `Rocket went unstable, angle of attack ${(lastAlpha * 57.3).toFixed(0)} deg at ${P.V.toFixed(0)} m/s`);
+        }
+      } else unstableT = Math.max(0, unstableT - dt);
+    }
+
+    // ejection and deploy
+    if (!deployed && !noChute && t >= tEject) {
+      let ok = true;
+      if (!kickoutChecked && thermal) {
+        kickoutChecked = true;
+        const hotRing = thermal.maxRingMeanAt(tEject);
+        if (!s.ideal && hotRing > thermal.tgMount && !(spec.mount && spec.mount.retainer)) {
+          kicked = true;
+          fail('motorKickout', tEject, [], `Ejection pressure pushed the motor out of a softened mount (${(hotRing - 273.15).toFixed(0)} C), no chute`);
+          ok = false;
+        }
+      }
+      ev('ejection', tEject);
+      if (ok) tDeployAt = tEject + chute.lag; else noChute = true;
+      tEject = Infinity;
+    }
+    if (!deployed && !noChute && launch.deploy === 'ejection' && !hasEjectCharge && !kickoutChecked && t > tbn + 0.5 && tEject === Infinity) {
+      kickoutChecked = true;
+      noChute = true;
+      fail('noDeploy', t, [], 'Plugged motor has no ejection charge, nothing deployed the parachute');
+    }
+    if (!deployed && !noChute && t >= tDeployAt) {
+      deployed = true;
+      const pv = descent ? yp : y;
+      const a = atm.at(Math.max(pv[1], 0));
+      const w = wind(Math.max(pv[1], 0), t);
+      const V = Math.hypot(pv[3] - w[0], pv[4] - w[1], pv[5] - w[2]);
+      openChute(chute, t, V, a.rho);
+      ev('deploy', t, `${V.toFixed(1)} m/s`);
+      const shock = openingShock(chute);
+      if (!s.ideal && shock > coupCap) {
+        shearFail = true;
+        fail('couplerShear', t, [], `Opening shock ${shock.toFixed(0)} N exceeded the coupler shear capacity ${coupCap.toFixed(0)} N`);
+      }
+      if (!shearFail) {
+        // switch to the point-mass canopy descent
+        yp[0] = y[0]; yp[1] = y[1]; yp[2] = y[2]; yp[3] = y[3]; yp[4] = y[4]; yp[5] = y[5];
+        descent = true;
+        chuteBody = 0.5 * (P.cd0 * Aref) + 0.5 * 0.9 * aero.planArea * 0.5;
+      } else noChute = true;
+    }
+
+    // ground contact: lowest point of the rocket
+    {
+      let lowest;
+      let org;
+      if (descent) { lowest = yp[1] - (L - props(motorMass(t), true).cg) * 0.6; org = yp[1]; }
+      else {
+        const pp = props(motorMass(t), true);
+        rotate([y[6], y[7], y[8], y[9]], 0, 1, 0, tmp);
+        const yc = y[1], ax = tmp[1];
+        const oy = yc - ax * (L - pp.cg), ny = yc + ax * pp.cg;
+        lowest = Math.min(oy, ny);
+      }
+      if (t > 0.3 && lowest <= 0 && (descent ? yp[4] : y[4]) < 0) {
+        landed = true; landT = t;
+      }
+    }
+    // record the sample (clamped to ground on landing)
+    if (landed) {
+      const pv = descent ? yp : y;
+      const vland = Math.hypot(pv[3], pv[4], pv[5]);
+      const ke = 0.5 * props(motorMass(t), true).m * vland * vland;
+      ev('landing', t);
+      s.landingSpeed = vland;
+      if (ke > landCap) fail('landingDamage', t, [], `Landing at ${vland.toFixed(1)} m/s (${ke.toFixed(1)} J) exceeds what the printed shell absorbs (${landCap.toFixed(1)} J)`);
+      sampleFlight(t, true);
+      break;
+    }
+    sampleFlight(t, false);
+    tk += dt;
+  }
+  return finish();
+
+  function finish() {
+    return {
+      samples: buf.slice(0, ns * SAMPLE_STRIDE), events, failures, nSamples: ns,
+      railExitT, railExitSpeed, apogeeT, apogeeY, speedMax, machMax, accMax, landT: landed ? landT : t,
+      deployed, kicked, hasEjectCharge, tDeployAt, maxCompress, tubeCap, coupCap, landCap, shock: chute.shock,
+      finsLost, rocketAero: aero, landingSpeed: s.landingSpeed || 0,
+    };
+  }
+}

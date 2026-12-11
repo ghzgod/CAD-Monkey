@@ -1,0 +1,17 @@
+{
+  "name": "cad-monkey",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5194",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5197",
+    "test": "node test/node/run.mjs",
+    "test:browser": "node test/run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "vite": "^8.3.0"
+  }
+}

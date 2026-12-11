@@ -1,0 +1,12 @@
+node_modules/
+dist/
+samples/
+test/.shots/
+test/python/.venv/
+docs/superpowers/
+.DS_Store
+*.log
+tools/monkey/work/
+__pycache__/
+*.blend1
+.cm_shot.tmp.mjs
