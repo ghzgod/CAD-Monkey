@@ -83,11 +83,6 @@ function zip( entries ) {
 		check( '3mf: build item y offset', Math.max( ...ys ) > 0.059 && Math.max( ...ys ) < 0.0601 );
 	}
 }
-{
-	const a = bytesOf( root + '/samples/generated/rocket_exploded.stl' ); // regenerated below; fall through if missing
-	void a;
-}
-
 // ---------------------------------------------------------------------------------------------- generated rockets
 G.generate();
 const S = G.SPEC;
