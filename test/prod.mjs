@@ -45,10 +45,14 @@ for ( const url of [ 'http://127.0.0.1:5197/', `http://127.0.0.1:${ subPort }/CA
 
 		await Promise.all( [ document.fonts.load( '16px Archivo' ), document.fonts.load( '16px DSEG7' ) ] );
 		const a = window.cadMonkey.app, logo = document.querySelector( '.brand img' );
-		return { screen: document.body.dataset.screen, motors: a.motors.length, grade: a.rating && a.rating.grade, archivo: document.fonts.check( '16px Archivo' ), dseg: document.fonts.check( '16px DSEG7' ), logo: logo.naturalWidth > 0, curves: document.querySelectorAll( 'svg.curve[data-drawn="1"]' ).length, gpu: a.gpuError };
+		const cs = ( sel ) => getComputedStyle( document.querySelector( sel ) );
+		const loaded = [ ...document.fonts ].filter( ( f ) => f.family.replace( /\"/g, '' ) === 'Archivo' && f.status === 'loaded' ).length;
+		return { bodyFont: cs( 'body' ).fontFamily, archivoLoaded: loaded, brandStretch: parseFloat( cs( '.brand b' ).fontStretch ), goStretch: parseFloat( cs( '#go-t' ).fontStretch ), screen: document.body.dataset.screen, motors: a.motors.length, grade: a.rating && a.rating.grade, archivo: document.fonts.check( '16px Archivo' ), dseg: document.fonts.check( '16px DSEG7' ), logo: logo.naturalWidth > 0, curves: document.querySelectorAll( 'svg.curve[data-drawn="1"]' ).length, gpu: a.gpuError };
 
 	} );
-	const ok = r.screen === 'hangar' && r.motors > 0 && !! r.grade && r.archivo && r.dseg && r.logo && r.curves > 0 && ! bad.length;
+	const fontsOk = /^"?Archivo/.test( r.bodyFont ) && r.archivoLoaded > 0 && r.brandStretch > 100 && r.goStretch > 100;
+	if ( ! fontsOk ) bad.push( 'typography broken: ' + JSON.stringify( { f: r.bodyFont, loaded: r.archivoLoaded, brand: r.brandStretch, go: r.goStretch } ) );
+	const ok = fontsOk && r.screen === 'hangar' && r.motors > 0 && !! r.grade && r.archivo && r.dseg && r.logo && r.curves > 0 && ! bad.length;
 	console.log( ( ok ? 'PASS ' : 'FAIL ' ) + url + ' ' + JSON.stringify( r ) + ( bad.length ? '\n  ' + bad.join( '\n  ' ) : ' (no 404s, no failed requests)' ) );
 	if ( ! ok ) failed ++;
 	await page.close();

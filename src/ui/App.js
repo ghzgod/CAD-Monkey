@@ -72,7 +72,7 @@ export class App {
 	/** resolves when no import, rate, timer or hangar rebuild is pending */
 	idle() {
 
-		return new Promise( ( resolve ) => { const t = () => ( this.pending === 0 && ( ! this.hangar || ! this.hangar._inflight ) ? resolve() : setTimeout( t, 20 ) ); t(); } );
+		return new Promise( ( resolve ) => { const t = () => ( this.pending === 0 ? resolve() : setTimeout( t, 20 ) ); t(); } );
 
 	}
 
@@ -1030,6 +1030,7 @@ export class App {
 	queueCurve( svg ) {
 
 		const id = svg.dataset.curve;
+		this.begin();
 		this._cq = ( this._cq || Promise.resolve() ).then( async () => {
 
 			try {
@@ -1037,7 +1038,7 @@ export class App {
 				if ( ! this.curves.has( id ) ) { await this.physics.prepare( id ); this.curves.set( id, getMotorLibrary().curve( id ) ); }
 				this.drawCurve( svg, this.curves.get( id ) );
 
-			} catch ( e ) { console.warn( 'curve', id, e.message ); }
+			} catch ( e ) { console.warn( 'curve', id, e.message ); } finally { this.done(); }
 
 		} );
 
@@ -1140,6 +1141,13 @@ export class App {
 	// ------------------------------------------------------------------ to the pad
 
 	async goToPad() {
+
+		this.begin();
+		try { await this.goToPadInner(); } finally { this.done(); }
+
+	}
+
+	async goToPadInner() {
 
 		if ( ! this.model ) return;
 		const launch = this.launch();

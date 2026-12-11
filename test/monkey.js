@@ -186,9 +186,25 @@ async function main() {
 	const finite = () => { const d = model.jointData; for ( let i = 0; i < d.length; i ++ ) if ( ! Number.isFinite( d[ i ] ) || Math.abs( d[ i ] ) > 50 ) return false; return true; };
 	window.__frame = frame; window.__run = run; window.__cam = cam; window.__field = field; window.__setCyl = setCyl; window.__V = V;
 
+	window.__eyeUV = async () => {
+
+		const hc = await ( await fetch( import.meta.env.BASE_URL + 'models/monkey/head_check.json' ) ).json();
+		const e = hc.eyes[ 0 ].center, out = [];
+		for ( const m of model.meshes ) {
+
+			const P = m.geometry.attributes.position.array, U = m.geometry.attributes.uv.array;
+			for ( let i = 0; i < P.length / 3; i ++ ) if ( Math.hypot( P[ i * 3 ] - e[ 0 ], P[ i * 3 + 1 ] - e[ 1 ], P[ i * 3 + 2 ] - e[ 2 ] ) < 0.008 ) out.push( [ U[ i * 2 ], U[ i * 2 + 1 ] ] );
+
+		}
+
+		return out;
+
+	};
+
 	window.__shot = async ( name ) => {
 
 		const S = SHOTS[ name ];
+		monkey.fur.setEnabled( true ); for ( const m of model.meshes ) m.visible = true;
 		await S();
 		await run( 0.5 );
 		return { ok: true };
@@ -207,6 +223,8 @@ async function main() {
 	const SHOTS = {
 		closeup: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0.5 ); monkey.play( 'idle', { fade: 0.01 } ); cam( V( 0.18, 0.3, - 0.48 ), V( 0, 0.285, - 0.2 ), 30 ); monkey.root.rotation.y = Math.PI; },
 		face: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); monkey.root.updateMatrixWorld( true ); const c = monkey.root.localToWorld( V( 0.0, 0.31, 0.62 ) ), t = monkey.root.localToWorld( V( 0, 0.292, 0.22 ) ); cam( c, t, 18 ); },
+		face_nofur: async () => { await SHOTS.face(); monkey.fur.setEnabled( false ); },
+		face_furonly: async () => { await SHOTS.face(); for ( const m of model.meshes ) m.visible = false; monkey.fur.mesh.visible = true; },
 		furside: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); cam( V( 0.55, 0.28, 0.12 ), V( 0, 0.2, 0.0 ), 28 ); },
 		fullbody: async () => { monkey.letGo(); monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); cam( V( 1.0, 0.45, 1.1 ), V( 0, 0.2, 0.1 ), 35 ); },
 		run: clipShot( 'run', 0.1, V( 1.0, 0.4, 0.8 ), V( 0, 0.15, 0 ) ),

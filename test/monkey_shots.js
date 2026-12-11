@@ -23,6 +23,7 @@ try {
 	await page.waitForFunction( () => window.__ready || window.__result, null, { timeout: 120000 } );
 	const r = await page.evaluate( () => window.__result );
 	if ( r ) console.log( JSON.stringify( r ).slice( 0, 800 ) );
+	if ( process.env.EYEUV ) { const uv = await page.evaluate( () => window.__eyeUV() ); console.log( 'EYEUV', JSON.stringify( uv ) ); }
 	for ( const name of names ) {
 
 		const info = await page.evaluate( ( n ) => window.__shot( n ), name );

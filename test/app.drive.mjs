@@ -13,6 +13,7 @@ export default async function drive( page, { root } ) {
 	const shots = [];
 	const check = ( name, pass, detail = '' ) => { checks.push( { name, pass: !! pass, detail: String( detail ) } ); console.log( ( pass ? 'ok   ' : 'FAIL ' ) + name + ( detail ? ' : ' + detail : '' ) ); };
 	const snap = () => page.evaluate( () => JSON.parse( JSON.stringify( window.cadMonkey.app.snapshot() ) ) );
+	const idle = () => page.evaluate( () => window.cadMonkey.idle() );
 	const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 	const waitScreen = ( s, timeout = 240000 ) => page.waitForFunction( ( x ) => document.body.dataset.screen === x, s, { timeout } );
 	const VIEWS = [ [ 1280, 800 ], [ 390, 844 ] ];
@@ -54,7 +55,7 @@ export default async function drive( page, { root } ) {
 		const t0 = Date.now();
 		await page.setInputFiles( '#file', resolve( root, 'samples/falcon9_crew_dragon.stl' ) );
 		await waitScreen( 'parse', 20000 );
-		await sleep( 1200 );
+		await idle();
 		await shoot( 'parse', { settle: 100 } );
 		await waitScreen( 'hangar' );
 		const importS = ( Date.now() - t0 ) / 1000;
@@ -71,7 +72,7 @@ export default async function drive( page, { root } ) {
 		await page.locator( '#s-layout label:has(input[value=flight])' ).click();
 		check( 'motor list includes Estes C6', s.motors.some( ( m ) => m.name === 'Estes C6' ) && ( await page.locator( '.motor', { hasText: 'Estes C6' } ).count() ) >= 1, s.motors.length + ' motors' );
 		check( 'grade card shows a letter and five bars', /^[A-F]$/.test( await page.locator( '#g-letter' ).textContent() ) && ( await page.locator( '#bars i' ).count() ) === 5, JSON.stringify( s.rating && { g: s.rating.grade, o: Math.round( s.rating.overall ) } ) );
-		await sleep( 800 );
+		await idle();
 		await shoot( 'hangar_flight' );
 		await page.locator( '#s-layout label:has(input[value=assembled])' ).click();
 		await shoot( 'hangar_assembled', { settle: 1200 } );
@@ -94,7 +95,7 @@ export default async function drive( page, { root } ) {
 		// part list, selection, isolate, material edit
 		await page.locator( '#left-tabs label:has(input[value=parts])' ).click();
 		await page.locator( '#left-body .prow[data-act=select]' ).nth( 2 ).click();
-		await sleep( 200 );
+		await idle();
 		check( 'selecting a part opens its material section', await page.locator( '#sec-sel:not([hidden]) input[data-f=colour]' ).count() === 1 );
 		await page.locator( '#sec-sel input[data-f=colour]' ).evaluate( ( el ) => { el.value = '#2f5bd3'; el.dispatchEvent( new Event( 'input', { bubbles: true } ) ); } );
 		const edited = await page.evaluate( () => { const a = window.cadMonkey.app; return a.hangar.overrides.finished.has( a.selected ); } );
@@ -109,26 +110,26 @@ export default async function drive( page, { root } ) {
 		const before = ( await snap() ).rating;
 		const t1 = Date.now();
 		await page.selectOption( '#p-fil', 'PA-CF' );
-		await page.waitForFunction( ( b ) => JSON.stringify( window.cadMonkey.app.rating ) !== b, JSON.stringify( before ), { timeout: 15000 } ).catch( () => {} );
+		await idle();
 		s = await snap();
 		check( 'PLA to PA-CF changes the rating object', JSON.stringify( before ) !== JSON.stringify( s.rating ), `heat ${ before.heat.toFixed( 0 ) } to ${ s.rating.heat.toFixed( 0 ) }, structure ${ before.structure.toFixed( 0 ) } to ${ s.rating.structure.toFixed( 0 ) }` );
 		check( 'rating updates fast after a change', Date.now() - t1 < 3000 && s.rateMs < 500, `round trip ${ Date.now() - t1 } ms, physics.rate ${ s.rateMs.toFixed( 1 ) } ms, deriveSpec ${ s.deriveMs.toFixed( 0 ) } ms` );
-		await page.locator( '#infill' ).fill( '40' );
-		await page.selectOption( '#p-layer', '0.12' );
-		await page.locator( '#walls-up' ).click();
-		await sleep( 800 );
+		await page.locator( '#infill' ).fill( '40' ); await idle();
+		await page.selectOption( '#p-layer', '0.12' ); await idle();
+		await page.locator( '#walls-up' ).click(); await idle();
+		await idle();
 		check( 'infill, layer height and walls feed the print', await page.evaluate( () => { const p = window.cadMonkey.app.model.spec.print; return Math.abs( p.infill - 0.4 ) < 1e-6 && Math.abs( p.layerHeight - 0.00012 ) < 1e-9 && p.walls === 4 && p.filament === 'PA-CF'; } ) );
 		await page.locator( '#s-mode label:has(input[value=printed])' ).click();
 		await shoot( 'hangar_printed_pacf', { settle: 1000 } );
 		await page.locator( '#s-mode label:has(input[value=finished])' ).click();
-		await page.selectOption( '#p-fil', 'PLA' );
-		await page.selectOption( '#p-layer', '0.2' );
-		await page.locator( '#infill' ).fill( '15' );
-		await page.locator( '#walls-dn' ).click();
+		await page.selectOption( '#p-fil', 'PLA' ); await idle();
+		await page.selectOption( '#p-layer', '0.2' ); await idle();
+		await page.locator( '#infill' ).fill( '15' ); await idle();
+		await page.locator( '#walls-dn' ).click(); await idle();
 
 		// ---- flight setup
-		await page.locator( '#flight-body input[data-hinge]' ).first().fill( '40' );
-		await sleep( 500 );
+		await page.locator( '#flight-body input[data-hinge]' ).first().fill( '40' ); await idle();
+		await idle();
 		check( 'a hinge angle slider moves every leg', await page.evaluate( () => window.cadMonkey.app.model.parts.filter( ( p ) => p.role === 'leg' ).every( ( p ) => Math.abs( p.flight.hinge.deployed - 40 * Math.PI / 180 ) < 1e-6 ) ) );
 		await page.reload();
 
@@ -136,7 +137,7 @@ export default async function drive( page, { root } ) {
 		await page.evaluate( () => window.__booted );
 		await page.setInputFiles( '#file', resolve( root, 'samples/generated/rocket_finless.stl' ) );
 		await waitScreen( 'hangar' );
-		await sleep( 500 );
+		await idle();
 		s = await snap();
 		const un = s.problems.find( ( p ) => p.code === 'unstable' );
 		check( 'finless rocket: an unstable problem with a fix', !! un && un.hasFix, JSON.stringify( s.problems.map( ( p ) => p.code ) ) );
@@ -144,8 +145,10 @@ export default async function drive( page, { root } ) {
 		check( 'Launch anyway is always on offer', ( await page.locator( '#left-foot [data-act=anyway]' ).count() ) === 1 && ( await page.locator( '#go-t' ).textContent() ) === 'Launch anyway' );
 		await page.locator( '.prob[data-code=unstable]' ).click();
 		await shoot( 'problems_finless', { settle: 1000 } );
-		await page.locator( '.prob[data-code=unstable] [data-act=fix]' ).first().click();
+		await page.locator( '.prob[data-code=unstable] [data-act=fix]' ).first().click(); await idle();
+		await idle();
 		await page.waitForFunction( () => ! window.cadMonkey.app.model.problems.some( ( p ) => p.code === 'unstable' ), null, { timeout: 15000 } ).catch( () => {} );
+		await idle();
 		s = await snap();
 		check( 'the fin fix clears the unstable problem and the grade follows', ! s.problems.some( ( p ) => p.code === 'unstable' ) && s.stab.margin >= 1, `margin ${ s.stab && s.stab.margin.toFixed( 2 ) } cal, grade ${ s.rating && s.rating.grade }` );
 		await page.locator( '#left-tabs label:has(input[value=problems])' ).click();
@@ -153,27 +156,32 @@ export default async function drive( page, { root } ) {
 
 		// motor and launch settings
 		await page.locator( '#right-tabs label:has(input[value=launch])' ).click();
-		await sleep( 600 );
+		await idle();
+		await page.waitForFunction( () => document.querySelector( 'svg.curve[data-drawn="1"]' ), null, { timeout: 20000 } ).catch( () => {} );
+		await idle();
 		const curves = await page.locator( 'svg.curve[data-drawn="1"]' ).count();
 		check( 'motor rows draw thrust curves from the motor data', curves >= 1, curves + ' drawn' );
 		const motorRow = page.locator( '.motor[data-id]' ).nth( 3 );
 		const chosen = await motorRow.getAttribute( 'data-id' );
-		await motorRow.click();
-		await sleep( 400 );
+		await motorRow.click(); await idle();
+		await idle();
 		await page.locator( '#s-deploy label:has(input[value=apogee])' ).click();
 		await page.locator( '#s-deploy label:has(input[value=ejection])' ).click();
 		const dl = await page.locator( '#delay option' ).evaluateAll( ( o ) => o.map( ( x ) => x.value ) );
 		const wantDelay = dl.includes( '7' ) ? '7' : dl[ dl.length - 1 ];
 		await page.selectOption( '#delay', wantDelay );
-		await page.locator( '#chuted' ).fill( '55' );
+		await page.locator( '#chuted' ).fill( '55' ); await idle();
 		await page.locator( '#s-guide label:has(input[value=rail])' ).click();
 		await page.locator( '#ride' ).evaluate( ( el ) => { el.checked = false; el.dispatchEvent( new Event( 'change' ) ); } );
 		await page.locator( '#s-canopy label:has(input[value=parachute])' ).click();
+		await idle();
 		await page.locator( '#seed' ).fill( '30917' );
 		await page.locator( '#seed' ).dispatchEvent( 'change' );
+		await idle();
 		await shoot( 'launch_panel', { settle: 800 } );
 		const seedBefore = await page.locator( '#seed' ).inputValue();
 		await page.locator( '#reroll' ).click();
+		await idle();
 		check( 'seed is editable and rerolls', seedBefore === '30917' && ( await page.locator( '#seed' ).inputValue() ) !== '30917' );
 		await page.locator( '#seed' ).fill( '30917' ); await page.locator( '#seed' ).dispatchEvent( 'change' );
 		const lv = await page.evaluate( async () => { const { validateLaunch } = await import( '/src/ui/launch.js' ); const l = window.cadMonkey.app.launch(); return { l, bad: validateLaunch( l ) }; } );
@@ -186,21 +194,21 @@ export default async function drive( page, { root } ) {
 		await page.locator( '#left-tabs label:has(input[value=parts])' ).click();
 		await page.locator( '#left-foot [data-act=place]' ).click();
 		await page.locator( '#left-body .prow[data-act=select]' ).nth( 1 ).click();
-		await sleep( 400 );
+		await idle();
 		await shoot( 'manual_assembly', { settle: 1000 } );
 		const y0 = await page.evaluate( () => { const a = window.cadMonkey.app; return a.partById( a.selected ).assembled[ 13 ]; } );
-		await page.locator( '#a-up10' ).click();
+		await page.locator( '#a-up10' ).click(); await idle();
 		const y1 = await page.evaluate( () => { const a = window.cadMonkey.app; return a.partById( a.selected ).assembled[ 13 ]; } );
-		await page.locator( '#a-undo' ).click();
+		await page.locator( '#a-undo' ).click(); await idle();
 		const y2 = await page.evaluate( () => { const a = window.cadMonkey.app; return a.partById( a.selected ).assembled[ 13 ]; } );
 		check( 'manual assembly: move along the axis, then undo', Math.abs( y1 - y0 - 0.01 ) < 1e-5 && Math.abs( y2 - y0 ) < 1e-5, `${ y0.toFixed( 4 ) } to ${ y1.toFixed( 4 ) } to ${ y2.toFixed( 4 ) }` );
 		const snapsN = await page.locator( '#a-snap option' ).count();
 		check( 'manual assembly: mating points listed for a stack part', snapsN > 1, ( snapsN - 1 ) + ' snap points' );
-		await page.locator( '#a-orig' ).click();
-		await sleep( 1500 );
+		await page.locator( '#a-orig' ).click(); await idle();
+		await idle();
 		check( 'Original layout is one click away', ( await snap() ).parts.length > 3 );
 		await page.locator( '#a-done' ).click();
-		await sleep( 500 );
+		await idle();
 
 		// ---- phone sheets
 		for ( const [ tab, name ] of [ [ 'parts', 'sheet_parts' ], [ 'build', 'sheet_build' ], [ 'launch', 'sheet_launch' ] ] ) {
@@ -217,8 +225,8 @@ export default async function drive( page, { root } ) {
 
 		// ---- to the pad
 		await page.locator( '#left-tabs label:has(input[value=parts])' ).click();
-		await page.locator( '#go' ).click();
-		await sleep( 400 );
+		await page.locator( '#go' ).click(); await idle();
+		await idle();
 		s = await snap();
 		const pad = await page.evaluate( () => ( { screen: document.body.dataset.screen, issues: window.cadMonkey.app.lastIssues, launch: window.cadMonkey.app.lastLaunch } ) );
 		check( 'To the pad calls cadMonkey.goToField and shows the placeholder', pad.screen === 'pad' && pad.issues.length === 0 && ( await page.locator( '.pad-note' ).isVisible() ), JSON.stringify( pad.issues ) );
