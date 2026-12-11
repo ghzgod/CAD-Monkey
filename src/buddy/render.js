@@ -324,6 +324,15 @@ export class BuddyRenderer {
 
 	}
 
+	// give back what the renderer owns ( the offscreen target, the stand-in shadow map, the model )
+	dispose() {
+
+		try { if ( this.monkey ) this.monkey.dispose(); } catch ( e ) { /* half built */ }
+		for ( const o of [ this.rt, this.qs ] ) { try { if ( o && o.destroy ) o.destroy(); } catch ( e ) { /* already gone */ } }
+		this.rt = null;
+
+	}
+
 	clear() {
 
 		if ( ! this.ready ) return;

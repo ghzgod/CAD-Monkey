@@ -1,10 +1,11 @@
 import { isMuted, onMuteChange } from '../audio/ui.js';
 
-// Rare, quiet capuchin calls ( CC0, see public/sounds/buddy/LICENSE.md ). The file list is read from
-// public/sounds/buddy/index.json. Nothing plays before the first user gesture, while muted, or closer
-// than 20 s to the last call ( a call on a jump landing may follow after 6 s ).
+// Capuchin calls, only from genuine capuchin ( Cebus / Sapajus ) recordings with a verified free licence. None were
+// found ( see public/sounds/buddy/LICENSE.md ), so public/sounds/buddy/index.json is an empty list and the monkey is
+// silent. Drop a verified file in, add its base name to index.json, and it plays. Nothing plays before the first user
+// gesture, while muted, or closer than 20 s to the last call.
 
-const MIN_GAP = 20, LAND_GAP = 20, GAIN = 0.1; // files are peak-normalised to -6 dB: about -26 dBFS out, 18 dB under a UI click
+const MIN_GAP = 20, LAND_GAP = 20, GAIN = 0.1; // files are peak-normalised to -6 dB: about -26 dBFS out
 
 export class BuddySounds {
 
@@ -17,13 +18,23 @@ export class BuddySounds {
 		this.muted = isMuted();
 		this.log = []; // for tests: { name, t }
 		this.base = import.meta.env.BASE_URL + 'sounds/buddy/';
-		onMuteChange( ( m ) => { this.muted = m; if ( m ) this.stop(); } );
+		this.abort = new AbortController(); // the mute registry has no unsubscribe: a disposed instance just ignores it
+		onMuteChange( ( m ) => { if ( this.disposed ) return; this.muted = m; if ( m ) this.stop(); } );
 		const go = () => this._unlock();
-		for ( const ev of [ 'pointerdown', 'keydown', 'touchend' ] ) window.addEventListener( ev, go, { capture: true, once: true } );
+		for ( const ev of [ 'pointerdown', 'keydown', 'touchend' ] ) window.addEventListener( ev, go, { capture: true, once: true, signal: this.abort.signal } );
+
+	}
+
+	dispose() {
+
+		this.disposed = true; this.abort.abort(); this.stop();
+		if ( this.ctx ) this.ctx.close().catch( () => {} );
+		this.ctx = null; this.buffers = [];
 
 	}
 
 	async _unlock() {
+		if ( this.disposed ) return;
 
 		if ( this.unlocked ) return;
 		this.unlocked = true;

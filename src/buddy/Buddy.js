@@ -3,6 +3,7 @@ import { BuddyRenderer } from './render.js';
 import { Body, Spring, SmoothDamp, STEP, bodyPxFor, solveJump } from './physics.js';
 import { collectPlatforms, choosePerch, footprintFree, isBackdrop } from './platforms.js';
 import { BuddySounds } from './sounds.js';
+import { measureGait } from './gait.js';
 
 // The monkey buddy: a small capuchin who lives on top of the app UI ( src/buddy/README is this header ).
 //
@@ -17,7 +18,8 @@ import { BuddySounds } from './sounds.js';
 
 const ROAM = new Set( [ 'drop', 'parse', 'error' ] );
 const WALK_V = 0.5, RUN_V = 1.8; // m/s on the ground ( clip speeds below are scaled to match the stride )
-const WALK_CLIP_V = 0.42, RUN_CLIP_V = 1.8;
+const WALK_CLIP_V = 0.42, RUN_CLIP_V = 1.8; // fallbacks only: the real clip speeds are measured from the clips at load ( gait.js )
+const ACCEL_T = 0.2; // seconds to get from rest to full speed, and back
 const CLIMB_V = 0.45; // m/s up the side of a panel
 const D2R = Math.PI / 180;
 const MAX_YAW = 70 * D2R, MAX_PITCH = 40 * D2R;
@@ -44,7 +46,7 @@ export class Buddy {
 		this.dpr = Math.min( 2, window.devicePixelRatio || 1 );
 		this.body = new Body();
 		this.sup = null; // the platform he stands on
-		this.heading = 0; this.faceDir = 1;
+		this.heading = 0; this.faceDir = 1; this.vCur = 0; this.vTarget = 0; this.groundV = 0; this.gaitLayer = null; this.gaitKey = 'walk'; this.gaitLayerSpeed = 1;
 		this.platforms = []; this.perch = null; this.plan = []; this.step = null; this.target = null;
 		this.cursor = { x: this.vw / 2, y: this.vh / 2, moved: 0, known: false };
 		this.eyeYaw = new SmoothDamp( 0.035 ); this.eyePitch = new SmoothDamp( 0.035 );
@@ -113,7 +115,8 @@ export class Buddy {
 		this.springs.clear(); this.frozen.clear();
 		try { if ( this.r && this.r.ctx ) this.r.ctx.unconfigure(); } catch ( _ ) { /* never configured */ }
 		if ( this.canvas ) this.canvas.remove();
-		if ( this.sounds ) { this.sounds.stop(); if ( this.sounds.ctx ) this.sounds.ctx.close().catch( () => {} ); }
+		if ( this.sounds ) this.sounds.dispose();
+		if ( this.r ) this.r.dispose();
 		if ( window.cadMonkey && window.cadMonkey.buddy === this ) window.cadMonkey.buddy = null;
 
 	}
@@ -309,7 +312,7 @@ export class Buddy {
 		this.body.x = p.x; this.body.y = p.y; this.body.vx = 0; this.body.vy = 0; this.sup = p.plat;
 		this.plan = []; this.step = null;
 		this.mode = 'sitperch'; this.modeT = 0; this.settled = false;
-		this.perchHeading = p.x < this.vw / 2 ? 0.55 : - 0.55;
+		this.perchHeading = p.x < this.vw / 2 ? 0.3 : - 0.3;
 		this.faceDir = this.perchHeading > 0 ? 1 : - 1;
 		this.heading = this.perchHeading;
 		this.perchT = 0; this.settleLeft = 0.6;
@@ -325,11 +328,48 @@ export class Buddy {
 
 	}
 
-	_play( clip, { fade = 0.25, loop = true, speed = 1 } = {} ) {
+	_play( clip, { fade = 0.25, loop = true, speed = 1, from = 0 } = {} ) {
 
-		const l = this.r.monkey.play( clip, { fade, loop, speed } );
+		const l = this.r.monkey.play( clip, { fade, loop, speed, from } );
 		if ( l ) l.speed = speed;
 		this.clip = clip;
+		return l;
+
+	}
+
+	// where the face points, in screen terms ( x right, y down, z toward the camera ), for tests
+	_face() {
+
+		const m = this.r && this.r.monkey && this.r.monkey.model;
+		if ( ! m || ! this.ready || ! this.faceLocal ) return null;
+		const d = this._headDir( m, new Vector3() ).transformDirection( this.r.monkey.root.matrixWorld );
+		return { x: d.x, y: - d.y, z: d.z };
+
+	}
+
+	// screen position ( px ) of the four ground limbs and the head joint, for tests
+	_feet() {
+
+		const m = this.r && this.r.monkey && this.r.monkey.model;
+		if ( ! m || ! this.ready ) return null;
+		const out = {}, v = new Vector3();
+		for ( const n of [ 'foot_L', 'foot_R', 'hand_L', 'hand_R', 'head' ] ) {
+
+			const i = m.gltf.nodes.findIndex( ( x ) => x.name === n ); if ( i < 0 ) continue;
+			v.set( m.world[ i * 16 + 12 ], m.world[ i * 16 + 13 ], m.world[ i * 16 + 14 ] ).applyMatrix4( this.r.monkey.root.matrixWorld );
+			out[ n ] = { x: this.vw / 2 + v.x * this.ppm, y: this.vh / 2 - v.y * this.ppm };
+
+		}
+
+		return out;
+
+	}
+
+	// measured ground speed of a locomotion clip ( m/s ) and the phase to enter it at
+	_gait( key ) {
+
+		const g = this.gait && this.gait[ key ];
+		return g ? { speed: g.speed, start: g.start } : { speed: key === 'run' ? RUN_CLIP_V : WALK_CLIP_V, start: 0 };
 
 	}
 
@@ -341,10 +381,17 @@ export class Buddy {
 
 			case 'walk': {
 
+				const was = this.mode;
 				this.goalX = s.x; this.mode = s.run ? 'run' : 'walk';
-				const v = ( s.run ? RUN_V : WALK_V ), clip = s.run ? RUN_CLIP_V : WALK_CLIP_V;
-				this.groundV = v * this.ppm;
-				this._play( s.run ? 'run' : 'walk', { fade: 0.2, speed: v / clip } );
+				this.gaitKey = s.run ? 'run' : 'walk';
+				const g = this._gait( this.gaitKey );
+				// planted feet need rate * clipSpeed = ground speed: the ground speed follows the clip inside a sane rate range
+				this.vTarget = clamp( ( s.run ? RUN_V : WALK_V ) / g.speed, 0.6, 1.7 ) * g.speed * this.ppm;
+				if ( was !== 'walk' && was !== 'run' ) this.vCur = 0;
+				this.gaitLayerSpeed = Math.max( 0.12, this.vCur / this.ppm / g.speed );
+				// enter the loop with the feet down, so the fade-in from idle does not pop
+				const had = this.r.monkey.model.layers.some( ( l ) => l.clip.name === this.gaitKey && l.target === 1 );
+				this.gaitLayer = this._play( this.gaitKey, { fade: 0.2, speed: this.gaitLayerSpeed, from: had ? 0 : g.start } );
 				break;
 
 			}
@@ -445,6 +492,7 @@ export class Buddy {
 
 			for ( const tx of txs ) {
 
+				if ( B.y > A.y + 1 && tx > A.x0 - 8 && tx < A.x1 + 8 ) continue; // a landing below, straight through A, would land on A again: that is a drop, not a jump
 				const sol = solveJump( tx - lx, A.y - B.y, this.ppm );
 				if ( ! sol ) continue;
 				const cost = Math.abs( tx - lx ) + Math.abs( lx - this.body.x ) * 0.25;
@@ -568,10 +616,10 @@ export class Buddy {
 
 		const f = this.floor;
 		this.plan = []; this.step = null; this.testOverride = 'jump';
-		this.body.x = clamp( this.body.x, 40, this.vw - 40 ); this.body.y = f.y; this.sup = f;
+		this.body.x = vxm >= 0 ? this.vw * 0.35 : this.vw * 0.65; this.body.y = f.y; this.sup = f; // room to fly in either direction
 		const e = { kind: 'jump', from: f, to: f, sol: { vx: vxm * this.ppm, vy: vym * this.ppm } };
 		this._launch( e );
-		return new Promise( ( resolve ) => { this._jumpResolve = resolve; } );
+		return new Promise( ( resolve ) => { this._jumpResolve = resolve; setTimeout( () => { if ( this._jumpResolve === resolve ) { this._jumpResolve = null; resolve( { timeout: true, mode: this.mode, hidden: document.hidden, frames: this.frames } ); } }, 8000 ); } );
 
 	}
 
@@ -717,9 +765,16 @@ export class Buddy {
 
 		const b = this.body, s = this.sup;
 		if ( ! s ) { this._fall( 0 ); return; }
-		const dx = this.goalX - b.x, step = this.groundV * dt;
+		const dx = this.goalX - b.x;
+		// start and stop over ACCEL_T, the playback rate following the ground speed so the feet stay planted
+		const a = this.vTarget / ACCEL_T, nxt = this.plan[ 0 ];
+		const stopping = ( ! nxt || nxt.t !== 'walk' ) && Math.abs( dx ) <= this.vCur * this.vCur / ( 2 * a ) + 1;
+		this.vCur += clamp( ( stopping ? 0 : this.vTarget ) - this.vCur, - a * dt, a * dt );
+		if ( stopping ) this.vCur = Math.max( this.vCur, this.vTarget * 0.08 );
+		const step = this.vCur * dt;
+		if ( this.gaitLayer ) this.gaitLayer.speed = Math.max( 0.12, this.vCur / this.ppm / this._gait( this.gaitKey ).speed );
 		this.faceDir = dx >= 0 ? 1 : - 1;
-		if ( Math.abs( dx ) <= step ) { b.x = this.goalX; b.y = s.y; this._nextStep(); return; }
+		if ( Math.abs( dx ) <= step ) { b.x = this.goalX; b.y = s.y; if ( ! nxt || nxt.t !== 'walk' ) this.vCur = 0; this._nextStep(); return; }
 		b.x += Math.sign( dx ) * step;
 		b.x = clamp( b.x, s.x0 + 1, s.x1 - 1 );
 		b.y = s.y;
@@ -801,14 +856,21 @@ export class Buddy {
 		const m = this.r.monkey.model, ik = this.r.monkey.ik, prev = m._pose.bind( m );
 		const names = m.gltf.nodes.map( ( n ) => n.name );
 		this.bones = { neck: names.indexOf( 'neck' ), head: names.indexOf( 'head' ) };
+		// the head bone's own axes are not the face axis ( Blender bone roll ): the face direction in the bone's
+		// frame is the model's forward ( +Z ) taken through the inverse of the head's rest world rotation, which
+		// is the third column of its inverse bind matrix
+		this.faceLocal = new Vector3( 0, 0, 1 );
+		const j = m.skin.joints.indexOf( this.bones.head );
+		if ( j >= 0 ) { const I = m.skin.inverseBindMatrices; this.faceLocal.set( I[ j * 16 + 8 ], I[ j * 16 + 9 ], I[ j * 16 + 10 ] ).normalize(); }
+		this.gait = measureGait( m );
 		m._pose = () => { prev(); this._applyAim( m, ik ); };
 
 	}
 
 	_headDir( m, out ) {
 
-		const W = m.world, h = this.bones.head * 16;
-		return out.set( W[ h + 8 ], W[ h + 9 ], W[ h + 10 ] ).normalize();
+		const W = m.world, h = this.bones.head * 16, f = this.faceLocal;
+		return out.set( W[ h ] * f.x + W[ h + 4 ] * f.y + W[ h + 8 ] * f.z, W[ h + 1 ] * f.x + W[ h + 5 ] * f.y + W[ h + 9 ] * f.z, W[ h + 2 ] * f.x + W[ h + 6 ] * f.y + W[ h + 10 ] * f.z ).normalize();
 
 	}
 
@@ -851,12 +913,27 @@ export class Buddy {
 		const D = this.bodyPx * 1.0;
 		let dx = c.x - head.x, dy = c.y - head.y;
 		if ( ! c.known ) { dx = this.vw / 2 - head.x; dy = this.vh / 2 - head.y; }
-		const worldYaw = Math.atan2( dx, D );
-		const rel = wrap( worldYaw - this.heading );
-		const pitchT = Math.atan2( - dy, Math.hypot( dx, D ) * 0.5 );
+		// the aim keeps the direction of the cursor on screen: the total angle off straight ahead grows with its
+		// distance, and a limit scales both parts together. The face stays within 58 degrees of the camera, so his eyes are always seen.
 		const roaming = this.mode !== 'perched' && this.mode !== 'sitperch';
+		const dist = Math.hypot( dx, dy ), th = Math.atan2( dist, D );
+		const ux = dist > 1e-3 ? dx / dist : 0, uy = dist > 1e-3 ? - dy / dist : 0;
+		const yawCap = ( roaming ? 55 : 58 ) * D2R;
+		// ( yaw, pitch ) whose face direction projects onto the screen along ( ux, uy ); shrink the angle until the limits hold
+		let wy = 0, wp = 0, k = th;
+		for ( let i = 0; i < 40; i ++ ) {
+
+			const sy = Math.sin( k ) * uy, sx = Math.sin( k ) * ux;
+			wp = Math.asin( clamp( sy, - 1, 1 ) );
+			wy = Math.asin( clamp( sx / Math.max( Math.cos( wp ), 1e-3 ), - 1, 1 ) );
+			if ( Math.abs( wp ) <= MAX_PITCH && Math.abs( wy ) <= yawCap ) break;
+			k *= 0.93;
+
+		}
+
+		const rel = wrap( wy - this.heading );
 		const lim = roaming ? 55 * D2R : MAX_YAW;
-		const ty = clamp( rel, - lim, lim ), tp = clamp( pitchT, - MAX_PITCH, MAX_PITCH );
+		const ty = clamp( rel, - lim, lim ), tp = clamp( wp, - MAX_PITCH, MAX_PITCH );
 		const ey = this.eyeYaw.step( ty, dt ), ep = this.eyePitch.step( tp, dt );
 		const fast = this.glanceT > 0;
 		this.headYaw.t = fast ? 0.07 : 0.12; this.headPitch.t = fast ? 0.07 : 0.12;
@@ -1040,6 +1117,7 @@ export class Buddy {
 			target: this.target ? { ...this.target, el: this.target.el ? ( this.target.el.id || this.target.el.className || this.target.el.tagName ) : null } : null,
 			perch: this.perch ? { x: this.perch.x, y: this.perch.y, rect: this.perch.rect } : null,
 			ppm: this.ppm, bodyPx: this.bodyPx, vw: this.vw, vh: this.vh, canvas: this.canvas ? { w: this.canvas.width, h: this.canvas.height, display: this.canvas.style.display } : null,
+			feet: this._feet(), face: this._face(), vCur: this.vCur, gait: this.gait ? Object.fromEntries( Object.entries( this.gait ).map( ( [ k, g ] ) => [ k, { speed: g.speed, start: g.start, slip: g.slip, limbs: g.limbs } ] ) ) : null, rate: this.gaitLayer ? this.gaitLayer.speed : null, gaitLive: this.gaitKey,
 			blinks: this.blinks || 0, blinkLog: ( this.blinkLog || [] ).slice( - 12 ), platforms: this.platforms.length, lastJump: this.lastJump, shakes: this.shakes || 0, springs: this.springs.size,
 			clip: this.clip, frames: this.frames || 0, heading: this.heading,
 			gpu: this.ready ? { ...this.r.stats, samples: undefined } : null, sounds: this.sounds.log.length,

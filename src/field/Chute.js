@@ -201,7 +201,7 @@ export class Cloth {
 
 	// attach: world position the shroud lines meet; axis: unit vector from the load to the apex
 	reset( attach, axis ) {
-
+		this._o = null;
 		this._basis( axis );
 		const o = this._origin( attach, axis );
 		for ( let i = 0; i < this.n; i ++ ) {
@@ -252,16 +252,23 @@ export class Cloth {
 		this.time += dt;
 		const infl = Math.max( 0, Math.min( 1, s.inflation ));
 		this.collapse = s.landed ? Math.min( 1, this.collapse + dt / 2.0 ) : 0;
-		const eff = infl * ( 1 - this.collapse );
+		const eff = Math.min( 1, infl * 1.04 ) * ( 1 - this.collapse );
 		this._basis( s.axis );
 		const o = this._origin( s.attach, s.axis ).clone();
-		const sh = 0.1 + 0.9 * Math.pow( eff, 0.7 ), sv = 0.25 + 0.75 * eff;
+		const breathe = 1 + 0.008 * eff * Math.sin( this.time * 7.5 ), sh = ( 0.1 + 0.9 * Math.pow( eff, 0.7 ) ) * breathe, sv = 0.25 + 0.75 * eff;
 		const sub = 3;
 		const h = dt / sub;
-		const k = ( this.umbrella ? 120 : 36 ) * eff * eff + ( this.umbrella ? 0 : 0.0 );
+		// the pressure spring has to beat gravity and gusts to within a few percent of the canopy's size, so it scales with 1 / D
+		const k = ( this.umbrella ? 120 : Math.max( 36, 130 / this.D ) ) * eff * eff;
 		const rel = new Vector3();
 		const tgt = new Vector3();
 		const wind = s.wind || new Vector3();
+		// velocity of the canopy origin, the reference the cloth is damped against (wind only moves a canopy that is not inflated)
+		if ( ! this._o ) this._o = o.clone();
+		const ov = o.clone().sub( this._o ).multiplyScalar( 1 / dt );
+		this._o.copy( o );
+		const rvx = ov.x + wind.x * ( 1 - eff ), rvy = ov.y + wind.y * ( 1 - eff ), rvz = ov.z + wind.z * ( 1 - eff );
+		const cd = 5 + 2 * Math.sqrt( k );
 		for ( let step = 0; step < sub; step ++ ) {
 
 			for ( let i = 0; i < this.n; i ++ ) {
@@ -270,15 +277,17 @@ export class Cloth {
 				const vx = ( this.x[ q ] - this.xp[ q ] ) / h, vy = ( this.x[ q + 1 ] - this.xp[ q + 1 ] ) / h, vz = ( this.x[ q + 2 ] - this.xp[ q + 2 ] ) / h;
 				this._target( i, o, sh, sv, tgt );
 				const nz = this.noise.noise( this.x[ q ] * 3.1 + this.time * 1.7, this.x[ q + 2 ] * 3.1 ) - 0.5;
-				const turb = ( 0.4 + 2.2 * ( 1 - eff ) ) * nz;
+				const turb = ( 0.08 + 2.2 * ( 1 - eff ) ) * nz;
 				// drag toward the wind plus gravity; light cloth: strong damping
-				let ax = ( wind.x - vx ) * 2.4 + k * ( tgt.x - this.x[ q ] ) + turb * 3.0;
-				let ay = - 9.81 * 0.35 + ( wind.y - vy ) * 2.4 + k * ( tgt.y - this.x[ q + 1 ] ) + turb * 3.0;
-				let az = ( wind.z - vz ) * 2.4 + k * ( tgt.z - this.x[ q + 2 ] ) - turb * 3.0;
+				// the cloth is damped against the motion of the canopy as a whole (the origin), critically for the shape spring,
+				// so the dome settles without ringing and does not lag behind a falling canopy
+				let ax = ( rvx - vx ) * cd + k * ( tgt.x - this.x[ q ] ) + turb * 3.0;
+				let ay = - 9.81 * 0.35 + ( rvy - vy ) * cd + k * ( tgt.y - this.x[ q + 1 ] ) + turb * 3.0;
+				let az = ( rvz - vz ) * cd + k * ( tgt.z - this.x[ q + 2 ] ) - turb * 3.0;
 				const px = this.x[ q ], py = this.x[ q + 1 ], pz = this.x[ q + 2 ];
-				this.x[ q ] += ( px - this.xp[ q ] ) * 0.985 + ax * h * h;
-				this.x[ q + 1 ] += ( py - this.xp[ q + 1 ] ) * 0.985 + ay * h * h;
-				this.x[ q + 2 ] += ( pz - this.xp[ q + 2 ] ) * 0.985 + az * h * h;
+				this.x[ q ] += ( px - this.xp[ q ] ) * 0.998 + ax * h * h;
+				this.x[ q + 1 ] += ( py - this.xp[ q + 1 ] ) * 0.998 + ay * h * h;
+				this.x[ q + 2 ] += ( pz - this.xp[ q + 2 ] ) * 0.998 + az * h * h;
 				this.xp[ q ] = px; this.xp[ q + 1 ] = py; this.xp[ q + 2 ] = pz;
 
 			}

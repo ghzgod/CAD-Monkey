@@ -222,7 +222,7 @@ function finSetFromPart( parts, bodyRadiusOf, length ) {
 		const rb = Math.hypot( M[ 12 ], M[ 14 ] );
 		sets.push( {
 			n: g.members.length, s0: length - ( yRoot + f.rootChord ), rootChord: f.rootChord, tipChord: f.tipChord, span: f.span, sweep: f.sweep,
-			thickness: f.thickness, bodyRadius: rb || bodyRadiusOf( yRoot ), cant: 0, misalignment: MISALIGN, crossSection: 'square', partId: p.id
+			thickness: f.thickness, bodyRadius: rb || bodyRadiusOf( yRoot ), cant: 0, misalignment: MISALIGN, crossSection: 'square', partId: p.id, phase: Math.atan2( M[ 14 ], M[ 12 ] )
 		} );
 
 	}
@@ -280,7 +280,7 @@ function fusedFinSets( parts, length ) {
 		const yRootTE = ( flip ? p.meta.L - f0.fit.yRootLE : f0.fit.yRootTE ) + y0;
 		sets.push( {
 			n: fits.length, s0: length - ( yRootTE + f0.fit.rootChord ), rootChord: f0.fit.rootChord, tipChord: f0.fit.tipChord, span: f0.fit.span, sweep: f0.fit.sweep,
-			thickness: f0.thickness, bodyRadius: f0.rb, cant: 0, misalignment: MISALIGN, crossSection: 'square', partId: p.id
+			thickness: f0.thickness, bodyRadius: f0.rb, cant: 0, misalignment: MISALIGN, crossSection: 'square', partId: p.id, phase: f0.angle
 		} );
 
 	}
@@ -382,7 +382,9 @@ export function deriveSpec( model, print = DEFAULT_PRINT, densities = LOCAL_DENS
 	return {
 		length, refRadius, body, finSets, protuberances,
 		dry: { mass: mp.mass, cg, Ixx, Iyy },
-		mount, roughness: ROUGHNESS_FACTOR * print.layerHeight, recoveryBay, print: { ...print }
+		mount, roughness: ROUGHNESS_FACTOR * print.layerHeight, recoveryBay, print: { ...print },
+		// printed parts stacked along the axis, aft first (the joints a hard landing can break): id, role, aft and forward end in model y
+		stack: parts.filter( p => p.meta.stack && p.meta.L ).map( p => ( { id: p.id, role: p.role, y0: p.meta.stack.y0, y1: p.meta.stack.y0 + p.meta.L } ) ).sort( ( a, b ) => a.y0 - b.y0 )
 	};
 
 }

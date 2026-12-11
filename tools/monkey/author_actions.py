@@ -27,7 +27,7 @@ def D(x=0, y=0, z=0):
     return Euler((math.radians(x), math.radians(y), math.radians(z)), "XYZ").to_matrix()
 
 
-def apply_pose(pose, loc=None):
+def apply_pose(pose, loc=None, ploc=None):
     """pose: bone -> (rx, ry, rz) deg. Missing bones return to rest. loc: root translation in armature space."""
     for b in PB:
         r = pose.get(b.name)
@@ -38,6 +38,8 @@ def apply_pose(pose, loc=None):
             m = Rb.inverted() @ D(*r) @ Rb
             b.rotation_quaternion = m.to_quaternion()
         b.location = (0, 0, 0)
+    if ploc is not None:
+        PB["pelvis"].location = REST["pelvis"].inverted() @ Vector(ploc)
     if loc is not None:
         Rb = REST["root"]
         b = PB["root"]
@@ -47,7 +49,7 @@ def apply_pose(pose, loc=None):
 def key(frame):
     for b in PB:
         b.keyframe_insert("rotation_quaternion", frame=frame)
-        if b.name == "root":
+        if b.name in ("root", "pelvis"):
             b.keyframe_insert("location", frame=frame)
 
 
@@ -89,8 +91,8 @@ def cyc(n, fn, name, loop=True):
     act = new_action(name)
     for f in range(n + 1):
         ph = (f % n) / n if loop else f / n
-        pose, loc = fn(ph)
-        apply_pose(pose, loc)
+        res = fn(ph)
+        apply_pose(res[0], res[1], res[2] if len(res) > 2 else None)
         key(f + 1)
     finish(act, n + 1)
 
@@ -98,8 +100,8 @@ def cyc(n, fn, name, loop=True):
 def keyed(name, keys, interp_frames=None):
     """keys: list of (frame, pose, loc)."""
     act = new_action(name)
-    for f, pose, loc in keys:
-        apply_pose(pose, loc)
+    for f, pose, loc, *pl in keys:
+        apply_pose(pose, loc, pl[0] if pl else None)
         key(f)
     finish(act, keys[-1][0])
 
@@ -115,6 +117,24 @@ def tail_wave(ph, amp=8, base_up=0, curl=0, phase=0.0, axis="z"):
         pose[t] = (
             (up + (curl if i >= 3 else 0), 0, a) if axis == "z" else (a + up, 0, 0)
         )
+    return pose
+
+
+# per-bone resting increments (degrees, accumulated down the chain) of a capuchin tail carried in a loose arc: the root
+# lifts a little, the middle follows the back line and the distal third bends down into a curled tip
+TAIL_ARC = (8.0, 2.0, -2.0, -6.0, -9.0, -12.0)
+
+
+def tail_carry(ph, cycles=1, pitch=4.0, yaw=6.0, lift=0.0, curl=1.0, phase=0.0):
+    """Semi-prehensile tail carriage with secondary sway: a travelling wave that lags more toward the tip and is
+    damped by the stiff root, pitch at `cycles` per cycle (trunk bob) and yaw at one per cycle (trunk roll)."""
+    pose = {}
+    for i, t in enumerate(TAIL):
+        g = 0.35 + 0.65 * i / 5.0  # amplitude grows toward the free tip
+        base = TAIL_ARC[i] * (curl if i >= 3 else 1.0) + (lift if i < 2 else 0.0)
+        pit = pitch * g * math.sin(2 * math.pi * cycles * ph - 0.6 * i + phase)
+        yw = yaw * g * math.sin(2 * math.pi * ph - 0.55 * i - 0.8 + phase)
+        pose[t] = (base + pit, 0, yw)
     return pose
 
 
@@ -149,58 +169,78 @@ def idle(ph):
         "upperarm_L": (0, 0, 0),
         "pelvis": (0, 0, 1.2 * s),
     }
-    p.update(tail_wave(ph, 7, 4, 10))
+    p.update(tail_carry(ph, 1, 3.0, 7.0, phase=math.pi))
     return p, (0, 0, 0.0015 * s)
 
 
 cyc(90, idle, "idle")
 
 
-# 2 walk: diagonal gait
-def gait(ph, amp, lift, bob, spread=0.5):
-    p = {}
-    for s, off in (("L", 0.0), ("R", 0.5)):
-        a = 2 * math.pi * (ph + off)
-        # front limb pairs with the opposite hind limb: hind runs half a cycle after its own side's fore
-        p[S(s, "upperarm")] = (amp * math.sin(a), 0, 0)
-        p[S(s, "forearm")] = (-lift * max(0, math.cos(a)) - 4, 0, 0)
-        p[S(s, "hand")] = (lift * 0.4 * max(0, math.cos(a)), 0, 0)
-        ah = a + math.pi
-        p[S(s, "thigh")] = (amp * 0.9 * math.sin(ah), 0, 0)
-        p[S(s, "shin")] = (lift * 0.9 * max(0, -math.sin(ah + 0.6)), 0, 0)
-        p[S(s, "foot")] = (-lift * 0.5 * max(0, -math.sin(ah + 0.6)), 0, 0)
-    sp = 2 * math.pi * ph
-    p["spine1"] = (2.5 * math.sin(2 * sp), 0, 4 * math.sin(sp))
-    p["spine2"] = (0, 0, -5 * math.sin(sp))
-    p["head"] = (3 * math.sin(2 * sp + 1), 0, 4 * math.sin(sp))
-    p.update(tail_wave(ph, 9, 8, 14))
-    return p, (0, 0, bob * abs(math.sin(sp)))
+# 2 walk and 3 run: foot-placement gaits solved by gait.py (diagonal-sequence walk, half-bound run)
+sys.path.insert(0, HERE)
+import json  # noqa: E402
+import gait  # noqa: E402
+
+GAITS = {}
 
 
-cyc(24, lambda ph: gait(ph, 24, 35, 0.006), "walk")
+def cyc_gait(name, n, params):
+    act = new_action(name)
+    dump = []
+    for f in range(n + 1):
+        ph = (f % n) / n
+        pose, ploc, info, sp = gait.build_pose(ph, params)
+        pose.update(params["extra"](ph, pose))
+        apply_pose(pose, (0, 0, 0), ploc)
+        key(f + 1)
+        dump.append(info)
+    finish(act, n + 1)
+    GAITS[name] = {"n": n, "params": params, "info": dump, "act": act}
 
 
-# 3 run: quadrupedal bound, fore pair and hind pair, spine flexion, airborne phase
-def bound(ph):
-    a = 2 * math.pi * ph
-    p = {}
-    for s in LS:
-        p[S(s, "upperarm")] = (-38 * math.sin(a), 0, 0)
-        p[S(s, "forearm")] = (-28 * max(0, -math.sin(a)) - 6, 0, 0)
-        p[S(s, "hand")] = (14 * max(0, -math.sin(a)), 0, 0)
-        p[S(s, "thigh")] = (-46 * math.sin(a - 1.3), 0, 0)
-        p[S(s, "shin")] = (34 * max(0, math.sin(a - 1.3)), 0, 0)
-        p[S(s, "foot")] = (-18 * max(0, math.sin(a - 1.3)), 0, 0)
-    p["spine1"] = (9 * math.sin(a - 0.6), 0, 0)
-    p["spine2"] = (9 * math.sin(a - 0.6), 0, 0)
-    p["neck"] = (-8 * math.sin(a - 0.6), 0, 0)
-    p["pelvis"] = (-5 * math.sin(a - 0.6), 0, 0)
-    p["head"] = (-6 * math.sin(a), 0, 0)
-    p.update(tail_wave(ph, 10, 22, 16, phase=0.5))
-    return p, (0, 0, 0.035 * max(0, math.sin(a - 0.3)) + 0.004)
+def sw(x):
+    return math.sin(2 * math.pi * x)
 
 
-cyc(16, bound, "run")
+def walk_extra(ph, pose):
+    out = {}
+    out.update(tail_carry(ph, 2, 5.0, 8.0, lift=2.0, phase=math.pi))
+    return out
+
+
+def run_extra(ph, pose):
+    out = {}
+    out.update(tail_carry(ph, 1, 8.0, 5.0, lift=6.0, curl=0.8, phase=0.5))
+    return out
+
+
+WALK_TD = {"foot_L": 0.0, "hand_R": 0.10, "foot_R": 0.5, "hand_L": 0.60}
+WALK = {
+    "stride": 0.28,
+    "dip": -0.030,
+    "limbs": gait.make_limbs(WALK_TD, 0.70, 0.030, 0.034),
+    "bob": lambda ph: 0.004 * math.cos(4 * math.pi * (ph - 0.05)),
+    "pelvis": lambda ph: (1.0 * sw(2 * ph), 1.2 * sw(ph), 1.5 * sw(ph + 0.25)),
+    "spine1": lambda ph: (0.8 * sw(2 * ph + 0.2), 0, -1.5 * sw(ph + 0.25)),
+    "spine2": lambda ph: (0.0, 0, -1.0 * sw(ph + 0.25)),
+    "clavicle": lambda ph: (0, 0.0, 0),
+    "extra": walk_extra,
+}
+cyc_gait("walk", 20, WALK)
+
+RUN_TD = {"foot_R": 0.0, "foot_L": 0.08, "hand_L": 0.50, "hand_R": 0.58}
+RUN = {
+    "stride": 0.46,
+    "dip": -0.040,
+    "limbs": gait.make_limbs(RUN_TD, 0.36, 0.050, 0.055, yc_h=-0.155, yc_f=0.100),
+    "bob": lambda ph: 0.014 * (0.5 + 0.5 * math.cos(4 * math.pi * (ph - 0.47))),
+    "pelvis": lambda ph: (-7.0 * sw(2 * ph - 0.5), 0, 1.5 * sw(ph)),
+    "spine1": lambda ph: (9.0 * sw(2 * ph - 0.55), 0, 0),
+    "spine2": lambda ph: (8.0 * sw(2 * ph - 0.55), 0, 0),
+    "clavicle": lambda ph: (0, 0, 0),
+    "extra": run_extra,
+}
+cyc_gait("run", 12, RUN)
 
 
 # 4 crouch-work: sat up on the haunches, hands busy in front, small working motion
@@ -545,6 +585,313 @@ def roll_keys():
 
 keyed("land-roll", roll_keys())
 
+
+# ---- idle repertoire: forage, sit-look, scratch, stand-tall, startle -------------------------------------------
+def stand_pose(dip=0.0, spread=0.0):
+    """All four limbs planted at mid-stance (the gait solver at a fixed phase): a standing quadruped."""
+    td = {"foot_L": 0.0, "hand_R": 0.0, "foot_R": 0.0, "hand_L": 0.0}
+    P = dict(WALK)
+    P["dip"] = WALK["dip"] + dip
+    P["limbs"] = gait.make_limbs(td, 0.99, 0.0, 0.0)
+    P["bob"] = lambda ph: 0.0  # noqa: E731
+    P["pelvis"] = lambda ph: (0, 0, 0)  # noqa: E731
+    P["spine1"] = lambda ph: (0, 0, 0)  # noqa: E731
+    P["spine2"] = lambda ph: (0, 0, 0)  # noqa: E731
+    pose, ploc, _info, _sp = gait.build_pose(0.495, P)
+    pose = dict(pose)
+    for s_, sg in (("L", 1), ("R", -1)):
+        pose[S(s_, "clavicle")] = (0, 0, 0)
+    return pose, ploc
+
+
+def add(pose, bone, d):
+    a = pose.get(bone, (0, 0, 0))
+    pose[bone] = (a[0] + d[0], a[1] + d[1], a[2] + d[2])
+
+
+def grounded(fn):
+    """Wrap a pose function: lower the root so the lowest foot or toe point rests on the ground."""
+    names = [b.name for b in PB if b.name.startswith(("foot_", "toes_", "hallux_"))]
+
+    def g(ph):
+        p, loc = fn(ph)
+        apply_pose(p, loc)
+        bpy.context.view_layer.update()
+        low = min((arm.matrix_world @ PB[n].tail).z for n in names)
+        return p, (loc[0], loc[1], loc[2] - low + 0.004)
+
+    return g
+
+
+# 8 forage: head down, sniffing the grass, one hand picks and brings food to the mouth
+def forage(ph):
+    a = 2 * math.pi * ph
+    pose, ploc = stand_pose(-0.004)
+    sn = max(0.0, math.sin(a * 6))
+    add(pose, "spine1", (4, 0, 0))
+    add(pose, "spine2", (6, 0, 0))
+    add(pose, "neck", (24 + 3 * sn, 0, 6 * math.sin(a * 2)))
+    add(pose, "head", (32 + 5 * sn, 0, 8 * math.sin(a * 2 + 1)))
+    pick = max(0.0, math.sin(a))  # right hand lifts to the mouth once per loop
+    add(pose, "upperarm_R", (-30 * pick, 0, -8 * pick))
+    add(pose, "forearm_R", (-85 * pick, 0, 0))
+    add(pose, "hand_R", (-25 * pick, 0, 0))
+    pose["fingers_R"] = (30 * pick, 0, 0)
+    pose["thumb_R"] = (18 * pick, 0, 0)
+    pose.update(tail_carry(ph, 1, 3.0, 6.0, lift=2.0, phase=math.pi))
+    return pose, (0, 0, 0), ploc
+
+
+cyc(120, forage, "forage")
+
+
+# 9 sit-look: sat on the haunches, hands resting, head sweeps the horizon in a slow arc
+def sit_look(ph):
+    a = 2 * math.pi * ph
+    p = sit_base(1.5 * math.sin(a * 2))
+    for s_, sg in (("L", 1), ("R", -1)):
+        p[S(s_, "clavicle")] = (0, 0, -4 * sg)
+        p[S(s_, "upperarm")] = (-8, 0, 6 * sg)
+        p[S(s_, "forearm")] = (-34, 0, 0)
+        p[S(s_, "hand")] = (-10, 0, 0)
+    fingers(p, 26)
+    sweep = math.sin(a) + 0.35 * math.sin(a * 3 + 1)
+    p["neck"] = (14, 0, 10 * sweep)
+    p["head"] = (28 + 4 * math.sin(a * 2), 0, 24 * sweep)
+    p["spine2"] = (10 + 0.8 * math.sin(a * 2), 0, 3 * sweep)
+    p.update(tail_carry(ph, 1, 2.0, 4.0))
+    return p, (0, -0.03, 0.045)
+
+
+cyc(150, grounded(sit_look), "sit-look")
+
+
+# 10 scratch: sat up, right hand rakes the flank in quick strokes, head tilts to it, left hand steadies
+def scratch(ph):
+    a = 2 * math.pi * ph
+    p = sit_base(2.0)
+    rake = math.sin(a * 6)
+    p["upperarm_R"] = (-4, 0, -28 + 3 * rake)
+    p["forearm_R"] = (-62 + 14 * rake, 0, 0)
+    p["hand_R"] = (-20, 0, 16 * rake)
+    p["upperarm_L"] = (-12, 0, 8)
+    p["forearm_L"] = (-40, 0, 0)
+    p["hand_L"] = (-10, 0, 0)
+    fingers(p, 50)
+    p["spine2"] = (10, 0, -7)
+    p["neck"] = (14, 0, -8 + 2 * math.sin(a * 3))
+    p["head"] = (30, 0, -16 + 3 * rake)
+    p.update(tail_carry(ph, 2, 3.0, 5.0, lift=2.0))
+    return p, (0, -0.03, 0.045)
+
+
+cyc(60, grounded(scratch), "scratch")
+
+
+# 11 stand-tall: bipedal, tail up, forearms held at the chest, head scanning (a lookout, not a cheer)
+def stand_tall(ph):
+    a = 2 * math.pi * ph
+    p, loc = cheer(0.0)
+    p = dict(p)
+    for s_, sg in (("L", 1), ("R", -1)):
+        p[S(s_, "clavicle")] = (0, 0, -4 * sg)
+        p[S(s_, "upperarm")] = (-16, 0, 8 * sg)
+        p[S(s_, "forearm")] = (-70, 0, 0)
+        p[S(s_, "hand")] = (-10, 0, 0)
+    fingers(p, 30)
+    sw_ = math.sin(a) + 0.3 * math.sin(a * 2.3)
+    p["neck"] = (6, 0, 12 * sw_)
+    p["head"] = (10 + 3 * math.sin(a * 2), 0, 22 * sw_)
+    p.update(tail_wave(ph, 5, -50, -26, axis="x"))
+    return p, loc
+
+
+cyc(100, grounded(stand_tall), "stand-tall")
+
+
+# 12 startle: from standing to a flinch (shoulders up, spine arched, limbs gathered) and a low wary crouch, held
+def startle_pose(u, look=0.0):
+    """u 0 stand, 1 crouch. look: head yaw degrees toward the noise."""
+    pose, ploc = stand_pose(-0.030 * u)
+    flinch = math.sin(math.pi * min(1.0, u * 1.6)) ** 0.8 if u < 0.625 else 0.0
+    add(pose, "spine1", (-8 * flinch + 4 * u, 0, 0))
+    add(pose, "spine2", (-10 * flinch + 6 * u, 0, 0))
+    add(pose, "neck", (-12 * flinch + 6 * u, 0, 0.5 * look))
+    add(pose, "head", (-10 * flinch - 6 * u, 0, 0.8 * look))
+    for s_, sg in (("L", 1), ("R", -1)):
+        add(pose, S(s_, "clavicle"), (-6 * flinch, 0, 0))
+        add(pose, S(s_, "upperarm"), (-6 * flinch, 0, 0))
+    tw = tail_carry(0.0, 1, 0.0, 0.0, lift=4.0 * u, curl=1.0 + 0.6 * u)
+    pose.update(tw)
+    return pose, (0, 0, 0), (0, ploc[1], ploc[2] - 0.006 * flinch)
+
+
+keyed(
+    "startle",
+    [
+        (f, *startle_pose(u))
+        for f, u in ((1, 0.0), (3, 0.35), (6, 0.8), (10, 1.0), (22, 1.0), (30, 0.9))
+    ],
+)
+
+
+# ---- gait measurement: sample the keyed actions, find stance, stride length and cycle time ------------------------
+def measure_gait():
+    report = {}
+    scn = bpy.context.scene
+    names = {"hand_L": "hand", "hand_R": "hand", "foot_L": "foot", "foot_R": "foot"}
+    for name, G in GAITS.items():
+        arm.animation_data.action = G["act"]
+        n = G["n"]
+        T = n / FPS
+        frames = []
+        for f in range(n):
+            scn.frame_set(f + 1)
+            bpy.context.view_layer.update()
+            fr = {}
+            for b in arm.pose.bones:
+                h = arm.matrix_world @ b.head
+                t = arm.matrix_world @ b.tail
+                fr[b.name] = [
+                    round(h.y, 5),
+                    round(h.z, 5),
+                    round(t.y, 5),
+                    round(t.z, 5),
+                    round(h.x, 5),
+                ]
+            frames.append(fr)
+        limbs = {}
+        speeds = []
+        for ln in names:
+            tipy = [fr[ln][2] for fr in frames]
+            tipz = [fr[ln][3] for fr in frames]
+            st = [z < 0.0165 for z in tipz]
+            idx = [i for i, s_ in enumerate(st) if s_]
+            duty = len(idx) / n
+            # stance runs may wrap around the cycle: unroll so they are contiguous
+            if idx and 0 in idx and (n - 1) in idx:
+                shift = max(i for i in range(n) if not st[i]) + 1
+                order = [(shift + k) % n for k in range(n)]
+            else:
+                order = list(range(n))
+            run = [i for i in order if st[i]]
+            tipx = [
+                fr[ln][4] for fr in frames
+            ]  # head x; the tail x is nearly the same for these bones
+            ys = [tipy[i] for i in run]
+            ts = [k / FPS for k in range(len(run))]
+            if len(run) >= 3:
+                # least squares line y = y0 + v t over the stance
+                mt, my = sum(ts) / len(ts), sum(ys) / len(ys)
+                v = sum((t_ - mt) * (y_ - my) for t_, y_ in zip(ts, ys)) / sum(
+                    (t_ - mt) ** 2 for t_ in ts
+                )
+                resid = max(abs(y_ - (my + v * (t_ - mt))) for t_, y_ in zip(ts, ys))
+            else:
+                v, resid = 0.0, 0.0
+            speeds.append(v)
+            td = (run[0] / n) if run else 0.0
+            limbs[ln] = {
+                "duty": round(duty, 3),
+                "touchdown_phase": round(td, 3),
+                "stance_speed_mps": round(v, 4),
+                "stance_line_residual_mm": round(resid * 1000, 2),
+                "stance_x_range_mm": round(
+                    (max(tipx[i] for i in run) - min(tipx[i] for i in run)) * 1000, 2
+                )
+                if run
+                else 0,
+                "stance_z_range_mm": round(
+                    (max(tipz[i] for i in run) - min(tipz[i] for i in run)) * 1000, 2
+                )
+                if run
+                else 0,
+                "stance_frames": [i + 1 for i in run],
+            }
+        v_mean = sum(speeds) / len(speeds)
+        # speed vs stride: the root-space stance speed equals the ground speed of a foot-locked body
+        stride = v_mean * T
+        report[name] = {
+            "cycle_s": round(T, 4),
+            "frames": n,
+            "fps": FPS,
+            "stride_m": round(stride, 4),
+            "speed_mps": round(v_mean, 4),
+            "limbs": limbs,
+            "pelvis_z_range_mm": round(
+                (
+                    max(fr["pelvis"][1] for fr in frames)
+                    - min(fr["pelvis"][1] for fr in frames)
+                )
+                * 1000,
+                1,
+            ),
+            "head_pitch_range_deg": None,
+            "skeleton": frames,
+            "stance_flags": [
+                {k: v for k, v in info["stance"].items()} for info in G["info"][:n]
+            ],
+            "reach": [
+                {k: round(v, 3) for k, v in info["reach"].items()}
+                for info in G["info"][:n]
+            ],
+        }
+        lb_ = G["params"]["limbs"]
+        samples = 600
+        aer = sum(
+            1
+            for i in range(samples)
+            if not any(
+                lb.state(i / samples, G["params"]["stride"])[2] for lb in lb_.values()
+            )
+        )
+        report[name]["design"] = {k: [lb.td, lb.duty] for k, lb in lb_.items()}
+        report[name]["aerial_fraction"] = round(aer / samples, 3)
+        act = G["act"]
+        act["stride_m"] = report[name]["stride_m"]
+        act["cycle_s"] = report[name]["cycle_s"]
+        act["speed_mps"] = report[name]["speed_mps"]
+        act["duty_factor"] = round(sum(l_["duty"] for l_ in limbs.values()) / 4, 3)
+    arm.animation_data.action = bpy.data.actions["idle"]
+    scn.frame_set(1)
+    with open(os.path.join(HERE, "work", "gait_report.json"), "w") as fh:
+        json.dump(report, fh)
+    for name, r in report.items():
+        print("AERIAL", name, report[name]["aerial_fraction"])
+        print(
+            "GAIT",
+            name,
+            "T",
+            r["cycle_s"],
+            "stride",
+            r["stride_m"],
+            "speed",
+            r["speed_mps"],
+            "pelvis_z_mm",
+            r["pelvis_z_range_mm"],
+        )
+        for ln, l_ in r["limbs"].items():
+            print(
+                "  ",
+                ln,
+                "duty",
+                l_["duty"],
+                "td",
+                l_["touchdown_phase"],
+                "v",
+                l_["stance_speed_mps"],
+                "resid_mm",
+                l_["stance_line_residual_mm"],
+                "x_mm",
+                l_["stance_x_range_mm"],
+                "zrange_mm",
+                l_["stance_z_range_mm"],
+            )
+    return report
+
+
+GAIT_REPORT = measure_gait()
+
 # ---- check and export --------------------------------------------------------------------------------
 bpy.ops.object.mode_set(mode="OBJECT")
 arm.animation_data.action = bpy.data.actions["idle"]
@@ -575,5 +922,36 @@ if "--no-export" not in sys.argv:
         export_lights=False,
         export_cameras=False,
     )
+    # animation extras: measured stride and cycle time per gait clip (Blender does not write action properties)
+    import struct
+
+    blob = open(OUT, "rb").read()
+    jl, _ = struct.unpack("<II", blob[12:20])
+    js = json.loads(blob[20 : 20 + jl])
+    for an in js.get("animations", []):
+        r = GAIT_REPORT.get(an["name"])
+        if r:
+            an["extras"] = {
+                "stride_m": r["stride_m"],
+                "cycle_s": r["cycle_s"],
+                "speed_mps": r["speed_mps"],
+                "duty_factor": round(
+                    sum(x["duty"] for x in r["limbs"].values()) / 4, 3
+                ),
+                "touchdown_phase": {
+                    k: x["touchdown_phase"] for k, x in r["limbs"].items()
+                },
+            }
+    jb = json.dumps(js, separators=(",", ":")).encode()
+    jb += b" " * (-len(jb) % 4)
+    rest = blob[20 + jl :]
+    out = (
+        blob[:8]
+        + struct.pack("<I", 12 + 8 + len(jb) + len(rest))
+        + struct.pack("<II", len(jb), 0x4E4F534A)
+        + jb
+        + rest
+    )
+    open(OUT, "wb").write(out)
     print("EXPORTED", OUT, os.path.getsize(OUT))
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "work", "capuchin_anim.blend"))

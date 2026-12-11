@@ -128,7 +128,7 @@ export class App {
 		<header><h2 id="settings-h">Settings</h2><button class="ibtn" id="s-close" aria-label="Close settings">${ icon( 'i-x' ) }</button></header>
 		<section>
 			<div class="field-row"><label class="lbl" for="s-monkey">Monkey</label><span class="toggle"><input type="checkbox" id="s-monkey"><i></i></span></div>
-			<p class="hint">Hangs around every page. He never touches the rocket.</p>
+			<p class="hint">Hangs around every page and the launch field. He never touches the rocket.</p>
 		</section>
 		<section>
 			<div class="field-row"><label class="lbl" for="s-sound">Sound effects</label><span class="row-end"><button class="btn sm" id="s-test" type="button">Test</button><span class="toggle"><input type="checkbox" id="s-sound"><i></i></span></span></div>

@@ -1,12 +1,16 @@
-// Field sounds, synthesised with WebAudio on the shared context from ui.js: igniter fizz, motor roar, ejection pop,
-// and a meadow bed of wind, birds and rain. Every sound sits at a place in the world; the listener is the camera.
-// Loudness falls with distance (inverse law plus air absorption on the high end) and the sound arrives late at the
-// speed of sound, so with the camera on the ground a pop at 400 m lands over a second after you see the puff.
+// Field sounds: real recordings ( CC0, see public/sounds/CREDITS.md ) on the shared context from ui.js. An igniter
+// fizz, a motor roar, an ejection pop, a chute rustle, a landing thud, rain, and sparse one-shot birds and wind gusts.
+// There is no continuous bed: the only loops are the roar ( while a motor burns ) and rain ( while it rains ).
+// Every sound sits at a place in the world; the listener is the camera. Loudness falls with distance ( inverse law
+// plus air absorption on the high end ) and the sound arrives late at the speed of sound, so with the camera on the
+// ground a pop at 400 m lands over a second after you see the puff.
 
-import { bus } from './ui.js';
+import { bus, sample, play, onMuteChange } from './ui.js';
 
 const SOUND = 343; // m/s
 const clamp = ( v, a, b ) => ( v < a ? a : v > b ? b : v );
+const jitter = ( s ) => 1 + ( Math.random() * 2 - 1 ) * s;
+const now = () => performance.now() / 1000;
 
 /** loudness and the filter corner for a source at d metres; 1 m is the reference */
 export function attenuate( d ) {
@@ -17,66 +21,60 @@ export function attenuate( d ) {
 
 export const delayFor = ( d ) => d / SOUND;
 
+// where each sample sits relative to the others ( the files carry their real relative loudness; these trim them )
+const LEVEL = { igniter: 1.4, pop: 0.75, thud: 0.8, chute: 1.4, roar: 0.8, rain: 1.6, gust: 1.5, bird: 2.0 };
+const BIRDS = [ 'ambience/bird_1', 'ambience/bird_2', 'ambience/bird_3', 'ambience/bird_4', 'ambience/bird_5', 'ambience/bird_6' ];
+const BIRD_GAP = [ 20, 60 ]; // seconds between calls
+const GUST_WIND = 8, GUST_GAP = 15; // m/s, seconds
+const near = ( g ) => Math.min( 1.2, g * 3 ); // the distance gain, as the field has always weighted it
+
+/** motor class from its peak thrust: small motors are higher pitched and quieter, big ones lower and louder */
+export function motorVoice( thrustMax ) {
+
+	const f = Math.max( thrustMax, 1 );
+	return { rate: clamp( 1.05 * Math.pow( 20 / f, 0.22 ), 0.72, 1.55 ), level: clamp( 0.45 + 0.55 * Math.log( f / 5 ) / Math.log( 100 / 5 ), 0.4, 1.15 ) };
+
+}
+
 export class FlightAudio {
 
 	constructor() {
 
 		this.log = []; // for the tests: { type, dist, delay }
-		this.nodes = null;
-		this.noise = null;
+		this.nodes = null; // no continuous graph any more; kept so old callers reading it get null
 		this.listener = { x: 0, y: 1.5, z: 0 };
-		this.birdTimer = 0;
-		this.birdsOn = false; // the synthesized chirp is off until a real recording replaces it
 		this.env = { windSpeed: 3, rain: 0, gustiness: 0.25 };
 		this.t = 0;
+		this.roarV = null; // the burning motor's voice
+		this.rainV = null;
+		this.tailV = null; // the recorded tail-off after it
+		this.birdAt = 0; // wall-clock seconds; 0 = not scheduled yet
+		this.gustAt = 0;
+		this.lastFizz = - 1e9;
+		onMuteChange( ( m ) => { if ( m ) this._dropVoices(); } );
 
 	}
 
-	_ctx() {
+	_ctx() { return bus(); }
 
-		const b = bus();
-		if ( ! b ) return null;
-		if ( ! this.nodes ) this._build( b );
-		return b;
+	/** setting a loop's gain and stopping it a moment later */
+	_fadeOut( v, tc = 0.05, stopAfter = 0.35 ) {
 
-	}
-
-	_buffer( ctx ) {
-
-		if ( this.noise ) return this.noise;
-		const len = ctx.sampleRate * 3;
-		const b = ctx.createBuffer( 1, len, ctx.sampleRate ), d = b.getChannelData( 0 );
-		let s = 987654321;
-		for ( let i = 0; i < len; i ++ ) { s = ( s * 1664525 + 1013904223 ) >>> 0; d[ i ] = s / 2147483648 - 1; }
-		return ( this.noise = b );
+		const { ctx } = v;
+		const t = ctx.currentTime;
+		for ( const g of v.gains ) { g.gain.cancelScheduledValues( t ); g.gain.setTargetAtTime( 0, t, tc ); }
+		for ( const s of v.srcs ) { try { s.stop( t + stopAfter ); } catch ( _ ) { /* already stopped */ } }
 
 	}
 
-	_build( { ctx, master } ) {
+	_dropVoices() {
 
-		const buf = this._buffer( ctx );
-		const loop = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start( 0, Math.random() * 2 ); return s; };
+		for ( const k of [ 'roarV', 'rainV', 'tailV' ] ) {
 
-		// roar: a delayed, low-passed noise bed plus a body tone; the delay is the distance, the corner is the air
-		const roarSrc = loop(), roarLP = ctx.createBiquadFilter(), roarBP = ctx.createBiquadFilter(), roarGain = ctx.createGain(), roarDelay = ctx.createDelay( 8 ), air = ctx.createBiquadFilter();
-		roarLP.type = 'lowpass'; roarLP.frequency.value = 1400; roarBP.type = 'peaking'; roarBP.frequency.value = 180; roarBP.gain.value = 9;
-		roarGain.gain.value = 0; air.type = 'lowpass'; air.frequency.value = 16000;
-		roarSrc.connect( roarLP ); roarLP.connect( roarBP ); roarBP.connect( roarGain ); roarGain.connect( air ); air.connect( roarDelay ); roarDelay.connect( master );
-		const rumble = ctx.createOscillator(); rumble.type = 'sawtooth'; rumble.frequency.value = 52;
-		const rumbleLP = ctx.createBiquadFilter(); rumbleLP.type = 'lowpass'; rumbleLP.frequency.value = 140;
-		const rumbleGain = ctx.createGain(); rumbleGain.gain.value = 0;
-		rumble.connect( rumbleLP ); rumbleLP.connect( rumbleGain ); rumbleGain.connect( air );
-		rumble.start();
+			const v = this[ k ];
+			if ( v ) { for ( const s of v.srcs ) { try { s.stop(); } catch ( _ ) { /* ended */ } } this[ k ] = null; }
 
-		// meadow: wind (band-passed noise with gusts), and a rain hiss
-		const windSrc = loop(), windBP = ctx.createBiquadFilter(), windGain = ctx.createGain();
-		windBP.type = 'bandpass'; windBP.frequency.value = 420; windBP.Q.value = 0.55; windGain.gain.value = 0;
-		windSrc.connect( windBP ); windBP.connect( windGain ); windGain.connect( master );
-		const rainSrc = loop(), rainHP = ctx.createBiquadFilter(), rainGain = ctx.createGain();
-		rainHP.type = 'highpass'; rainHP.frequency.value = 2400; rainGain.gain.value = 0;
-		rainSrc.connect( rainHP ); rainHP.connect( rainGain ); rainGain.connect( master );
-		this.nodes = { ctx, master, roarSrc, roarLP, roarGain, roarDelay, air, rumble, rumbleGain, windSrc, windBP, windGain, rainSrc, rainGain };
-		for ( const s of [ roarSrc, windSrc, rainSrc ] ) this._srcs = ( this._srcs || [] ).concat( s );
+		}
 
 	}
 
@@ -103,120 +101,155 @@ export class FlightAudio {
 
 	}
 
+	/** one sample at a place: late by the distance, quieter and duller with it */
+	_spot( type, name, at, { level = 1, rate = 1, extraDelay = 0 } = {} ) {
+
+		const dist = this.distance( at );
+		const e = this._record( type, dist );
+		const a = attenuate( dist );
+		play( name, { gain: level * near( a.gain ), rate, lowpass: a.lowpass, delay: e.delay + extraDelay } );
+		return e;
+
+	}
+
 	// ------------------------------------------------------------------ one-shots
 
-	_hiss( ctx, master, t, { dur, f0, f1, gain, q = 0.8, type = 'bandpass', crackle = 0 } ) {
-
-		const src = ctx.createBufferSource(); src.buffer = this._buffer( ctx );
-		const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
-		f.frequency.setValueAtTime( f0, t ); f.frequency.exponentialRampToValueAtTime( Math.max( 40, f1 ), t + dur );
-		const g = ctx.createGain();
-		g.gain.setValueAtTime( 0, t ); g.gain.linearRampToValueAtTime( gain, t + Math.min( 0.04, dur * 0.2 ) ); g.gain.exponentialRampToValueAtTime( 0.0002, t + dur );
-		if ( crackle ) {
-
-			const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 38;
-			const lg = ctx.createGain(); lg.gain.value = crackle * gain;
-			lfo.connect( lg ); lg.connect( g.gain ); lfo.start( t ); lfo.stop( t + dur );
-
-		}
-
-		src.connect( f ); f.connect( g );
-		const out = ctx.createGain(); out.gain.value = 1; g.connect( out );
-		src.start( t, Math.random() * 2 ); src.stop( t + dur + 0.05 );
-		return out;
-
-	}
-
-	/** igniter: a short, bright sizzle at the clips */
+	/** igniter: a match or sparkler fizz at the clips */
 	fizz( at ) {
 
-		const dist = this.distance( at );
-		const e = this._record( 'fizz', dist );
-		const b = this._ctx();
-		if ( ! b || ! b.live ) return e;
-		const { ctx, master } = b, a = attenuate( dist );
-		const t = ctx.currentTime + e.delay;
-		const out = this._hiss( ctx, master, t, { dur: 1.3, f0: 6500, f1: 3200, gain: 0.34 * a.gain * 3, q: 1.1, crackle: 0.6 } );
-		const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = a.lowpass;
-		out.connect( lp ); lp.connect( master );
+		const t = now();
+		if ( t - this.lastFizz < 0.8 ) return this._record( 'fizz', this.distance( at ) ); // two calls in the same breath: one fizz
+		this.lastFizz = t;
+		return this._spot( 'fizz', 'flight/igniter', at, { level: LEVEL.igniter, rate: jitter( 0.04 ) } );
+
+	}
+
+	/** ejection charge: a small black-powder crack, and a moment later the chute cloth filling */
+	pop( at, withChute = true ) {
+
+		const e = this._spot( 'pop', 'flight/pop', at, { level: LEVEL.pop, rate: jitter( 0.05 ) } );
+		if ( withChute ) this.chute( at, 0.35 );
 		return e;
 
 	}
 
-	/** ejection charge: a flat crack and a hollow thump */
-	pop( at ) {
+	/** nylon cloth flapping as the canopy opens; after is the pause behind the pop, in seconds */
+	chute( at, after = 0 ) {
 
-		const dist = this.distance( at );
-		const e = this._record( 'pop', dist );
-		const b = this._ctx();
-		if ( ! b || ! b.live ) return e;
-		const { ctx, master } = b, a = attenuate( dist );
-		const t = ctx.currentTime + e.delay;
-		const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = a.lowpass; lp.connect( master );
-		const crack = this._hiss( ctx, master, t, { dur: 0.09, f0: 3800, f1: 900, gain: 0.9 * a.gain * 3, q: 0.7 } );
-		crack.connect( lp );
-		const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime( 170, t ); o.frequency.exponentialRampToValueAtTime( 48, t + 0.16 );
-		const g = ctx.createGain(); g.gain.setValueAtTime( 0.0001, t ); g.gain.linearRampToValueAtTime( 0.9 * a.gain * 3, t + 0.006 ); g.gain.exponentialRampToValueAtTime( 0.0002, t + 0.22 );
-		o.connect( g ); g.connect( lp ); o.start( t ); o.stop( t + 0.25 );
-		return e;
+		return this._spot( 'chute', 'flight/chute', at, { level: LEVEL.chute, rate: jitter( 0.04 ), extraDelay: after } );
 
 	}
 
 	/** a thud: the rocket or the monkey meeting the grass */
 	thud( at, strength = 0.6 ) {
 
-		const dist = this.distance( at );
-		const e = this._record( 'thud', dist );
-		const b = this._ctx();
-		if ( ! b || ! b.live ) return e;
-		const { ctx, master } = b, a = attenuate( dist );
-		const t = ctx.currentTime + e.delay;
-		const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime( 95, t ); o.frequency.exponentialRampToValueAtTime( 38, t + 0.2 );
-		const g = ctx.createGain(); g.gain.setValueAtTime( 0.0001, t ); g.gain.linearRampToValueAtTime( strength * a.gain * 3, t + 0.01 ); g.gain.exponentialRampToValueAtTime( 0.0002, t + 0.3 );
-		o.connect( g ); g.connect( master ); o.start( t ); o.stop( t + 0.35 );
-		return e;
+		const s = clamp( strength, 0.1, 1.2 );
+		return this._spot( 'thud', 'flight/thud', at, { level: LEVEL.thud * Math.min( 1, 0.35 + s * 0.8 ), rate: jitter( 0.06 ) * ( 1.08 - s * 0.14 ) } );
 
 	}
 
-	/** a bird, from somewhere in the trees */
+	/** a bird, from somewhere in the trees: one quiet one-shot */
 	chirp() {
 
-		const b = this._ctx();
-		if ( ! b || ! b.live ) return;
-		const { ctx, master } = b, t = ctx.currentTime + 0.02;
-		const base = 2600 + Math.random() * 1800, n = 2 + Math.floor( Math.random() * 3 );
-		for ( let i = 0; i < n; i ++ ) {
-
-			const at = t + i * ( 0.09 + Math.random() * 0.05 );
-			const o = ctx.createOscillator(); o.type = 'sine';
-			o.frequency.setValueAtTime( base, at ); o.frequency.exponentialRampToValueAtTime( base * ( 1.25 + Math.random() * 0.4 ), at + 0.06 );
-			const g = ctx.createGain(); g.gain.setValueAtTime( 0.0001, at ); g.gain.linearRampToValueAtTime( 0.025, at + 0.01 ); g.gain.exponentialRampToValueAtTime( 0.0002, at + 0.08 );
-			o.connect( g ); g.connect( master ); o.start( at ); o.stop( at + 0.1 );
-
-		}
+		const name = BIRDS[ Math.floor( Math.random() * BIRDS.length ) ];
+		play( name, { gain: LEVEL.bird, rate: jitter( 0.05 ) } );
 
 	}
 
-	// ------------------------------------------------------------------ beds
+	gust( w = 10 ) {
 
-	/** the roar follows the motor: thrust in newtons (0 when it is out), source position for distance and delay */
+		play( 'ambience/gust', { gain: LEVEL.gust * clamp( ( w - GUST_WIND ) / 8, 0.3, 1 ), rate: jitter( 0.06 ) } );
+
+	}
+
+	// ------------------------------------------------------------------ the motor
+
+	_startRoar( b, thrustMax ) {
+
+		const { ctx, master } = b;
+		const start = sample( 'flight/roar_start' ), loop = sample( 'flight/roar_loop' );
+		if ( ! start || ! loop ) return null;
+		const { rate, level } = motorVoice( thrustMax );
+		const t0 = ctx.currentTime + 0.005;
+		const vol = ctx.createGain(); vol.gain.value = 0;
+		const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 16000;
+		const delay = ctx.createDelay( 8 );
+		vol.connect( air ); air.connect( delay ); delay.connect( master );
+		// the recorded ignition runs straight into a crossfaded loop of the plateau
+		const sg = ctx.createGain(), lg = ctx.createGain();
+		const s = ctx.createBufferSource(); s.buffer = start; s.playbackRate.value = rate; s.connect( sg ); sg.connect( vol );
+		const l = ctx.createBufferSource(); l.buffer = loop; l.loop = true; l.playbackRate.value = rate; l.connect( lg ); lg.connect( vol );
+		const sd = start.duration / rate, X = Math.min( 0.12, sd * 0.4 );
+		sg.gain.setValueAtTime( 1, t0 ); sg.gain.setValueAtTime( 1, t0 + sd - X ); sg.gain.linearRampToValueAtTime( 0, t0 + sd );
+		lg.gain.setValueAtTime( 0, t0 ); lg.gain.setValueAtTime( 0, t0 + sd - X ); lg.gain.linearRampToValueAtTime( 1, t0 + sd );
+		s.start( t0 ); l.start( t0 + sd - X, Math.random() * 0.3 );
+		const v = { ctx, vol, air, delay, srcs: [ s, l ], gains: [ sg, lg, vol ], rate, level, quiet: 0, ended: false };
+		// loops are only stopped by us; the one-shot start ends by itself
+		return v;
+
+	}
+
+	_endRoar() {
+
+		const v = this.roarV;
+		if ( ! v ) return;
+		this.roarV = null;
+		const { ctx } = v;
+		const t = ctx.currentTime;
+		// the sustain fades under the recorded tail-off, which plays at the level the burn had
+		for ( const g of [ v.gains[ 0 ], v.gains[ 1 ] ] ) { g.gain.cancelScheduledValues( t ); g.gain.setTargetAtTime( 0, t, 0.03 ); }
+		for ( const s of v.srcs ) { try { s.stop( t + 0.25 ); } catch ( _ ) { /* ended */ } }
+		const tail = sample( 'flight/roar_tail' );
+		if ( ! tail ) { v.vol.gain.setTargetAtTime( 0, t, 0.05 ); return; }
+		const ts = ctx.createBufferSource(); ts.buffer = tail; ts.playbackRate.value = v.rate; ts.connect( v.vol ); ts.start( t );
+		ts.onended = () => { if ( this.tailV === v ) this.tailV = null; try { v.vol.disconnect(); v.air.disconnect(); v.delay.disconnect(); } catch ( _ ) { /* gone */ } };
+		v.srcs.push( ts );
+		this.tailV = v;
+
+	}
+
+	/** the roar follows the motor: thrust in newtons ( 0 when it is out ), source position for distance and delay */
 	roar( thrust, thrustMax, at ) {
 
 		const b = this._ctx();
 		if ( ! b ) return;
-		const { ctx } = b, n = this.nodes;
-		const dist = this.distance( at ), a = attenuate( dist );
 		const k = thrustMax > 0 ? clamp( thrust / thrustMax, 0, 1 ) : 0;
-		const now = ctx.currentTime;
-		const on = b.live ? 1 : 0;
-		n.roarGain.gain.setTargetAtTime( on * k * 0.5 * a.gain * 3, now, 0.04 );
-		n.rumbleGain.gain.setTargetAtTime( on * k * 0.22 * a.gain * 3, now, 0.05 );
-		n.roarLP.frequency.setTargetAtTime( 500 + 1700 * k, now, 0.08 );
-		n.air.frequency.setTargetAtTime( a.lowpass, now, 0.1 );
-		n.roarDelay.delayTime.setTargetAtTime( Math.min( 7.5, delayFor( dist ) ), now, 0.05 );
+		const burning = k > 0.02 && b.live;
+		const dist = this.distance( at ), a = attenuate( dist );
+		const tNow = b.ctx.currentTime;
+		if ( burning && ! this.roarV ) {
+
+			// a motor that restarts while its tail still sounds ( a second run ) simply overlaps it
+			this.roarV = this._startRoar( b, thrustMax );
+			if ( this.roarV ) { this.roarV.delay.delayTime.value = Math.min( 7.5, delayFor( dist ) ); this.roarV.air.frequency.value = a.lowpass; }
+
+		}
+
+		const v = this.roarV;
+		if ( v ) {
+
+			if ( burning ) {
+
+				v.quiet = 0;
+				const g = v.level * LEVEL.roar * near( a.gain ) * Math.pow( clamp( 0.3 + 0.9 * k, 0.3, 1.15 ), 1.2 );
+				v.vol.gain.setTargetAtTime( g, tNow, 0.05 );
+				v.air.frequency.setTargetAtTime( a.lowpass, tNow, 0.1 );
+				v.delay.delayTime.setTargetAtTime( Math.min( 7.5, delayFor( dist ) ), tNow, 0.05 );
+				v.lastT = tNow;
+
+			} else if ( ! b.live ) {
+
+				this._dropVoices();
+
+			} else if ( tNow - ( v.lastT || tNow ) > 0.1 ) this._endRoar();
+
+		}
+
 		this.lastRoar = { thrust, dist, delay: delayFor( dist ), gain: k * a.gain };
 
 	}
+
+	// ------------------------------------------------------------------ the meadow
 
 	/** the meadow: call every frame with the frame time. wind speed and rain come from the same environment the field draws */
 	setEnvironment( env ) {
@@ -225,35 +258,67 @@ export class FlightAudio {
 
 	}
 
+	_rain( b, level ) {
+
+		const { ctx, master } = b;
+		const t = ctx.currentTime;
+		if ( level > 0.01 ) {
+
+			if ( ! this.rainV ) {
+
+				const buf = sample( 'ambience/rain' );
+				if ( ! buf ) return;
+				const g = ctx.createGain(); g.gain.value = 0;
+				const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
+				s.connect( g ); g.connect( master ); s.start( t, Math.random() * buf.duration );
+				this.rainV = { ctx, srcs: [ s ], gains: [ g ] };
+
+			}
+
+			this.rainV.gains[ 0 ].gain.setTargetAtTime( level, t, 0.6 );
+
+		} else if ( this.rainV ) {
+
+			const v = this.rainV;
+			this.rainV = null;
+			this._fadeOut( v, 0.4, 2.2 );
+
+		}
+
+	}
+
+	/** only on the field screen ( the field calls it every frame ): rain while it rains, a rare bird, a rare gust */
 	ambience( dt ) {
 
 		const b = this._ctx();
 		if ( ! b ) return;
-		const { ctx } = b, n = this.nodes;
 		this.t += dt;
-		const w = this.env.windSpeed, gust = 1 + this.env.gustiness * ( Math.sin( this.t * 0.7 ) * 0.5 + Math.sin( this.t * 1.9 + 1.3 ) * 0.3 );
-		const lvl = clamp( w / 12, 0, 1.2 ) * gust;
-		const on = b.live ? 1 : 0;
-		// the synthesized wind and rain beds read as white noise; they stay silent until real field recordings replace them
-		void on; void lvl;
-		n.windGain.gain.setTargetAtTime( 0, ctx.currentTime, 0.3 );
-		n.rainGain.gain.setTargetAtTime( 0, ctx.currentTime, 0.5 );
-		if ( this.birdsOn && this.env.rain < 0.3 && w < 9 ) {
+		const w = this.env.windSpeed, rain = this.env.rain;
+		if ( ! b.live ) { if ( this.rainV ) this._dropVoices(); return; }
+		this._rain( b, rain > 0.05 ? LEVEL.rain * clamp( 0.45 + rain * 0.8, 0.45, 1 ) : 0 );
+		const t = now();
+		if ( ! this.birdAt ) this.birdAt = t + BIRD_GAP[ 0 ] + Math.random() * ( BIRD_GAP[ 1 ] - BIRD_GAP[ 0 ] );
+		if ( rain < 0.05 && t >= this.birdAt ) { this.chirp(); this.birdAt = t + BIRD_GAP[ 0 ] + Math.random() * ( BIRD_GAP[ 1 ] - BIRD_GAP[ 0 ] ); }
+		if ( w > GUST_WIND ) {
 
-			this.birdTimer -= dt;
-			if ( this.birdTimer <= 0 ) { this.chirp(); this.birdTimer = 2.5 + Math.random() * 6; }
+			if ( ! this.gustAt ) this.gustAt = t + 2 + Math.random() * 4;
+			if ( t >= this.gustAt ) { this.gust( w ); this.gustAt = t + GUST_GAP + Math.random() * 15; }
 
-		}
+		} else this.gustAt = 0;
 
 	}
 
 	/** silence the roar and the meadow, for leaving the field */
 	hush() {
 
-		const n = this.nodes;
-		if ( ! n ) return;
-		const now = n.ctx.currentTime;
-		for ( const g of [ n.roarGain, n.rumbleGain, n.windGain, n.rainGain ] ) g.gain.setTargetAtTime( 0, now, 0.1 );
+		for ( const k of [ 'roarV', 'rainV', 'tailV' ] ) {
+
+			const v = this[ k ];
+			if ( v ) { this[ k ] = null; this._fadeOut( v, 0.08, 0.5 ); }
+
+		}
+
+		this.birdAt = 0; this.gustAt = 0;
 
 	}
 

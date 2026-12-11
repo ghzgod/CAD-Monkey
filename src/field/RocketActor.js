@@ -62,13 +62,13 @@ export class RocketActor {
 
 	}
 
-	_material( role ) {
+	_material( role, axis = this._axis, origin = this._origin ) {
 
 		if ( this.mode === 'printed' ) {
 
 			const m = standard( {
 				color: PRINTED.color, roughness: PRINTED.roughness, metalness: 0,
-				uniforms: { axis: [ 'vec3f', this._axis ], origin: [ 'vec3f', this._origin ], layer: [ 'f32', 0.0004 ], depth: [ 'f32', 0.55 ] },
+				uniforms: { axis: [ 'vec3f', axis ], origin: [ 'vec3f', origin ], layer: [ 'f32', 0.0004 ], depth: [ 'f32', 0.55 ] },
 				surface: PRINT_SURFACE,
 			} );
 			return m;

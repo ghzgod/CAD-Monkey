@@ -26,10 +26,32 @@ export const FUR_MAX_LEN = 0.034; // m, a full-length (1.0) strand in fur_map
 
 const VERTEX = /* wgsl */`
 	let furH = f32( v.instance + 1u ) / mat.furShells;
-	let furLen = v.aLen * mat.furMax * mat.furScale;
+	// level of detail by projected size: metres to pixels at this vertex (orthographic or perspective), so the
+	// fur never stands more than about a pixel off the skin once the monkey is small on screen
+	let wp0 = ( v.model * vec4f( v.position, 1.0 ) ).xyz;
+	let vz = ( frame.view * vec4f( wp0, 1.0 ) ).z;
+	let ppm = abs( frame.proj[ 0 ][ 0 ] ) * frame.outputResolution.x * 0.5 * select( 1.0 / max( 0.05, - vz ), 1.0, frame.proj[ 3 ][ 3 ] > 0.5 );
+	let lodLen = min( 1.0, mix( 1.4 / ( ppm * mat.furMax ), 1.0, smoothstep( 350.0, 1300.0, ppm ) ) );
+	let furLen = v.aLen * mat.furMax * mat.furScale * lodLen;
 	let comb = normalize( v.aDir );
-	v.position += normalize( v.normal * 1.0 + comb * mat.furComb ) * furLen * furH;
+	// space helmet: everything near the head is held inside the dome, and fur stays out of the ring
+	// (model space, rest pose: x, up, forward)
+	let hcen = vec3f( 0.0, 0.298, 0.2205 );
+	let hax = vec3f( 0.0, 1.0, 0.0 );
+	let hdep = 0.059;
+	// dome: a sphere of 60 mm over the head with a straight skirt down to the ring (axis hax, depth hdep below the centre)
+	let tt = clamp( dot( v.position - hcen, hax ), - hdep, 0.0 );
+	let hd0 = distance( v.position, hcen + hax * tt );
+	var furLenH = furLen;
+	if ( hd0 < 0.080 ) { furLenH = min( furLenH, max( 0.0, 0.056 - hd0 ) ); }
+	// ring: fur never reaches into the ring's tube (circle of 60 mm radius in the ring plane, tube radius 7.5 mm)
+	let rq = v.position - vec3f( 0.0, 0.239, 0.2205 );
+	let rd = length( vec2f( length( rq.xz ) - 0.060, rq.y ) );
+	furLenH = min( furLenH, max( 0.0, rd - 0.0075 - 0.001 ) );
+	v.position += normalize( v.normal * 1.0 + comb * mat.furComb ) * furLenH * furH;
 	o.vShell = furH;
+	o.vP = ppm;
+	o.vK = clamp( furLenH / max( v.aLen * mat.furMax * mat.furScale, 1e-5 ), 0.15, 1.0 );
 `;
 const VERTEX_POST = /* wgsl */`
 	let furDirW = normalize( ( lm * vec4f( comb, 0.0 ) ).xyz );
@@ -55,11 +77,14 @@ const SURFACE = /* wgsl */`
 	// smooth warp of the strand grid breaks the straight comb lines; density jitter follows the clump noise
 	let warp = vec2f( mix( c00, c11, cu.x ) - 0.5, mix( c10, c01, cu.y ) - 0.5 ) * 3.2;
 	let uv0 = in.uv * mat.furStrands + warp;
+	// below about 1000 px per metre a strand is under a pixel wide and the strand grid only aliases: the shell
+	// becomes a clean solid coat (no dither, no flyaways) of the same length and colour
+	let solid = f32( in.vs.vP < 1000.0 );
 	// per-strand tilt: the root cell picks a random lean, and the lookup cell is shifted back along it with shell height
 	let cell0 = floor( uv0 );
 	let t1 = fract( sin( dot( cell0, vec2f( 57.3, 141.7 ) ) ) * 43758.5453 );
 	let t2 = fract( sin( dot( cell0, vec2f( 231.1, 19.9 ) ) ) * 43758.5453 );
-	let uvS = uv0 - ( vec2f( t1, t2 ) - 0.5 ) * 1.7 * H;
+	let uvS = uv0 - ( vec2f( t1, t2 ) - 0.5 ) * 1.7 * H * in.vs.vK;
 	let cell = floor( uvS );
 	let h1 = fract( sin( dot( cell, vec2f( 127.1, 311.7 ) ) ) * 43758.5453 );
 	let h2 = fract( sin( dot( cell, vec2f( 269.5, 183.3 ) ) ) * 43758.5453 );
@@ -69,7 +94,7 @@ const SURFACE = /* wgsl */`
 	// fur_map B: below 0.5 the flyaway zone (head frame), from 0.5 up the buff share of the body collar
 	let wz = select( fm.b * 2.0, 0.0, fm.b >= 0.5 );
 	let cm = select( 0.0, ( fm.b - 0.5 ) * 2.0, fm.b >= 0.5 );
-	let isWisp = f32( h3 < 0.16 ) * f32( wz > 0.05 );
+	let isWisp = f32( h3 < 0.16 ) * f32( wz > 0.05 ) * ( 1.0 - solid );
 	let lenLim = mix( 1.0, 0.4, wz * ( 1.0 - isWisp ) );
 	let strandLen = 0.85 * ( 0.7 + 0.6 * h1 ) * ( 0.9 + 0.2 * clump ) * lenLim;
 	let live = f32( h2 < fm.g * ( 0.72 + 0.5 * clump ) * ( 0.85 + 0.3 * h4 ) );
@@ -77,7 +102,9 @@ const SURFACE = /* wgsl */`
 	let rad = length( local ) * 2.0;
 	let thick = mix( 0.8, 0.08, pow( H, 0.7 ) ) * ( 0.8 + 0.4 * clump ) * mix( 1.0, 0.5, isWisp );
 	// the shell shows the strand while its height fraction is within the strand's share of the fur_map length
-	let keep = live * f32( H <= strandLen ) * f32( rad < thick ) * f32( fm.r > 0.01 );
+	let keepStrand = live * f32( H <= strandLen ) * f32( rad < thick ) * f32( fm.r > 0.01 );
+	let keepSolid = f32( H <= 0.8 * mix( 1.0, 0.4, wz ) ) * f32( fm.r > 0.01 ) * f32( fm.g > 0.25 );
+	let keep = select( keepStrand, keepSolid, solid > 0.5 );
 	// taper: the share of strands still alive falls toward the tip, and grazing views drop the outer shells
 	let Vg = normalize( in.V );
 	let edge = 1.0 - clamp( abs( dot( normalize( s.normal ), Vg ) ), 0.0, 1.0 );
@@ -86,7 +113,7 @@ const SURFACE = /* wgsl */`
 	let grazing = f32( H <= 1.0 - 0.55 * edge * edge * ( 0.5 + h1 ) );
 	// wisps are fainter: a share of their shells drops out
 	let wispFade = mix( 1.0, f32( dither < 0.6 ), isWisp );
-	s.alpha = keep * taper * grazing * wispFade;
+	s.alpha = select( keep * taper * grazing * wispFade, keep, solid > 0.5 );
 	// colour: root darker, tip lighter, per-strand tint
 	let tint = 0.85 + 0.3 * h1;
 	let ao = mix( mix( 1.0, 0.28, smoothstep( 0.04, 0.35, fm.r ) ), 1.0, pow( H, 0.7 ) );
@@ -94,7 +121,7 @@ const SURFACE = /* wgsl */`
 	s.albedo = mix( s.albedo, vec3f( 0.95, 0.9, 0.8 ), 0.45 * isWisp );
 	// collar transition: each strand takes pure buff or pure brown by a noise threshold, so the edge reads as mixed fur
 	let h5 = fract( sin( dot( cell, vec2f( 5.7, 171.3 ) ) ) * 43758.5453 );
-	let pickBuff = f32( mix( h5, clump, 0.3 ) < cm );
+	let pickBuff = select( f32( mix( h5, clump, 0.3 ) < cm ), cm, solid > 0.5 );
 	let mixAmt = clamp( 4.0 * cm * ( 1.0 - cm ), 0.0, 1.0 );
 	let strandCol = mix( vec3f( 0.102, 0.043, 0.019 ), vec3f( 0.608, 0.462, 0.270 ), pickBuff ) * tint * ao * mix( 1.0, 1.18, H * H );
 	s.albedo = mix( s.albedo, strandCol, mixAmt );
@@ -212,7 +239,7 @@ export class Fur {
 			surface: SURFACE,
 		} );
 		mat.attributes = { ...mat.attributes, aLen: 'f32', aDir: 'vec3f' };
-		mat.varyings = { vShell: 'f32', vDir: 'vec3f' };
+		mat.varyings = { vShell: 'f32', vK: 'f32', vP: 'f32', vDir: 'vec3f' };
 		mat.vertex = VERTEX + mat.vertex + VERTEX_POST;
 		mat.bindings.chFur = { texture: tex };
 		mat.alphaTest = 0.5;

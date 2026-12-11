@@ -1,14 +1,18 @@
 # Buddy sounds
 
-All source recordings are CC0 1.0 (public domain dedication, https://creativecommons.org/publicdomain/zero/1.0/), taken from freesound.org with the CC0 licence filter. The licence was read from each sound's page. Each file was trimmed, peak-normalised to -6 dBFS, mono, and encoded to Opus in an .ogg container (about 40 kbit/s) plus AAC .m4a (48 kbit/s) with ffmpeg. The buddy plays them at about -20 dB below that, so they sit well under the synthesised UI clicks.
+No audio files ship here. The monkey makes no sound.
 
-The source for each file is the freesound preview stream (the original uploads need a login).
+The owner asked for genuine capuchin (Cebus or Sapajus) calls only, with a licence that allows redistribution. A
+search of Freesound (CC0 filter) and Wikimedia Commons found none:
 
-| Files | Source page | Author | Licence | Cut |
-| --- | --- | --- | --- | --- |
-| chirp_a, chirp_b | https://freesound.org/people/Mastersoundboy2005/sounds/733641/ ("Alien Capuchin Monkey Sound effect") | Mastersoundboy2005 | CC0 1.0 | 0.27 to 1.10 s, 1.33 to 2.55 s |
-| spider | https://freesound.org/people/TheKingOfGeeks360/sounds/843477/ ("Primates - Geoffroy's Spider Monkey, Take 2") | TheKingOfGeeks360 | CC0 1.0 | 0 to 1.10 s |
-| alarm | https://freesound.org/people/TheKingOfGeeks360/sounds/879962/ ("Primates - Vervet Monkey; Alarm Call") | TheKingOfGeeks360 | CC0 1.0 | 0.27 to 1.15 s |
-| chatter | https://freesound.org/people/DarkoZL/sounds/128473/ ("a monkey") | DarkoZL | CC0 1.0 | 0 to 0.74 s |
+| Candidate | Why it was rejected |
+| --- | --- |
+| Freesound 733641, "Alien Capuchin Monkey Sound effect" (Mastersoundboy2005, CC0) | tagged Alien, Creature, Monster, Robot: a designed effect, not a recording of a capuchin |
+| Freesound 7252, "Undokai.mp3" by the user "Capuchin" (CC0) | tagged children, field, japan: a recording of children, not of the animal; "Capuchin" is the uploader's name |
+| Commons "Capuchins.ogg" (CC BY 3.0) | a spoken pronunciation for a play, and an attribution licence |
+| Commons "Capuchin Crypt.ogg" (CC0) | a spoken reading of an article about a crypt |
+| Earlier files (chirp_a, chirp_b, spider, alarm, chatter) | a spider monkey, a vervet alarm call, an effects-pack "alien" sound and an unidentified "monkey": other species or alarm sounds, removed |
 
-`index.json` lists the base names the app loads.
+`index.json` is an empty list, which `src/buddy/sounds.js` reads as "no calls". To add one later, put a verified
+capuchin recording here as `<name>.ogg` (Opus) and `<name>.m4a` (AAC), list `<name>` in `index.json`, and record
+its source page, author and licence in this file.

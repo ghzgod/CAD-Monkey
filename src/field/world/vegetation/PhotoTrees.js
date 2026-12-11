@@ -19,6 +19,10 @@ function makeMaterial( d ) {
 	return new Material( {
 		name: 'photo-trees',
 		side: 'double',
+		// The cards turn to face the sun in the shadow pass, so a crown's own caster card would shade its view card
+		// (a dark wedge through the crown) and the shadow lookup cannot be turned off per material. The crowns are
+		// therefore lit here from the hint normal: sun, sky and a soft wrap, no shadow-map lookup.
+		lit: false,
 		textures: { treeAlbedo: { texture: d.albedo }, treeHint: { texture: d.hint } },
 		attributes: { iPos: 'vec4f', iDat: 'vec4f' },
 		varyings: { vUV: 'vec2f', vR: 'vec4f', vF: 'vec4f', vFlip: 'f32' },
@@ -76,10 +80,12 @@ function makeMaterial( d ) {
 	// a mirrored card reads the stored x along -right
 	let nw = in.vs.vR.xyz * nl.x * sign( in.vs.vFlip ) + vec3f( 0.0, 1.0, 0.0 ) * nl.y + in.vs.vF.xyz * nz;
 	// crowns scatter light every way: lean the dome normal up so the shade side is dark, not black
-	s.normal = normalize( nw * 0.7 + vec3f( 0.0, 0.8, 0.0 ) + in.V * 0.1 );
-	s.roughness = 0.9;
-	s.metalness = 0.0;
-	s.specularIntensity = 0.1;`,
+	s.normal = normalize( nw * 0.5 + vec3f( 0.0, 1.1, 0.0 ) + in.V * 0.1 );
+	let nn = s.normal;
+	let ndl = max( dot( nn, frame.sunDir ), 0.0 );
+	let wrap = max( dot( nn, frame.sunDir ) * 0.5 + 0.5, 0.0 );
+	let lightIn = frame.sunColor * ( ndl * 0.8 + wrap * 0.2 ) * 0.318 + frame.skyIrradiance * ( 0.55 + 0.45 * nn.y ) * 0.318;
+	s.albedo = s.albedo * lightIn;`,
 	} );
 
 }
@@ -89,6 +95,29 @@ export class PhotoTrees {
 	// records: { x, y, z, h } trees ( h = tree height in metres ); rand(): 0..1
 	constructor( data, records, rand ) {
 
+		// no two cards stand within a few metres of each other: a card standing inside another crown (a juniper
+		// in a hackberry) shows through it as a dark wedge
+		const SEP = 7, cell = new Map(), kept = [];
+		for ( const r of records ) {
+
+			const cx = Math.floor( r.x / SEP ), cz = Math.floor( r.z / SEP );
+			let clash = false;
+			for ( let i = - 1; i <= 1 && ! clash; i ++ ) for ( let j = - 1; j <= 1 && ! clash; j ++ ) {
+
+				const o = cell.get( ( cx + i ) + ',' + ( cz + j ) );
+				if ( o ) for ( const q of o ) if ( ( q.x - r.x ) ** 2 + ( q.z - r.z ) ** 2 < SEP * SEP ) { clash = true; break; }
+
+			}
+
+			if ( clash ) continue;
+			const key = cx + ',' + cz;
+			if ( ! cell.has( key ) ) cell.set( key, [] );
+			cell.get( key ).push( r );
+			kept.push( r );
+
+		}
+
+		records = kept;
 		const n = records.length;
 		this.count = n;
 		const names = data.meta.trees;

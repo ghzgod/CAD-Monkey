@@ -13,7 +13,7 @@ const [ W, H ] = ( process.env.VIEW || '1280x720' ).split( 'x' ).map( Number );
 const PORT = Number( process.env.TEST_PORT || 5205 );
 const server = await createServer( { root, logLevel: 'error', server: { host: '127.0.0.1', port: PORT, strictPort: true, hmr: false, watch: null } } );
 await server.listen();
-const browser = await chromium.launch( { channel: 'chrome', headless: true, args: [ '--enable-unsafe-webgpu' ] } );
+const browser = await chromium.launch( { channel: 'chromium-headless-shell', headless: true, args: [ '--enable-unsafe-webgpu', '--use-angle=metal', '--enable-features=Vulkan', '--autoplay-policy=no-user-gesture-required' ] } );
 try {
 
 	const page = await browser.newPage( { viewport: { width: W, height: H } } );

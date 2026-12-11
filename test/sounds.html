@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAD Monkey sounds</title>
+<style>
+	body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 20px 24px 60px; background: #14171c; color: #e6e8eb; max-width: 960px; }
+	h1 { font-size: 20px; margin: 0 0 4px; }
+	h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #8d97a5; margin: 26px 0 8px; }
+	p { margin: 4px 0 10px; color: #aab2bd; }
+	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+	button { font: inherit; color: inherit; background: #222831; border: 1px solid #343c48; border-radius: 6px; padding: 7px 10px; text-align: left; cursor: pointer; }
+	button:hover { background: #2a323d; }
+	button small { display: block; color: #8d97a5; font-size: 11px; }
+	.seq { display: flex; flex-wrap: wrap; gap: 8px; }
+	pre { background: #0d0f13; border: 1px solid #262c35; border-radius: 6px; padding: 10px; min-height: 90px; max-height: 260px; overflow: auto; font-size: 12px; }
+	label { margin-right: 14px; }
+</style>
+</head>
+<body>
+<h1>CAD Monkey sounds</h1>
+<p>Every sound in <code>public/sounds</code>, played from the manifest, and the launch sequence at its real timings. Click anywhere once to start audio.</p>
+<div><label><input type="checkbox" id="fast"> compress the coast (tests)</label> <label><input type="checkbox" id="mute"> mute</label></div>
+
+<h2>Controls and interface (through ui.js)</h2>
+<div class="grid" id="ui-fns"></div>
+
+<h2>Flight and meadow (through flight.js)</h2>
+<div class="grid" id="fl-fns"></div>
+
+<h2>Launch sequence</h2>
+<p>Key, cover, button, igniter, roar, ejection with chute, landing. Coast times are the motors' real ejection delays.</p>
+<div class="seq" id="seq"></div>
+
+<h2>Every file in the manifest</h2>
+<div class="grid" id="files"></div>
+
+<h2>Log</h2>
+<pre id="log"></pre>
+
+<script type="module">
+import * as ui from '../src/audio/ui.js';
+import { FlightAudio, attenuate, delayFor, motorVoice } from '../src/audio/flight.js';
+
+const $ = ( id ) => document.getElementById( id );
+const logEl = $( 'log' );
+const log = ( s ) => { logEl.textContent += s + '\n'; logEl.scrollTop = logEl.scrollHeight; };
+const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+
+// ---------------------------------------------------------------- an analyser on the master gain, for the tests
+const tap = { an: null, buf: null, t0: 0, samples: [], timer: 0 };
+function ensureTap() {
+
+	if ( tap.an ) return tap.an;
+	const b = ui.bus();
+	if ( ! b ) return null;
+	tap.an = b.ctx.createAnalyser(); tap.an.fftSize = 2048;
+	b.master.connect( tap.an );
+	tap.buf = new Float32Array( tap.an.fftSize );
+	tap.t0 = performance.now();
+	tap.timer = setInterval( () => {
+
+		tap.an.getFloatTimeDomainData( tap.buf );
+		let s = 0, p = 0;
+		for ( let i = 0; i < tap.buf.length; i ++ ) { const v = tap.buf[ i ]; s += v * v; if ( Math.abs( v ) > p ) p = Math.abs( v ); }
+		const rms = Math.sqrt( s / tap.buf.length );
+		tap.samples.push( { t: ( performance.now() - tap.t0 ) / 1000, db: 20 * Math.log10( rms + 1e-9 ), peak: 20 * Math.log10( p + 1e-9 ) } );
+		if ( tap.samples.length > 20000 ) tap.samples.shift();
+
+	}, 20 );
+	return tap.an;
+
+}
+
+const clock = () => ( performance.now() - tap.t0 ) / 1000;
+/** loudest RMS, in dBFS, between two clock times */
+const maxDb = ( a, b ) => tap.samples.filter( ( x ) => x.t >= a && x.t <= b ).reduce( ( m, x ) => Math.max( m, x.db ), - 200 );
+/** the last clock time in [a,b] with RMS above the floor, or -1 */
+const lastAbove = ( floor, a, b ) => tap.samples.filter( ( x ) => x.t >= a && x.t <= b && x.db > floor ).reduce( ( m, x ) => Math.max( m, x.t ), - 1 );
+const firstAbove = ( floor, a, b ) => { const s = tap.samples.find( ( x ) => x.t >= a && x.t <= b && x.db > floor ); return s ? s.t : - 1; };
+
+// ---------------------------------------------------------------- the world
+const fa = new FlightAudio();
+fa.setListener( { x: 0, y: 1.5, z: 0 } );
+const PAD = { x: 4, y: 0.2, z: 3 };
+
+const UI_FNS = [
+	[ 'click( true )', () => ui.click( true ), 'toggle on' ], [ 'click( false )', () => ui.click( false ), 'toggle off' ],
+	[ 'tick()', () => ui.tick(), 'light detent' ], [ 'keyTurn( true )', () => ui.keyTurn( true ), 'arm' ], [ 'keyTurn( false )', () => ui.keyTurn( false ), 'disarm' ],
+	[ 'coverFlip( true )', () => ui.coverFlip( true ), 'cover open' ], [ 'coverFlip( false )', () => ui.coverFlip( false ), 'cover shut' ], [ 'thunk()', () => ui.thunk(), 'the launch button' ],
+];
+const FL_FNS = [
+	[ 'fizz', () => fa.fizz( PAD ), 'igniter' ], [ 'pop (and chute)', () => fa.pop( PAD ), 'ejection charge' ], [ 'chute', () => fa.chute( PAD ), 'rustle' ],
+	[ 'thud', () => fa.thud( PAD, 0.7 ), 'landing' ], [ 'chirp', () => fa.chirp(), 'one bird' ], [ 'gust', () => fa.gust( 11 ), 'wind gust' ],
+];
+for ( const [ id, list ] of [ [ 'ui-fns', UI_FNS ], [ 'fl-fns', FL_FNS ] ] ) {
+
+	for ( const [ label, fn, note ] of list ) {
+
+		const b = document.createElement( 'button' ); b.textContent = label; b.dataset.fn = label;
+		const s = document.createElement( 'small' ); s.textContent = note; b.append( s );
+		b.addEventListener( 'click', () => { ensureTap(); fn(); } );
+		$( id ).append( b );
+
+	}
+
+}
+
+// ---------------------------------------------------------------- the launch sequence at real timings
+// class: peak thrust, burn time, ejection delay ( the delay number of the motor, e.g. A8-3 ), all real catalogue values
+const CLASSES = {
+	A: { name: 'A8-3', peak: 9.8, burn: 0.6, delay: 3 },
+	D: { name: 'D12-7', peak: 29, burn: 1.6, delay: 7 },
+	G: { name: 'G80-10', peak: 120, burn: 3.2, delay: 10 },
+};
+const thrustAt = ( c, t ) => ( t < 0 || t > c.burn ? 0 : t < c.burn * 0.12 ? c.peak * ( t / ( c.burn * 0.12 ) ) : c.peak * ( 1 - 0.18 * ( t - c.burn * 0.12 ) / ( c.burn * 0.88 ) ) );
+
+async function sequence( key, { fast = false, step = null } = {} ) {
+
+	const c = CLASSES[ key ];
+	const T = {}; // the clock time of each step
+	ensureTap();
+	log( `-- ${ c.name }` );
+	T.key = clock(); ui.keyTurn( true ); log( 'key' );
+	await sleep( 120 ); T.cover = clock(); ui.coverFlip( true ); log( 'cover' );
+	await sleep( 1100 ); T.button = clock(); ui.thunk(); log( 'button' );
+	await sleep( 250 ); T.fizz = clock(); fa.fizz( PAD ); log( 'igniter' );
+	await sleep( 1200 ); T.ignition = clock(); log( 'ignition' );
+	const rocket = { x: PAD.x, y: PAD.y, z: PAD.z };
+	const t0 = performance.now();
+	const coast = fast ? Math.min( c.delay, 2.5 ) : c.delay;
+	const total = c.burn + coast;
+	let popped = false;
+	while ( ( performance.now() - t0 ) / 1000 < total + 0.9 ) {
+
+		const t = ( performance.now() - t0 ) / 1000;
+		const th = thrustAt( c, t );
+		rocket.y = PAD.y + 0.5 * 18 * Math.min( t, c.burn + 4 ) ** 2 * 0.2;
+		fa.roar( th, c.peak, rocket );
+		fa.ambience( 1 / 60 );
+		if ( ! popped && t >= total ) { popped = true; T.pop = clock(); fa.pop( rocket ); log( 'ejection + chute' ); }
+		await sleep( 1000 / 60 );
+
+	}
+
+	T.burnEnd = T.ignition + c.burn;
+	await sleep( 2200 ); T.thud = clock(); fa.thud( rocket, 0.7 ); log( 'landing' );
+	await sleep( 1600 );
+	T.end = clock();
+	if ( step ) step( T );
+	return { key, ...c, T };
+
+}
+
+for ( const k of Object.keys( CLASSES ) ) {
+
+	const b = document.createElement( 'button' ); b.textContent = `Launch ${ CLASSES[ k ].name }`; b.dataset.seq = k;
+	const s = document.createElement( 'small' ); s.textContent = `burn ${ CLASSES[ k ].burn } s, ejection after ${ CLASSES[ k ].delay } s`; b.append( s );
+	b.addEventListener( 'click', () => sequence( k, { fast: $( 'fast' ).checked } ) );
+	$( 'seq' ).append( b );
+
+}
+
+// ---------------------------------------------------------------- every file in the manifest
+const manifest = await ( await fetch( import.meta.env.BASE_URL + 'sounds/manifest.json' ) ).json();
+const names = [ ...manifest.ui, ...manifest.flight, ...manifest.ambience ];
+for ( const n of names ) {
+
+	const b = document.createElement( 'button' ); b.textContent = n; b.dataset.file = n;
+	b.addEventListener( 'click', () => { ensureTap(); ui.unlock(); ui.play( n, { gain: 1 } ); } );
+	$( 'files' ).append( b );
+
+}
+
+$( 'mute' ).addEventListener( 'change', ( e ) => ui.setMuted( e.target.checked ) );
+
+window.__snd = {
+	ui, fa, FlightAudio, attenuate, delayFor, motorVoice, names, manifest, CLASSES, sequence, tap, clock, maxDb, lastAbove, firstAbove, ensureTap, thrustAt, sleep,
+};
+window.__ready = true;
+</script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 export const timeoutMs = 1800000; // Falcon import, two full flights and about 250 screenshots
 
-export default async function drive( page, { root } ) {
+export default async function drive( page, { root, PORT } ) {
 
 	const out = resolve( root, 'test/.shots/app' );
 	mkdirSync( out, { recursive: true } );
@@ -227,43 +227,188 @@ export default async function drive( page, { root } ) {
 		await page.setViewportSize( { width: 1280, height: 800 } );
 
 		// ---- the pad, the launch, the flight and the result
-		const fsEval = ( fn, arg ) => page.evaluate( fn, arg );
 		const fsnap = () => page.evaluate( () => JSON.parse( JSON.stringify( window.cadMonkey.fieldScreen.snapshot() ) ) );
 		const phase = ( p, timeout = 180000 ) => page.waitForFunction( ( x ) => window.cadMonkey.fieldScreen.phase === x, p, { timeout } );
 		const setTs = ( s ) => page.evaluate( ( x ) => window.cadMonkey.field.setTimeScale( x ), s );
 		const toggle = ( id, on ) => page.evaluate( ( [ i, o ] ) => { const e = document.getElementById( i ); e.checked = o; e.dispatchEvent( new Event( 'change' ) ); }, [ id, on ] );
-		const goPad = async () => { await page.locator( '#left-tabs label:has(input[value=parts])' ).click().catch( () => {} ); await page.locator( '#go' ).click(); await phase( 'prep', 240000 ); };
+		const goPad = async () => { await page.locator( '#left-tabs label:has(input[value=parts])' ).click().catch( () => {} ); await page.locator( '#go' ).click(); await phase( 'ready', 240000 ); };
+
+		// time from the Launch click to the first frame with thrust, measured in the page (frame clock, no round trips)
+		const armLatency = () => page.evaluate( async () => {
+
+			const { S, SAMPLE_STRIDE } = await import( '/src/physics/sample.js' );
+			const fs = window.cadMonkey.fieldScreen;
+			window.__lat = null;
+			document.getElementById( 'dome' ).addEventListener( 'click', () => {
+
+				const t0 = performance.now();
+				const tick = () => {
+
+					const F = fs.field.flight;
+					if ( fs.phase === 'flight' && F && fs.result && F.t > 0 ) {
+
+						const r = fs.result, i = Math.min( Math.floor( F.t / r.dt ), Math.floor( r.samples.length / SAMPLE_STRIDE ) - 1 );
+						if ( r.samples[ i * SAMPLE_STRIDE + S.thrust ] > 0 ) { window.__lat = performance.now() - t0; return; }
+
+					}
+					requestAnimationFrame( tick );
+
+				};
+				requestAnimationFrame( tick );
+
+			}, { capture: true, once: true } );
+
+		} );
+		const readLatency = async () => { await page.waitForFunction( () => window.__lat !== null, null, { timeout: 20000 } ); return page.evaluate( () => window.__lat ); };
 
 		// Falcon 9: prep with hands, legs unfold, engine section on the grass (re-imported: earlier checks edited the model)
 		await page.setInputFiles( '#file', resolve( root, 'samples/falcon9_crew_dragon.stl' ) );
 		await waitModel( 'falcon9_crew_dragon.stl' );
 		await idle();
-		await goPad();
+		// cold load: the percentage loader (the suite runs with ?preload=0, so this is the first, cold visit)
+		await page.locator( '#left-tabs label:has(input[value=parts])' ).click().catch( () => {} );
+		await page.locator( '#go' ).click();
+		await page.waitForFunction( () => window.cadMonkey.fieldScreen.loader.active, null, { timeout: 60000 } );
+		const bar = () => page.evaluate( () => { const l = window.cadMonkey.fieldScreen.loader, p = window.cadMonkey.fieldScreen.progress; return { shown: l.shown, true: p.value * 100, text: document.getElementById( 'load-stage' ).textContent, pct: document.getElementById( 'load-pct' ).textContent, hidden: document.getElementById( 'load' ).hidden }; } );
+		const holdUntil = async ( at ) => {
+
+			await page.evaluate( ( x ) => { const l = window.cadMonkey.fieldScreen.loader; l.holdAt = x; l.tick(); }, at );
+			await page.waitForFunction( ( x ) => window.cadMonkey.fieldScreen.progress.value * 100 >= x, at, { timeout: 120000 } );
+			await page.waitForFunction( ( x ) => window.cadMonkey.fieldScreen.loader.shown >= x - 1, at, { timeout: 20000 } );
+
+		};
+
+		await holdUntil( 30 );
+		const b30 = await bar();
+		const bs = await page.evaluate( () => { const t = document.querySelector( '.load-trk' ).getBoundingClientRect(), n = getComputedStyle( document.getElementById( 'load-pct' ) ); return { w: t.width, h: t.height, font: n.fontFamily, size: n.fontSize }; } );
+		const edge = [];
+		for ( const [ w, h ] of VIEWS ) {
+
+			await page.setViewportSize( { width: w, height: h } );
+			await sleep( 200 );
+			edge.push( await page.evaluate( () => { const r = document.getElementById( 'load' ).getBoundingClientRect(), n = document.getElementById( 'load-pct' ).getBoundingClientRect(), t = document.getElementById( 'fade-t' ).getBoundingClientRect(); return { left: Math.min( r.left, t.left ), right: innerWidth - Math.max( r.right, n.right, t.right ), centre: Math.abs( ( r.left + r.right ) / 2 - ( t.left + t.right ) / 2 ) }; } ) );
+
+		}
+
+		await page.setViewportSize( { width: 1280, height: 800 } );
+		check( 'loader: track, number and title form one centred unit, 16 px or more from each viewport edge', edge.every( ( e ) => e.left >= 16 && e.right >= 16 && e.centre < 1.5 ), JSON.stringify( edge ) );
+		await shoot( 'loader_30', { settle: 500 } );
+		await holdUntil( 80 );
+		const b80 = await bar();
+		await shoot( 'loader_80', { settle: 500 } );
+		await page.evaluate( () => { window.cadMonkey.fieldScreen.loader.holdAt = null; window.cadMonkey.fieldScreen.loader.tick(); } );
+		await phase( 'ready', 240000 );
+		const lg = await page.evaluate( () => window.cadMonkey.fieldScreen.loader.log );
+		const pcts = lg.map( ( x ) => x.pct ), texts = [ ...new Set( lg.map( ( x ) => x.text ) ) ];
+		check( 'loader: the percentage rises monotonically from 0 to 100', pcts[ 0 ] <= 5 && pcts[ pcts.length - 1 ] === 100 && pcts.every( ( x, i ) => i === 0 || x >= pcts[ i - 1 ] ), pcts.length + ' updates, ' + pcts.slice( 0, 3 ) + ' ... ' + pcts.slice( - 3 ) );
+		check( 'loader: at least 10 distinct values from 0 to 100 on a cold load', new Set( pcts ).size >= 10, new Set( pcts ).size + ' distinct' );
+		check( 'loader: the stage text changes through the load', texts.length >= 4 && texts.some( ( t ) => /^Compiling shaders( \d+ of \d+)?$/.test( t ) ), texts.join( ' | ' ) );
+		check( 'loader: the screenshots caught about 30 % and about 80 %', b30.shown >= 28 && b30.shown < 45 && b80.shown >= 79 && b80.shown < 92, `${ b30.pct } % ${ b30.text }, ${ b80.pct } % ${ b80.text }` );
+		check( 'loader: 260 x 6 track, readout font at 18 px', bs.w === 260 && bs.h === 6 && /DSEG7/.test( bs.font ) && bs.size === '18px', JSON.stringify( bs ) );
+		const lt = await page.evaluate( () => window.cadMonkey.fieldScreen.loadTimes );
+		console.log( 'cold load stages (ms, bytes): ' + lt.stages.map( ( x ) => `${ x.id } ${ x.ms.toFixed( 0 ) } ${ x.bytes }` ).join( ' | ' ) + ` | total ${ lt.totalMs.toFixed( 0 ) } ms ${ lt.bytes } bytes` );
 		const padS = await page.evaluate( () => ( { screen: document.body.dataset.screen, issues: window.cadMonkey.app.lastIssues } ) );
 		check( 'To the pad fades to the field with no issues', padS.screen === 'pad' && padS.issues.length === 0, JSON.stringify( padS.issues ) );
 		let f = await fsnap();
-		check( 'falcon: legs and engine section detected for pad prep', f.legs === 4 && f.engineId !== null, `${ f.legs } legs, engine ${ f.engineId }` );
-		const legPose0 = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen; return fs.legs.map( ( l ) => Array.from( ( fs.field.rocket.partWorldMatrix( l.id ) || { elements: [] } ).elements ).map( ( x ) => +x.toFixed( 3 ) ).join( ',' ) ); } );
-		await shoot( 'pad_prep_falcon', { settle: 600 } );
-		await setTs( 3 );
-		await phase( 'ready', 240000 );
-		f = await fsnap();
-		check( 'falcon: prep ran leg by leg, then engine section, motor, igniter', [ 'leg:p4', 'leg:p5', 'leg:p6', 'leg:p7', 'engineSection', 'engineSectionDown', 'motor', 'igniter', 'igniterClipped' ].every( ( x ) => f.steps.includes( x ) ), f.steps.join( ',' ) );
-		const legPose1 = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen; return fs.legs.map( ( l ) => Array.from( ( fs.field.rocket.partWorldMatrix( l.id ) || { elements: [] } ).elements ).map( ( x ) => +x.toFixed( 3 ) ).join( ',' ) ); } );
-		check( 'falcon: legs moved from stowed to deployed', legPose0.some( ( p, i ) => p !== legPose1[ i ] ), legPose0.length + ' legs' );
-		check( 'falcon: engine section sits on the grass, off the rocket', f.debris && f.debris[ 1 ] < 0.4 && Math.hypot( f.debris[ 0 ], f.debris[ 2 ] ) > 0.05, JSON.stringify( f.debris ) );
+		check( 'falcon: opens straight on the pad in flight configuration, ready at once, no prep', f.phase === 'ready' && f.steps.length === 0 && f.engineId === null && ! f.debris && await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen, parts = fs.field.rocket.parts; return ! document.getElementById( 'key' ).disabled && ! document.getElementById( 'f-hurry' ) && getComputedStyle( document.getElementById( 'f-status' ) ).display === 'none' && ! parts.has( 'p2' ) && [ 'p4', 'p5', 'p6', 'p7' ].every( ( id ) => parts.has( id ) ); } ), `phase ${ f.phase }, ${ f.legs } legs` );
+		const spot = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen, p = fs.monkey.root.position, c = fs.field.pad.controllerPosition(); return { pad: Math.hypot( p.x, p.z ), ctl: Math.hypot( p.x - c.x, p.z - c.z ), vis: fs.monkey.root.visible }; } );
+		check( 'monkey on: he hangs about 3 to 8 m from the pad and 2 m or more from the controller', spot.vis && spot.pad >= 3 && spot.pad <= 8.5 && spot.ctl >= 2, JSON.stringify( spot ) );
+		await shoot( 'pad_open_falcon', { settle: 600 } );
+
+		// ---- the motor picker: groups, sorts, numbers, flags, drawings
+		await page.waitForFunction( () => ! /…/.test( document.getElementById( 'f-motors' ).textContent ), null, { timeout: 120000 } );
+		const motorMs = await page.evaluate( () => window.cadMonkey.fieldScreen.motorMs );
+		console.log( 'motor numbers computed in ' + ( motorMs ? motorMs.toFixed( 0 ) : 'cached' ) + ' ms for ' + await page.evaluate( () => window.cadMonkey.fieldScreen.app.motors.length ) + ' motors' );
+		await page.evaluate( () => { localStorage.removeItem( 'cadmonkey.motorsort' ); window.cadMonkey.fieldScreen.setSort( 'apogee' ); } );
+		const openAll = () => page.evaluate( () => { const fs = window.cadMonkey.fieldScreen; for ( const g of [ 'small', 'medium', 'big', 'xl' ] ) fs.mOpen.add( g ); fs.renderMotors(); } );
+		const grp = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen; return { heads: [ ...document.querySelectorAll( '#f-motors .mgh' ) ].map( ( h ) => h.dataset.group ), open: [ ...document.querySelectorAll( '#f-motors .mgroup.open' ) ].map( ( h ) => h.dataset.group ), sel: document.querySelector( '#f-motors .motor.on' ) ? document.querySelector( '#f-motors .motor.on' ).closest( '.mgroup' ).dataset.group : null, n: fs.app.motors.length }; } );
+		check( 'motor picker: impulse-class groups in size order, the group with the selected motor is open', grp.heads.length >= 1 && grp.heads.every( ( g, i, a ) => i === 0 || [ 'small', 'medium', 'big', 'xl' ].indexOf( g ) > [ 'small', 'medium', 'big', 'xl' ].indexOf( a[ i - 1 ] ) ) && grp.open.includes( grp.sel ), JSON.stringify( grp ) );
+		await openAll();
+		const cls = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen, want = { small: [ 'A' ], medium: [ 'B', 'C' ], big: [ 'D', 'E' ], xl: [ 'F', 'G' ] }; const bad = []; for ( const g of document.querySelectorAll( '#f-motors .mgroup' ) ) for ( const r of g.querySelectorAll( '.motor' ) ) { const m = fs.motorMeta( r.dataset.id ); if ( ! want[ g.dataset.group ].includes( m.impulseClass ) && ! ( g.dataset.group === 'xl' && m.impulseClass > 'G' ) && ! ( g.dataset.group === 'small' && m.impulseClass < 'A' ) ) bad.push( r.dataset.id + ' in ' + g.dataset.group ); } return { bad, rows: document.querySelectorAll( '#f-motors .motor' ).length, n: fs.app.motors.length }; } );
+		check( 'motor picker: every fitting motor is listed once, in the right class group', cls.bad.length === 0 && cls.rows === cls.n, JSON.stringify( cls ) );
+		const rowInfo = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen, st = fs.motorStats(); const out = { cells: true, weakOk: true, weak: 0, scale: [] }; for ( const r of document.querySelectorAll( '#f-motors .motor' ) ) { const s = st.get( r.dataset.id ), m = fs.motorMeta( r.dataset.id ); if ( r.querySelectorAll( '.ms .c' ).length < 3 ) out.cells = false; const dead = s.tw <= 1 || s.apogee < 0.5 || s.railExit < 0.5, flagged = !! r.querySelector( '.mw' ); if ( !! r.querySelector( '.mx' ) !== dead || ( dead && r.querySelector( '.ms' ).textContent.match( /apogee|top speed|leaves rod/ ) ) ) out.weakOk = false; if ( flagged !== ( ! dead && s.tw < 5 ) || ( flagged && ! /Too weak to leave the rod safely/.test( r.textContent ) ) ) out.weakOk = false; if ( flagged ) out.weak ++; const body = r.querySelector( 'rect.mo' ); out.scale.push( + ( body.getAttribute( 'height' ) / ( m.diameter * 1000 ) ).toFixed( 3 ) ); if ( ! Number.isFinite( s.apogee ) || ! Number.isFinite( s.maxSpeed ) || ! Number.isFinite( s.railExit ) ) out.cells = false; if ( ! dead && ! /\d m\b/.test( r.querySelector( '.ms' ).textContent ) ) out.cells = false; } out.scaleSame = Math.max( ...out.scale ) - Math.min( ...out.scale ) < 0.01; return out; } );
+		const stuck = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen, st = fs.motorStats(); const rows = [ ...document.querySelectorAll( '#f-motors .motor' ) ].filter( ( r ) => { const q = st.get( r.dataset.id ); return q.tw > 1 && q.apogee >= 0.5 && q.railExit < 0.5; } ); return { n: rows.length, ok: rows.every( ( r ) => /Never leaves the rod/.test( r.querySelector( '.mx' ).textContent ) && ! r.querySelector( '.mw' ) && r.querySelectorAll( '.ms .c' ).length === 3 ), kept: rows.every( ( r ) => /Ns/.test( r.textContent ) && /:1/.test( r.textContent ) ) }; } );
+		check( 'motor picker: a motor that never clears the rod shows "Never leaves the rod" with impulse, thrust:wt and delay only', stuck.n > 0 && stuck.ok && stuck.kept, JSON.stringify( stuck ) );
+		check( 'motor picker: each row has apogee, top speed, impulse, thrust:weight and delay; under 5:1 is flagged and nothing else', rowInfo.cells && rowInfo.weakOk, JSON.stringify( { weak: rowInfo.weak } ) );
+		const clip = await page.evaluate( () => { const bad = []; for ( const r of document.querySelectorAll( '#f-motors .motor' ) ) { const b = r.getBoundingClientRect(); for ( const c of r.querySelectorAll( '.ms .c, .mh span' ) ) { if ( c.getBoundingClientRect().right > b.right - 4 ) bad.push( r.dataset.id + ':' + c.textContent ); } } return bad.slice( 0, 4 ); } );
+		check( 'motor picker: no stat cell runs past the row edge', clip.length === 0, clip.join( ' | ' ) );
+		check( 'motor picker: every drawing is at the same px per mm', rowInfo.scaleSame, [ ...new Set( rowInfo.scale ) ].join( ',' ) );
+		const order = await page.evaluate( () => {
+
+			const fs = window.cadMonkey.fieldScreen, st = fs.motorStats(), key = { apogee: 'apogee', speed: 'maxSpeed', kick: 'railExit', power: 'totalImpulse', burn: 'burnTime' }, res = {};
+			for ( const id of Object.keys( key ) ) {
+
+				fs.setSort( id ); fs.mOpen.add( 'small' ); fs.mOpen.add( 'medium' ); fs.mOpen.add( 'big' ); fs.mOpen.add( 'xl' ); fs.renderMotors();
+				let ok = true;
+				for ( const g of document.querySelectorAll( '#f-motors .mgroup' ) ) { const v = [ ...g.querySelectorAll( '.motor' ) ].map( ( r ) => { const q = st.get( r.dataset.id ); return [ 'apogee', 'maxSpeed', 'railExit' ].includes( key[ id ] ) && ( q.tw <= 1 || q.apogee < 0.5 || q.railExit < 0.5 ) ? - 1 : q[ key[ id ] ]; } ); ok = ok && v.every( ( x, i ) => i === 0 || x <= v[ i - 1 ] + 1e-9 ); }
+				let marked = true, nm = 0;
+				for ( const g of document.querySelectorAll( '#f-motors .mgroup' ) ) { const v = [ ...g.querySelectorAll( '.motor' ) ].map( ( r ) => { const c = r.querySelector( '.ms .c.key' ); if ( c ) nm ++; return c ? parseFloat( c.querySelector( 'b' ).textContent ) : 0; } ); marked = marked && v.every( ( x, i ) => i === 0 || x <= v[ i - 1 ] + 1e-9 ); }
+				const cell = document.querySelector( '#f-motors .ms .c.key' );
+				ok = ok && marked && nm > 0 && ( ! cell || ( getComputedStyle( cell.querySelector( 'b' ) ).color !== getComputedStyle( document.querySelector( '#f-motors .ms .c:not(.key) b' ) ).color ) );
+				res[ id ] = { ok, label: cell ? cell.querySelector( 'i' ).textContent : null, reset: ! document.getElementById( 'f-msort-reset' ).hidden, saved: localStorage.getItem( 'cadmonkey.motorsort' ) };
+
+			}
+			return res;
+
+		} );
+		check( 'motor picker: each sort marks its own value in every row (accent colour), and that number falls down every group; persisted, reset shown off the default', Object.entries( order ).every( ( [ id, r ] ) => r.ok && r.saved === id && r.reset === ( id !== 'apogee' ) ), JSON.stringify( order ) );
+		await page.evaluate( () => window.cadMonkey.fieldScreen.setSort( 'kick' ) );
+		await page.locator( '#f-msort-reset' ).click();
+		check( 'motor picker: the reset icon returns to Highest', await page.evaluate( () => document.getElementById( 'f-msort' ).value === 'apogee' && document.getElementById( 'f-msort-reset' ).hidden && localStorage.getItem( 'cadmonkey.motorsort' ) === 'apogee' ) );
+		const origMotor = await page.evaluate( () => window.cadMonkey.fieldScreen.launch.motorId );
+		const pick = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen; const r = [ ...document.querySelectorAll( '#f-motors .motor' ) ].find( ( x ) => x.dataset.id !== fs.launch.motorId ); return r ? r.dataset.id : null; } );
+		await page.locator( `#f-motors .motor[data-id="${ pick }"]` ).click();
+		check( 'motor picker: clicking a row selects that motor and marks only it', await page.evaluate( ( id ) => window.cadMonkey.fieldScreen.launch.motorId === id && document.querySelectorAll( '#f-motors .motor.on' ).length === 1, pick ) );
+		await page.evaluate( ( id ) => window.cadMonkey.fieldScreen.setMotor( id ), origMotor );
+		await sleep( 800 ); // the forecast dial's own estimate from the click above has finished
+		const calls = await page.evaluate( () => { const fs = window.cadMonkey.fieldScreen, ph = fs.app.physics, orig = ph.rate; let n = 0; ph.rate = ( ...a ) => { n ++; return orig( ...a ); }; fs.syncPlan(); return new Promise( ( res ) => setTimeout( () => { ph.rate = orig; res( n ); }, 600 ) ); } );
+		check( 'motor picker: numbers are cached, re-rendering the plan re-runs no physics', calls === 0, calls + ' rate calls' );
+		await page.evaluate( () => { for ( const g of [ 'small', 'medium', 'big', 'xl' ] ) window.cadMonkey.fieldScreen.mOpen.add( g ); window.cadMonkey.fieldScreen.renderMotors(); } );
+		const motorShots = async ( name ) => {
+
+			for ( const [ w, h ] of VIEWS ) {
+
+				await page.setViewportSize( { width: w, height: h } );
+				if ( w < 600 ) await page.evaluate( () => { document.querySelector( '#f-tabs [data-sheet=plan]' ).click(); } );
+				for ( const theme of [ 'dark', 'light' ] ) {
+
+					await page.evaluate( ( t ) => { document.documentElement.dataset.theme = t; }, theme );
+					await sleep( 500 );
+					const path = `${ out }/${ name }_${ theme }_${ w }.png`;
+					await page.screenshot( { path } );
+					shots.push( path );
+
+				}
+				if ( w < 600 ) {
+
+					const ov = await page.evaluate( () => { const p = document.getElementById( 'f-plan' ); return { sw: p.scrollWidth, cw: p.clientWidth, vw: innerWidth, right: p.getBoundingClientRect().right }; } );
+					check( 'motor picker at 390: the sheet has no sideways overflow (' + name + ')', ov.sw <= ov.cw + 1 && ov.right <= ov.vw, JSON.stringify( ov ) );
+					await page.evaluate( () => { document.querySelector( '#f-tabs [data-sheet=plan]' ).click(); } );
+
+				}
+
+			}
+			await page.setViewportSize( { width: 1280, height: 800 } );
+
+		};
+		for ( const id of [ 'apogee', 'speed', 'kick', 'power', 'burn' ] ) { await page.evaluate( ( i ) => window.cadMonkey.fieldScreen.setSort( i ), id ); await motorShots( 'motors_' + id ); }
+		await page.evaluate( () => { window.cadMonkey.fieldScreen.setSort( 'apogee' ); window.cadMonkey.fieldScreen.mOpen.clear(); window.cadMonkey.fieldScreen.syncPlan(); } );
+		await motorShots( 'motors_collapsed' );
 		await setTs( 1 );
 		await shoot( 'pad_ready_falcon', { settle: 600 } );
 
-		// arm (monkey presses), countdown, flight, result: Falcon, parachute canopy, ride off
+		// arm (the user turns the key and presses Launch), countdown, flight, result: Falcon, parachute canopy, ride off
 		await toggle( 'f-ride', false );
 		await page.locator( '.keysw' ).click();
 		await sleep( 500 );
 		check( 'arming turns the key and starts the physics worker', ( await fsnap() ).phase === 'armed' );
 		await shoot( 'pad_armed_falcon', { settle: 500 } );
 		await setTs( 4 );
+		await armLatency();
 		await page.locator( '#dome' ).click();
 		await phase( 'flight', 240000 );
+		const latF = await readLatency();
+		check( 'falcon: Launch to the first thrust frame in 300 ms or less, no countdown', latF <= 300, latF.toFixed( 0 ) + ' ms' );
 		f = await fsnap();
 		check( 'falcon: the simulation was ready by ignition', f.simMs > 0 && f.simMs < 20000, ( f.simMs || 0 ).toFixed( 0 ) + ' ms' );
 		await setTs( 8 );
@@ -289,7 +434,11 @@ export default async function drive( page, { root } ) {
 		check( 'sample rocket loads from public/samples and assembles', s.parts.length > 3 && ( await page.evaluate( () => window.cadMonkey.app.model.fileName ) ) === 'sample_rocket.stl', s.parts.length + ' parts' );
 
 		// determinism: same seed identical, other seed different
+		const tWarm = Date.now();
 		await goPad();
+		const warmMs = await page.evaluate( () => window.cadMonkey.fieldScreen.enterMs );
+		check( 'warm second launch reaches the pad in under 300 ms', warmMs < 300, `enter ${ warmMs.toFixed( 0 ) } ms, click to prep ${ Date.now() - tWarm } ms incl. tab click` );
+		check( 'warm launch skips the loader bar', ( await page.evaluate( () => document.getElementById( 'load' ).hidden ) ) );
 		await page.evaluate( () => window.cadMonkey.fieldScreen.setMotor( 'AeroTech_D15T_24' ) );
 		const det = await page.evaluate( async () => {
 
@@ -327,13 +476,19 @@ export default async function drive( page, { root } ) {
 		await phase( 'ready', 240000 );
 		await setTs( 1 );
 		await shoot( 'pad_ready_sample', { settle: 600 } );
-		await page.locator( '.keysw' ).click();
-		await sleep( 400 );
+		// one press on Launch with the key still off: the key turns, the cover lifts, the rocket ignites
+		check( 'sample: Launch is enabled the moment the pad shows, key unarmed', await page.evaluate( () => { const d = document.getElementById( 'dome' ); return ! document.getElementById( 'key' ).checked && ! d.disabled && getComputedStyle( d ).pointerEvents !== 'none' && getComputedStyle( d ).opacity === '1' && window.cadMonkey.fieldScreen.phase === 'ready'; } ) );
 		await setTs( 3 );
+		await armLatency();
 		await page.locator( '#dome' ).click();
-		await sleep( 1500 );
+		const keyUi = await page.evaluate( () => ( { on: document.getElementById( 'key' ).checked, k: getComputedStyle( document.querySelector( '.keysw .k' ) ).transitionDuration, c: getComputedStyle( document.getElementById( 'cover' ) ).transitionDuration } ) );
+		const ms = ( v ) => parseFloat( v ) * ( /ms/.test( v ) ? 1 : 1000 );
+		check( 'sample: the press turned the key at once; key turn and cover flip animate in 250 ms or less', keyUi.on && ms( keyUi.k ) <= 250 && ms( keyUi.c ) <= 250, JSON.stringify( keyUi ) );
+		const latS = await readLatency();
+		check( 'sample: one press on Launch, unarmed, to the first thrust frame in 300 ms or less', latS <= 300, latS.toFixed( 0 ) + ' ms' );
+		await sleep( 1200 );
 		await setTs( 0 );
-		await shoot( 'pad_countdown_sample', { settle: 500 } );
+		await shoot( 'liftoff_sample', { settle: 500 } );
 		await setTs( 4 );
 		await phase( 'flight', 240000 );
 		await setTs( 1 );
@@ -426,7 +581,47 @@ export default async function drive( page, { root } ) {
 		check( 'distance attenuates and sound travels at 343 m/s', au.a[ 0 ].gain > au.a[ 1 ].gain && au.a[ 1 ].gain > au.a[ 2 ].gain && Math.abs( au.d - 1 ) < 0.01, JSON.stringify( au.a ) );
 		check( 'ground camera hears distant events after a delay', au.log.some( ( x ) => x.dist > 20 && x.delay > 0.05 ), JSON.stringify( au.log ) );
 
-		await page.locator( '#r-back' ).click();
+		// the Monkey setting, off by default in the product ( this suite switches it on ): live on the pad, no prep, no monkey
+		await page.locator( '#r-again' ).click();
+		await phase( 'ready', 240000 );
+		const setMonkey = ( v ) => page.evaluate( async ( x ) => { const m = await import( '/src/ui/settings.js' ); m.setSetting( 'monkey', x ); }, v );
+		const ui = () => page.evaluate( () => ( { sec: getComputedStyle( document.querySelector( '.mk-sec' ) ).display, pill: getComputedStyle( document.getElementById( 'f-status' ) ).display, vis: window.cadMonkey.monkey.root.visible, body: document.body.dataset.monkey } ) );
+		const onUi = await ui();
+		check( 'monkey on: Monkey section shown and the monkey is drawn', onUi.sec !== 'none' && onUi.vis === true && onUi.body === '1', JSON.stringify( onUi ) );
+		await setMonkey( false );
+		await sleep( 400 );
+		const offUi = await ui();
+		check( 'monkey off, live on the pad: section, status pill and monkey are gone', offUi.sec === 'none' && offUi.pill === 'none' && offUi.vis === false && offUi.body === '0', JSON.stringify( offUi ) );
+		await shoot( 'pad_monkey_off', { settle: 500 } );
+		await page.waitForFunction( () => ! document.getElementById( 'key' ).disabled, null, { timeout: 120000 } );
+		await page.locator( '.keysw' ).click();
+		await page.locator( '#dome' ).click();
+		await phase( 'flight', 240000 );
+		await setTs( 8 );
+		await phase( 'result', 300000 );
+		await setTs( 1 );
+		f = await fsnap();
+		check( 'monkey off: the user arms and launches, the flight runs, no monkey in it', f.phase === 'result' && ! f.monkey && ( await page.locator( '#r-monkey' ).isHidden() ), JSON.stringify( f.monkey ) );
+		await page.locator( '#r-again' ).click();
+		await phase( 'ready', 240000 );
+		await setMonkey( true );
+		await sleep( 600 );
+		const back = await ui();
+		check( 'monkey on again, live: the section and the monkey return', back.sec !== 'none' && back.vis === true, JSON.stringify( back ) );
+		// off before the pad: Falcon arrives in flight configuration, no prep
+		await page.evaluate( () => window.cadMonkey.fieldScreen.leave() );
+		await waitScreen( 'hangar', 20000 );
+		await setMonkey( false );
+		await page.setInputFiles( '#file', resolve( root, 'samples/falcon9_crew_dragon.stl' ) );
+		await waitModel( 'falcon9_crew_dragon.stl' );
+		await idle();
+		await page.locator( '#go' ).click();
+		await phase( 'ready', 240000 );
+		f = await fsnap();
+		check( 'monkey off: Falcon is straight on the pad, legs out, no prep steps, ready to arm', f.phase === 'ready' && f.steps.length === 0 && ! f.debris && f.engineId === null, JSON.stringify( { ph: f.phase, steps: f.steps.length } ) );
+		await shoot( 'pad_falcon_monkey_off', { settle: 700 } );
+		await setMonkey( true );
+		await page.evaluate( () => window.cadMonkey.fieldScreen.leave() );
 		await waitScreen( 'hangar', 20000 );
 
 		// ---- mute
@@ -439,6 +634,39 @@ export default async function drive( page, { root } ) {
 		await waitScreen( 'error', 30000 ).catch( () => {} );
 		check( 'a damaged file shows the error screen', ( await snap() ).screen === 'error' );
 		await shoot( 'error', { settle: 300 } );
+
+		// ---- the product's own defaults on a fresh page: monkey setting off, no errors on drop, hangar or pad, no monkey download
+		const ctx2 = await page.context().browser().newContext();
+		const p2 = await ctx2.newPage();
+		const errs = [], reqs = [];
+		p2.on( 'console', ( m ) => { if ( m.type() === 'error' ) errs.push( m.text() ); } );
+		p2.on( 'pageerror', ( e ) => errs.push( 'exception: ' + e.message ) );
+		p2.on( 'request', ( r ) => reqs.push( r.url() ) );
+		await p2.setViewportSize( { width: 1280, height: 800 } );
+		await p2.goto( `http://127.0.0.1:${ PORT }/?buddy=0&preload=0` );
+		await p2.waitForFunction( () => document.body.dataset.screen === 'drop', null, { timeout: 60000 } );
+		await sleep( 800 );
+		check( 'fresh page: no console errors on the drop screen', errs.length === 0, errs.join( ' | ' ) );
+		await p2.locator( '#sample' ).click();
+		await p2.waitForFunction( () => document.body.dataset.screen === 'hangar' && window.cadMonkey.app.model, null, { timeout: 240000 } );
+		await sleep( 800 );
+		check( 'fresh page: no console errors in the hangar', errs.length === 0, errs.join( ' | ' ) );
+		await p2.locator( '#left-tabs label:has(input[value=parts])' ).click().catch( () => {} );
+		await p2.locator( '#go' ).click();
+		await p2.waitForFunction( () => window.cadMonkey.fieldScreen.phase === 'ready', null, { timeout: 240000 } );
+		await sleep( 800 );
+		check( 'fresh page: no console errors on the pad', errs.length === 0, errs.join( ' | ' ) );
+		const pad2 = await p2.evaluate( () => { const fs = window.cadMonkey.fieldScreen, d = document.getElementById( 'dome' ); return { mon: fs.monkey, setting: fs.mOn, text: /Unfolding|Skip ahead|Prep/i.test( document.getElementById( 'field-ui' ).innerText ), hurry: !! document.getElementById( 'f-hurry' ), dome: ! d.disabled && getComputedStyle( d ).pointerEvents !== 'none', body: document.body.dataset.monkey }; } );
+		check( 'fresh page, monkey setting off: no monkey object, no prep text, no Skip button, Launch enabled', pad2.mon === null && ! pad2.setting && ! pad2.text && ! pad2.hurry && pad2.dome && pad2.body === '0', JSON.stringify( pad2 ) );
+		check( 'monkey setting off: the monkey model is never requested (capuchin.glb and its textures)', ! reqs.some( ( u ) => /capuchin|models\/monkey/i.test( u ) ), reqs.filter( ( u ) => /capuchin|monkey/i.test( u ) ).join( ' ' ) );
+		await p2.evaluate( async () => { const m = await import( '/src/ui/settings.js' ); m.setSetting( 'monkey', true ); } );
+		await p2.waitForFunction( () => window.cadMonkey.fieldScreen.monkey && window.cadMonkey.fieldScreen.monkey.root.visible, null, { timeout: 60000 } );
+		check( 'switching the setting on from the pad fetches and shows the monkey live', reqs.some( ( u ) => /capuchin/i.test( u ) ) );
+		await p2.evaluate( async () => { const m = await import( '/src/ui/settings.js' ); m.setSetting( 'monkey', false ); } );
+		await sleep( 400 );
+		check( 'switching it off again hides him live', await p2.evaluate( () => ! window.cadMonkey.fieldScreen.monkey.root.visible && document.body.dataset.monkey === '0' ) );
+		check( 'fresh page: still no console errors after the toggles', errs.length === 0, errs.join( ' | ' ) );
+		await ctx2.close();
 
 	} catch ( e ) {
 

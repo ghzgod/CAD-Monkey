@@ -43,10 +43,10 @@ def e(a, b):
     E.append((a, b))
 
 
-v("rump", (0, 0.175, 0.215), 0.050)
+v("rump", (0, 0.175, 0.222), 0.050)
 v("lumbar", (0, 0.085, 0.222), 0.047)
-v("belly", (0, -0.02, 0.228), 0.048)
-v("chest", (0, -0.10, 0.238), 0.052)
+v("belly", (0, -0.02, 0.227), 0.048)
+v("chest", (0, -0.10, 0.232), 0.052)
 v("neck", (0, -0.158, 0.262), 0.036)
 v("nape", (0, -0.192, 0.278), 0.030)
 e("rump", "lumbar")
@@ -55,17 +55,17 @@ e("belly", "chest")
 e("chest", "neck")
 e("neck", "nape")
 for s, sx in (("L", 1), ("R", -1)):
-    v("sh" + s, (0.052 * sx, -0.108, 0.214), 0.027)
-    v("el" + s, (0.070 * sx, -0.100, 0.125), 0.018)
-    v("wr" + s, (0.070 * sx, -0.124, 0.036), 0.0125)
+    v("sh" + s, (0.052 * sx, -0.108, 0.208), 0.027)
+    v("el" + s, (0.066 * sx, -0.100, 0.130), 0.018)
+    v("wr" + s, (0.070 * sx, -0.122, 0.050), 0.0125)
     v("hd" + s, (0.070 * sx, -0.150, 0.014), 0.012)
     e("chest", "sh" + s)
     e("sh" + s, "el" + s)
     e("el" + s, "wr" + s)
     e("wr" + s, "hd" + s)
-    v("hip" + s, (0.050 * sx, 0.165, 0.200), 0.031)
-    v("kn" + s, (0.065 * sx, 0.125, 0.115), 0.022)
-    v("an" + s, (0.065 * sx, 0.170, 0.040), 0.0135)
+    v("hip" + s, (0.050 * sx, 0.165, 0.206), 0.031)
+    v("kn" + s, (0.065 * sx, 0.115, 0.105), 0.022)
+    v("an" + s, (0.065 * sx, 0.175, 0.040), 0.0135)
     v("ft" + s, (0.065 * sx, 0.125, 0.012), 0.012)
     e("rump", "hip" + s)
     e("hip" + s, "kn" + s)
@@ -940,5 +940,193 @@ for k in list(me.color_attributes.keys()) if False else []:
 # the vertex-colour layers are bake inputs; drop them so they do not ride into the glb
 for nm_ in ("albedo", "furp", "furdir", "rough"):
     me.color_attributes.remove(me.color_attributes[nm_])
+# ------------------------------------------------------------------ space helmet (part of the asset, one rigid piece on the head bone)
+# A glass dome centred on the skull (sphere over the head, a straight skirt below the equator) with a white/silver ring at
+# its lower rim. Dome and ring are one rigid object weighted 100 percent to the head bone, so they turn with the head. The
+# ring plane is fitted to the jawline: tilted so it passes under the chin and behind the ears with the least skirt. The
+# neck passes through the ring's open centre, bare fur against the ring. The dome centre and radius come
+# from the head vertices and the ear volumes (5 to 8 mm of clearance); Fur.js and test/monkey.js use the printed numbers.
+EAR_EXT = Vector((0.0057, 0.0105, 0.0135))
+head_pts = list(hv)
+for ec_ in EAR_C:
+    for sx_ in (-1, 1):
+        for sy_ in (-1, 1):
+            for sz_ in (-1, 1):
+                head_pts.append(
+                    ec_ + Vector((sx_ * EAR_EXT.x, sy_ * EAR_EXT.y, sz_ * EAR_EXT.z))
+                )
+CLR = 0.006  # glass clearance
+TUBE_R = 0.0075
+RING_GAP = 0.012  # ring centre below the lowest head vertex along the dome axis
+
+
+def fit_axis(tilt_deg):
+    """Dome axis tilted from up toward the back by tilt_deg (positive: the chin end of the ring sits lower)."""
+    a = math.radians(tilt_deg)
+    return Vector((0.0, math.sin(a), math.cos(a)))
+
+
+def fit(cen, nrm):
+    """(radius, depth of the lowest head point below the equator plane) for a dome centre and axis."""
+    r = 0.0
+    low = 0.0
+    for p_ in head_pts:
+        d_ = p_ - cen
+        h_ = d_.dot(nrm)
+        rad = math.sqrt(max(0.0, d_.length_squared - h_ * h_))
+        r = max(r, d_.length if h_ > 0 else rad)
+        low = min(low, h_)
+    return r + CLR, -low
+
+
+best = None
+for tilt in range(-40, 1, 5):
+    nrm_ = fit_axis(tilt)
+    for dy_ in range(-8, 9):
+        for dz_ in range(-8, 9):
+            cen_ = Vector((0.0, HC.y + dy_ * 0.0015, HC.z + dz_ * 0.0015))
+            r_, dp_ = fit(cen_, nrm_)
+            score = r_ + 0.15 * dp_
+            if best is None or score < best[0]:
+                best = (score, r_, dp_, cen_, nrm_, tilt)
+_s, HELM_R, HELM_DEPTH, HELM_CE, HELM_NORM, HELM_TILT = best
+HELM_H = HELM_DEPTH + RING_GAP  # ring plane below the dome centre
+HELM_RC = HELM_CE - HELM_NORM * HELM_H
+print(
+    "HELM_FIT R %.4f H %.4f tilt %d centre %s axis %s"
+    % (
+        HELM_R,
+        HELM_H,
+        HELM_TILT,
+        tuple(round(c_, 4) for c_ in HELM_CE),
+        tuple(round(c_, 4) for c_ in HELM_NORM),
+    )
+)
+assert HELM_R <= 0.065, HELM_R
+
+
+def helm_group(ob, bone):
+    vg = ob.vertex_groups.new(name=bone)
+    vg.add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
+
+
+def helm_mat(name, col, metal, rough, alpha=1.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    bs = m.node_tree.nodes["Principled BSDF"]
+    bs.inputs["Base Color"].default_value = (*col, 1.0)
+    bs.inputs["Metallic"].default_value = metal
+    bs.inputs["Roughness"].default_value = rough
+    if alpha < 1.0:
+        bs.inputs["Alpha"].default_value = alpha
+        m.surface_render_method = "BLENDED"
+    return m
+
+
+bpy.ops.object.select_all(action="DESELECT")
+e1 = Vector((1, 0, 0))
+e2 = HELM_NORM.cross(e1).normalized()
+SEG, TUBE = 48, 12
+profile = []  # (axial height above the ring plane, radius)
+NSK = 5
+for k in range(NSK):
+    profile.append((HELM_H * k / NSK, HELM_R))
+for k in range(0, 11):
+    ph = 0.5 * math.pi * k / 10
+    profile.append((HELM_H + HELM_R * math.sin(ph), HELM_R * math.cos(ph)))
+bm_ = bmesh.new()
+rows = []
+for ax_, rr_ in profile:
+    row = []
+    for i in range(SEG):
+        a = 2 * math.pi * i / SEG
+        row.append(
+            bm_.verts.new(
+                HELM_RC + HELM_NORM * ax_ + (e1 * math.cos(a) + e2 * math.sin(a)) * rr_
+            )
+        )
+    rows.append(row)
+RIM = [v_.co.copy() for v_ in rows[0]]
+for r_ in range(len(rows) - 1):
+    for i in range(SEG):
+        bm_.faces.new(
+            (
+                rows[r_][i],
+                rows[r_][(i + 1) % SEG],
+                rows[r_ + 1][(i + 1) % SEG],
+                rows[r_ + 1][i],
+            )
+        )
+bmesh.ops.remove_doubles(bm_, verts=list(bm_.verts), dist=1e-6)
+bmesh.ops.recalc_face_normals(bm_, faces=bm_.faces)
+bm_.normal_update()
+vis_me = bpy.data.meshes.new("HelmetVisor")
+bm_.to_mesh(vis_me)
+bm_.free()
+vis = bpy.data.objects.new("HelmetVisor", vis_me)
+scene.collection.objects.link(vis)
+vis_me.polygons.foreach_set("use_smooth", [True] * len(vis_me.polygons))
+vis_me.materials.append(helm_mat("Visor", (0.85, 0.92, 1.0), 0.0, 0.05, 0.12))
+helm_group(vis, "head")
+
+# the ring: a tube along the dome rim
+bm_ = bmesh.new()
+rings = []
+for c in RIM:
+    out_ = (c - HELM_RC).normalized()
+    loop = []
+    for j in range(TUBE):
+        b = 2 * math.pi * j / TUBE
+        loop.append(
+            bm_.verts.new(
+                c
+                + out_ * (TUBE_R * math.cos(b))
+                + HELM_NORM * (TUBE_R * 1.3 * math.sin(b))
+            )
+        )
+    rings.append(loop)
+for i in range(SEG):
+    for j in range(TUBE):
+        bm_.faces.new(
+            (
+                rings[i][j],
+                rings[(i + 1) % SEG][j],
+                rings[(i + 1) % SEG][(j + 1) % TUBE],
+                rings[i][(j + 1) % TUBE],
+            )
+        )
+bmesh.ops.recalc_face_normals(bm_, faces=bm_.faces)
+ring_me = bpy.data.meshes.new("HelmetRing")
+bm_.to_mesh(ring_me)
+bm_.free()
+ring_ob = bpy.data.objects.new("HelmetRing", ring_me)
+scene.collection.objects.link(ring_ob)
+ring_me.polygons.foreach_set("use_smooth", [True] * len(ring_me.polygons))
+ring_me.materials.append(helm_mat("HelmetRing", (0.86, 0.87, 0.9), 0.7, 0.3))
+helm_group(ring_ob, "head")
+
+# the ring rests on the furry neck like a collar: body skin that the ring's tube would touch is eased away from it by a
+# margin, so skin and fur stay out of the tube in every pose
+RING_MARGIN = 0.013
+for v_ in body.data.vertices:
+    w_ = v_.co - HELM_RC
+    ax_ = w_.dot(HELM_NORM)
+    pl_ = w_ - HELM_NORM * ax_
+    if pl_.length < 1e-6:
+        continue
+    cp_ = HELM_RC + pl_.normalized() * HELM_R
+    dv_ = v_.co - cp_
+    if dv_.length < TUBE_R + RING_MARGIN:
+        v_.co = cp_ + dv_.normalized() * (TUBE_R + RING_MARGIN)
+vis.select_set(True)
+ring_ob.select_set(True)
+body.select_set(True)
+bpy.context.view_layer.objects.active = body
+bpy.ops.object.join()
+body.data.update()
+print(
+    "HELMET", len(body.data.vertices), "verts", [m_.name for m_ in body.data.materials]
+)
+
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, "capuchin_base.blend"))
 print("BUILD_DONE")

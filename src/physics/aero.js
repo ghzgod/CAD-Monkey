@@ -35,7 +35,7 @@ function ogiveR(R, L, x) {
 }
 
 /** radius of a segment at distance x from its start */
-function segRadius(seg, x) {
+export function segRadius(seg, x) {
   const L = seg.length;
   if (seg.shape === 'profile' && seg.profile && seg.profile.length > 1) {
     const s = seg.s0 + x, p = seg.profile;

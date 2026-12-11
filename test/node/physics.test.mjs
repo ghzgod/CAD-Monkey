@@ -11,6 +11,7 @@ import { simulate, rate, stability, monteCarlo, motorsFor } from '../../src/phys
 import { loadAll, hobby24, launchOf, baseEnv, calisto } from '../physics/rockets.mjs';
 import { flyBellaLui, flyNdrt, measured, ndrtImpulseScale } from '../physics/realflights.mjs';
 import { fly as flyTechdoc } from '../physics/techdoc61.mjs';
+import { SAMPLE_STRIDE, SAMPLE_DT } from '../../src/physics/sample.js';
 import { DATA_ROOT } from '../../src/physics/nodeData.js';
 
 let pass = 0, fail = 0;
@@ -141,6 +142,33 @@ let first;
   const dt = performance.now() - t1;
   ok('flight reaches a sensible apogee', first.summary.apogee > 100 && first.summary.apogee < 450, `${first.summary.apogee.toFixed(1)} m`);
   ok('flight lands', first.events.some((e) => e.type === 'landing'));
+  // the pose of the body datum is continuous through ejection and deploy (a rigid body cannot teleport)
+  {
+    const SS = SAMPLE_STRIDE, dtS = SAMPLE_DT, d = first.samples, n = d.length / SS;
+    const L = specH.length;
+    const tDep = (first.events.find((e) => e.type === 'deploy') || {}).t;
+    let worstP = 0, worstQ = 0, wmax = 0, bad = '';
+    for (let i = 1; i < n; i++) {
+      const a = (i - 1) * SS, b = i * SS;
+      const step = Math.hypot(d[b + 1] - d[a + 1], d[b + 2] - d[a + 2], d[b + 3] - d[a + 3]);
+      const v = Math.hypot(d[b + 8], d[b + 9], d[b + 10]), w = Math.hypot(d[b + 11], d[b + 12], d[b + 13]);
+      const lim = (v + w * L) * dtS * 1.5 + 0.001;
+      if (step - lim > worstP) { worstP = step - lim; bad = 'pos t=' + d[b].toFixed(3); }
+      const dot = Math.abs(d[a + 4] * d[b + 4] + d[a + 5] * d[b + 5] + d[a + 6] * d[b + 6] + d[a + 7] * d[b + 7]);
+      const ang = 2 * Math.acos(Math.min(1, dot));
+      const qlim = w * dtS * 1.5 + 1e-3;
+      if (ang - qlim > worstQ) { worstQ = ang - qlim; bad = 'quat t=' + d[b].toFixed(3); }
+      if (w > wmax) wmax = w;
+    }
+    ok('datum position continuous over the whole flight (step <= |v| dt + w L dt + 1 mm)', worstP <= 0, bad || 'ok');
+    ok('attitude continuous over the whole flight (angle step <= w dt)', worstQ <= 0, bad || 'ok');
+    ok('angular rate finite through deploy', Number.isFinite(wmax) && wmax < 200, wmax.toFixed(1) + ' rad/s');
+    // under the canopy the body swings round to hang nose up from the cord
+    const last = (n - 3) * SS;
+    const qx = d[last + 4], qy = d[last + 5], qz = d[last + 6], qw = d[last + 7];
+    const axisY = 1 - 2 * (qx * qx + qz * qz);
+    ok('hangs from the cord at landing (axis within 25 deg of vertical, nose up)', axisY > 0.9, 'axis.y ' + axisY.toFixed(3) + (tDep ? ', deploy at ' + tDep.toFixed(2) : ''));
+  }
   ok('single flight under 300 ms (cold)', warm < 300, `${warm.toFixed(0)} ms cold, ${dt.toFixed(0)} ms warm`);
   ok('different seeds differ', second.summary.apogee !== first.summary.apogee);
   const again = simulate(specH, mkLaunch());

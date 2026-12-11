@@ -225,7 +225,7 @@ export function simulate(spec, launch, opts = {}) {
   const wind = makeWind(launch.env, seed);
 
   const therm = runThermal({ spec, motor, material: mat, tEnd: motor.burnTime + 40, rng: rTherm, Tamb: launch.env.temperature });
-  const fly = flyRocket({ spec, launch, motor, chute, atm, wind, rng: rFlight, thermal: therm, mat, props, aero, nominal, ideal: !!opts.ideal });
+  const fly = flyRocket({ spec, launch, motor, chute, atm, wind, rng: rFlight, thermal: therm, mat, props, aero, nominal, ideal: !!opts.ideal, light: !!opts.light });
 
   const failures = fly.failures.slice();
   if (therm.firstSoft) {
@@ -278,7 +278,7 @@ export function simulate(spec, launch, opts = {}) {
   if (!fly.deployed && !failures.some((f) => f.type === 'noDeploy' || f.type === 'motorKickout' || f.type === 'couplerShear')) rating.notes.push('No parachute deployed');
 
   return {
-    dt, samples, events, failures,
+    dt, samples, events, failures, breakup: fly.breakup,
     thermal: therm.thermal, monkey, rating, summary,
     detail: { hotSpot: therm.hotSpot, peakMountK: therm.peakMount, caseOuterPeakK: therm.caseOuterPeak, shockN: fly.shock, motor: { totalImpulse: motor.totalImpulse, burnTime: motor.burnTime, delay: motor.delay } },
   };

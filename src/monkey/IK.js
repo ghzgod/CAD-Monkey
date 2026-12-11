@@ -1,4 +1,4 @@
-import { Vector3, Quaternion, Matrix4 } from '../engine/math/index.js';
+import { Vector3, Quaternion, Matrix4, MathUtils } from '../engine/math/index.js';
 
 // Two-bone IK for the capuchin's hands and feet, applied after the animation pose of a SkinnedModel.
 // The model's `_pose()` (clip sampling, world matrices, joint upload) is wrapped: once it has run,
@@ -30,6 +30,7 @@ export class LimbIK {
 				name: k, up: names.indexOf( up ), lo: names.indexOf( lo ), end: names.indexOf( end ),
 				pole: kind === 'arm' ? new Vector3( side * 0.5, - 1, 0.25 ).normalize() : new Vector3( side * 0.35, 1, 0.2 ).normalize(),
 				target: new Vector3(), weight: 0, goal: 0, rate: 4, active: false,
+				tip: names.indexOf( kind === 'arm' ? 'fingers_' + ( side > 0 ? 'L' : 'R' ) : 'toes_' + ( side > 0 ? 'L' : 'R' ) ),
 			};
 			// the pole is "which way the joint bends toward" in model space: arms bend elbows back (-Z), knees forward (+Z)
 			if ( kind === 'arm' ) this.limbs[ k ].pole.set( side * 0.4, 0.15, - 1 ).normalize();
@@ -38,6 +39,10 @@ export class LimbIK {
 		}
 
 		this.enabled = true;
+		// plant: ( modelX, modelZ ) => dy or null. While set, a limb that no caller is driving follows the clip but its stance
+		// foot is lifted or lowered by dy (the terrain height under it relative to the root), so planted feet and
+		// hands stay on the ground on a slope.
+		this.plant = null;
 		this._install();
 
 	}
@@ -159,13 +164,31 @@ export class LimbIK {
 		for ( const k in this.limbs ) {
 
 			const l = this.limbs[ k ];
-			if ( ! l.active || l.weight <= 1e-3 || l.up < 0 ) continue;
-			this._solve( l );
-			any = true;
+			if ( l.up < 0 ) continue;
+			if ( l.active && l.weight > 1e-3 ) { this._solve( l ); any = true; continue; }
+			if ( this.plant && l.tip >= 0 && this._solvePlant( l ) ) any = true;
 
 		}
 
 		if ( any ) this._recomputeWorld();
+
+	}
+
+	// stance foot or hand: the clip puts the tip bone at the ground (z about 0.012), so shift it by the terrain offset
+	_solvePlant( l ) {
+
+		const W = this.model.world, tz = W[ l.tip * 16 + 13 ];
+		const dy = this.plant( W[ l.end * 16 + 12 ], W[ l.end * 16 + 14 ] );
+		if ( dy === null || Math.abs( dy ) < 2e-4 ) return false;
+		const s = MathUtils.clamp( ( 0.034 - tz ) / 0.016, 0, 1 );
+		if ( s <= 0 ) return false;
+		const i = l.end;
+		l.target.set( W[ i * 16 + 12 ], W[ i * 16 + 13 ] + dy * s, W[ i * 16 + 14 ] );
+		const w = l.weight;
+		l.weight = 1;
+		this._solve( l );
+		l.weight = w;
+		return true;
 
 	}
 

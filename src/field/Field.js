@@ -25,6 +25,7 @@ import { Pad } from './Pad.js';
 import { RocketActor } from './RocketActor.js';
 import { Plume } from './Plume.js';
 import { Smoke } from './Smoke.js';
+import { Breakup } from './Breakup.js';
 import { Chute, createCanopy } from './Chute.js';
 import { Cameras } from './Cameras.js';
 import { SAMPLE_STRIDE, S } from '../physics/sample.js';
@@ -82,10 +83,25 @@ export class Field {
 
 	// ------------------------------------------------------------------ boot
 
-	async init( env = DEFAULT_ENVIRONMENT ) {
+	// onStage( name ) is told when each stage starts; this.timings keeps the milliseconds per stage
+	async init( env = DEFAULT_ENVIRONMENT, onStage = null ) {
 
+		const timings = this.timings = [];
+		let cur = null, t0 = performance.now();
+		const stage = ( name ) => {
+
+			const n = performance.now();
+			if ( cur ) timings.push( { name: cur, ms: n - t0 } );
+			cur = name; t0 = n;
+			if ( name && onStage ) { onStage( name ); return new Promise( ( r ) => requestAnimationFrame( () => setTimeout( r, 0 ) ) ); } // let the loader paint before the heavy part
+
+		};
+
+		await stage( 'graphics' );
 		const engine = this.engine;
 		await engine.init();
+		const aerialP = prepareAerial(); // the orthophoto, trees and heights download while the sky builds
+		await stage( 'sky' );
 		const { scene, camera } = engine;
 		this.scene = scene;
 		this.camera = camera;
@@ -100,17 +116,19 @@ export class Field {
 		this.clouds = new SkyProClouds( engine, this.atmosphere );
 		if ( this.clouds.ready ) await this.clouds.ready;
 		this.sky.clouds = this.clouds;
+		await stage( 'land' );
 
 		this.shadows = new SunShadows( { size: 2048, splits: [ 10, 60, 400 ], lightMargin: 200, normalBias: [ 0.015, 0.06, 0.3 ], bias: 0.00002 } );
 		this.shadows.layerMask = ( 1 << LAYERS.OPAQUE ) | ( 1 << LAYERS.TRANSPARENT );
 		this.environment = new Environment( engine, scene, this.sky );
 
-		this.aerial = await prepareAerial();
+		this.aerial = await aerialP;
 		this.terrainData = new TerrainData();
 		this.terrainGPU = new TerrainGPU( this.terrainData );
 		this.terrain = new Terrain( { scene, terrainData: this.terrainData, terrainGPU: this.terrainGPU, renderer: engine } );
 		installGroundBounce( { terrain: this.terrainGPU, clouds: this.clouds } );
 
+		await stage( 'scene' );
 		this.sceneRenderer = new SceneRenderer( engine.meshRenderer, scene, camera );
 		if ( this.sky.background ) this.sceneRenderer.background = this.sky.background;
 		this.terrain.mesh.staticVelocity = true;
@@ -120,6 +138,7 @@ export class Field {
 		this.rocket = new RocketActor( this );
 		this.plume = new Plume( this );
 		this.smoke = new Smoke( this );
+		this.crash = new Breakup( this );
 		this.chute = new Chute( this );
 		this.monkeyRig = null;
 		this.cameras = new Cameras( this );
@@ -138,7 +157,9 @@ export class Field {
 		this.setEnvironment( env );
 		this.cameras.track( new Vector3( 0, 0.4, 0 ), new Quaternion(), 0.7 );
 		engine.onResize.push( () => this.post && this.setRenderScale( this.quality.scale ) );
+		await stage( 'shaders' );
 		await this.precompile();
+		stage( null );
 		return this;
 
 	}
@@ -311,6 +332,9 @@ export class Field {
 			ejectedAt: ( ev( 'ejection' ) || ev( 'deploy' ) || { t: Infinity } ).t, landedAt: ( ev( 'landing' ) || { t: Infinity } ).t,
 			ended: false, landQuat: null, spark: false, scorch: 0,
 		};
+		this._chuteDiam = diam;
+		this.cameras.focus = null;
+		this.cameras.deployTripod();
 		this.cameras.set( 'onboard' );
 		this.emit( 'play', result );
 
@@ -318,7 +342,9 @@ export class Field {
 
 	stop() {
 
+		this.crash.clear();
 		this.flight = null;
+		this.cameras.focus = null;
 		this.smoke.clear();
 		this.plume.update( 0.016, { burning: false, thrust: 0, position: new Vector3(), direction: new Vector3( 0, - 1, 0 ), speed: 0 } );
 		this.chute.update( 0.016, { ejected: false } );
@@ -366,6 +392,7 @@ export class Field {
 		const groundY = this.terrainData.heightAt( s.pos.x, s.pos.z );
 		const axis = new Vector3( 0, 1, 0 ).applyQuaternion( s.q );
 		let pos = s.pos.clone(), q = s.q.clone();
+		// the sim carries the pose through ejection and deploy (the body swings round to hang from the cord): render it as is
 		// landing: tip over to lie on the grass
 		if ( F.t >= F.landedAt ) {
 
@@ -376,7 +403,7 @@ export class Field {
 				h.normalize();
 				F.landQuat = new Quaternion().setFromUnitVectors( new Vector3( 0, 1, 0 ), h );
 				F.landFrom = q.clone();
-				F.landPos = s.pos.clone();
+				F.landPos = pos.clone();
 
 			}
 
@@ -391,9 +418,11 @@ export class Field {
 
 		}
 
+		this.crash.drive( F, sdt, pos, q ); // a ballistic landing breaks up: the physics pieces replace the tip over
 		this.rocket.setPose( pos, q );
 		const ax = new Vector3( 0, 1, 0 ).applyQuaternion( q );
-		this.cameras.track( pos, q, this.rocketLength );
+		this.cameras.thrust = s.thrust;
+		this.cameras.track( pos, q, this.rocketLength, s.vel );
 
 		// events
 		while ( F.next < F.events.length && F.events[ F.next ].t <= F.t + 1e-6 ) {
@@ -438,6 +467,9 @@ export class Field {
 				noseCone: { position: noseStart, quaternion: q }, body: { position: bodyTop, quaternion: q }, ejected: true,
 				inflation: s.chute, wind: this.windAt( pos.y - groundY ), velocity: s.vel, landed: F.t >= F.landedAt,
 			} );
+			const cf = this.cameras.focus || ( this.cameras.focus = { pos: new Vector3(), size: 0 } );
+			cf.pos.copy( this.chute.attach ).addScaledVector( this.chute._axis, ( this._chuteDiam || 0.45 ) * 0.7 );
+			cf.size = this._chuteDiam || 0.45;
 			if ( this.noseId ) {
 
 				const nt = this.chute.noseConeTransform();

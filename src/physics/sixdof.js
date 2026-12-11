@@ -11,6 +11,7 @@ import { SAMPLE_STRIDE, SAMPLE_DT } from './sample.js';
 import { inflation, chuteCdS, openChute, openingShock } from './recovery.js';
 import { flutterVelocity, effectiveShear, tubeCapacity, couplerCapacity, landingCapacity } from './structure.js';
 import { makeAero } from './aero.js';
+import { simulateBreakup, describeBreakup } from './breakup.js';
 
 // ---------- Dormand-Prince 5(4) ----------
 
@@ -127,6 +128,8 @@ export function makeMassModel(spec, motorMeta, chuteMass) {
  * Run the flight. Everything the physics needs is in `s`; returns raw tracks and events.
  * @param {object} s  see simulate.js for the fields
  */
+const BREAKUP_MIN_SPEED = 7; // m/s; below this a printed rocket on a canopy only tips over
+
 export function flyRocket(s) {
   const { spec, launch, motor, chute, atm, wind, rng, thermal, mat, props } = s;
   let aero = s.aero;
@@ -172,7 +175,10 @@ export function flyRocket(s) {
   let tEject = launch.deploy === 'ejection' ? (hasEjectCharge ? motor.ejectionTime : Infinity) : Infinity;
   let kickoutChecked = false, kicked = false;
   let deployed = false, tDeployAt = Infinity, shearFail = false, noChute = false, apogeeT = null, apogeeY = 0;
+  let chuteOn = false;
+  const chuteY = L * 0.9; // model-frame height of the cord attachment (0.1 L from the nose)
   let burnoutLogged = false, railExitT = null, railExitSpeed = 0, flutterT = 0, unstableT = 0, unstableLogged = false;
+  let landKE = 0, landV = 0;
   let maxCompress = 0, bucklingLogged = false, finsLost = false, landed = false, landT = 0;
   let speedMax = 0, machMax = 0, accMax = 0, apogeeSampleY = -1;
 
@@ -188,6 +194,7 @@ export function flyRocket(s) {
   const P = { rho: 1.2, V: 0, cd0: 0.5, co: null, wx: 0, wy: 0, wz: 0, m: 1, cg: 0.3, It: 1e-3, Ia: 1e-4, Dpitch: 0, ycg: 0, ycp: 0, burning: false, finLost: false };
   const dy13 = new Float64Array(13);
   const qn = [0, 0, 0, 1], R3 = [0, 0, 0], B3v = [0, 0, 0];
+  let lastPose = null, breakup = null;
   let lastAlpha = 0, lastMach = 0, lastDrag = 0, lastThrust = 0;
 
   function rhs(tt, st, d) {
@@ -238,6 +245,22 @@ export function flyRocket(s) {
       lastAlpha = alpha; lastMach = V / P.a;
     }
     lastDrag = drag; lastThrust = thr;
+    // canopy: drag on the air-relative velocity of the shock-cord attachment (top of the body tube), a force through
+    // the cord at that point. The torque it makes about the cg swings the body round to hang from the cord; the
+    // attachment's own motion (omega x r) damps the swing. Opening shock: the force overshoots while the canopy fills.
+    if (chuteOn) {
+      const ra = chuteY - ycg;
+      const ax = wx - oz * ra, az = wz + ox * ra, ay = wy;
+      const va = Math.sqrt(ax * ax + ay * ay + az * az);
+      const infl = inflation(chute, tt);
+      if (va > 0.05 && infl > 0) {
+        const over = infl < 1 ? 1 + (chute.Cx - 1) * Math.sin(Math.PI * infl) : 1;
+        const kc = -0.5 * P.rho * va * chuteCdS(chute, tt) * over;
+        const fcx = kc * ax, fcy = kc * ay, fcz = kc * az;
+        Fx += fcx; Fy += fcy; Fz += fcz;
+        Tx += ra * fcz; Tz += -ra * fcx;
+      }
+    }
     // world acceleration
     rotate(qn, Fx, Fy, Fz, B3v);
     d[0] = st[3]; d[1] = st[4]; d[2] = st[5];
@@ -368,7 +391,9 @@ export function flyRocket(s) {
   const cgv = [0, 0, 0];
   let tk = nextGrid; // next sample time after the rail exit
   const yp = new Float64Array(6);
-  let descent = false, chuteBody = 0;
+  // the canopy no longer replaces the rocket's dynamics: after deploy the 6-DOF state keeps integrating, with the
+  // cord force above. ( descent stays false; the point-mass branches below are dead and left for the landing block )
+  const descent = false;
   let prevVy = y[4];
   const hangQ = [0, 0, 0, 1];
 
@@ -376,7 +401,7 @@ export function flyRocket(s) {
   const dp = (tt, st, d) => {
     const vrx = st[3] - P.wx, vry = st[4] - P.wy, vrz = st[5] - P.wz;
     const vr = Math.hypot(vrx, vry, vrz);
-    const cds = chuteCdS(chute, tt) + chuteBody;
+    const cds = chuteCdS(chute, tt);
     const k = (-0.5 * P.rho * vr * cds) / P.m;
     d[0] = st[3]; d[1] = st[4]; d[2] = st[5];
     d[3] = k * vrx; d[4] = k * vry - P.g; d[5] = k * vrz;
@@ -395,7 +420,8 @@ export function flyRocket(s) {
       rotate(qn2, y[10], y[11], y[12], tmp2);
       const rx = o[0] - y[0], ry = o[1] - y[1], rz = o[2] - y[2];
       vOrg = [y[3] + tmp2[1] * rz - tmp2[2] * ry, y[4] + tmp2[2] * rx - tmp2[0] * rz, y[5] + tmp2[0] * ry - tmp2[1] * rx];
-      put(tt, o, qn2, vOrg, [y[10], y[11], y[12]], pp.m, pp.cg, motor.thrust(tt), lastDrag, lastMach, lastAlpha, 0, tt < tbn ? 1 : 0);
+      lastPose = { o: o.slice(), q: qn2.slice(), v: vOrg.slice(), w: [y[10], y[11], y[12]], m: pp.m, cg: pp.cg };
+      put(tt, o, qn2, vOrg, [y[10], y[11], y[12]], pp.m, pp.cg, motor.thrust(tt), lastDrag, lastMach, lastAlpha, chuteOn ? inflation(chute, tt) : 0, tt < tbn ? 1 : 0);
     } else {
       // slaved hanging pose: nose down, leaning into the relative flow
       const vrx = yp[3] - P.wx, vry = yp[4] - P.wy, vrz = yp[5] - P.wz;
@@ -407,6 +433,7 @@ export function flyRocket(s) {
       cgv[0] = yp[0]; cgv[1] = yp[1]; cgv[2] = yp[2];
       const o = originOf(cgv, qn2, L - pp.cg, tmp);
       const V = Math.hypot(yp[3] - P.wx, yp[4] - P.wy, yp[5] - P.wz);
+      lastPose = { o: o.slice(), q: qn2.slice(), v: [yp[3], yp[4], yp[5]], w: [0, 0, 0], m: pp.m, cg: pp.cg };
       put(tt, o, qn2, [yp[3], yp[4], yp[5]], zero3, pp.m, pp.cg, 0, 0.5 * P.rho * V * V * (chuteCdS(chute, tt) + chuteBody), V / P.a, 0, inflation(chute, tt), 0);
     }
   }
@@ -538,10 +565,8 @@ export function flyRocket(s) {
         fail('couplerShear', t, [], `Opening shock ${shock.toFixed(0)} N exceeded the coupler shear capacity ${coupCap.toFixed(0)} N`);
       }
       if (!shearFail) {
-        // switch to the point-mass canopy descent
-        yp[0] = y[0]; yp[1] = y[1]; yp[2] = y[2]; yp[3] = y[3]; yp[4] = y[4]; yp[5] = y[5];
-        descent = true;
-        chuteBody = 0.5 * (P.cd0 * Aref) + 0.5 * 0.9 * aero.planArea * 0.5;
+        // the canopy loads the cord from here on; no state is reset, so the pose and velocity stay continuous
+        chuteOn = true;
       } else noChute = true;
     }
 
@@ -569,11 +594,17 @@ export function flyRocket(s) {
       ev('landing', t);
       s.landingSpeed = vland;
       if (!deployed && !noChute) fail('noDeploy', t, [], Number.isFinite(tEject) ? `Landed at ${t.toFixed(1)} s, before the ejection charge at ${tEject.toFixed(1)} s; pick a shorter delay or open at the top` : 'Landed before the parachute opened');
-      if (ke > landCap) {
-        const d = ke.toFixed(1) === landCap.toFixed(1) ? 2 : 1;
-        fail('landingDamage', t, [], `Landing at ${vland.toFixed(1)} m/s (${ke.toFixed(d)} J) exceeds what the printed shell absorbs (${landCap.toFixed(d)} J)`);
-      }
+      landKE = ke; landV = vland;
       sampleFlight(t, true);
+      // crash: a ballistic or fast landing breaks the printed airframe; a canopy landing does not (BREAKUP_MIN_SPEED)
+      if (!s.light && lastPose && landV > BREAKUP_MIN_SPEED) {
+        breakup = simulateBreakup(spec, mat, { pos: lastPose.o, vel: lastPose.v, q: lastPose.q, w: lastPose.w, mass: lastPose.m, cgStation: lastPose.cg, seed: (launch.seed ^ 0x6c0ffee) >>> 0 });
+        const words = describeBreakup(breakup);
+        breakup.words = words;
+        if (words.broke) fail('landingDamage', t, words.partIds, words.text, { detail: words.items });
+      } else if (s.light && landKE > landCap) {
+        fail('landingDamage', t, [], `Landing at ${landV.toFixed(1)} m/s (${landKE.toFixed(1)} J) exceeds what the printed shell absorbs (${landCap.toFixed(1)} J)`);
+      }
       break;
     }
     sampleFlight(t, false);
@@ -586,7 +617,7 @@ export function flyRocket(s) {
       samples: buf.slice(0, ns * SAMPLE_STRIDE), events, failures, nSamples: ns,
       railExitT, railExitSpeed, apogeeT, apogeeY, speedMax, machMax, accMax, landT: landed ? landT : t,
       deployed, kicked, hasEjectCharge, tDeployAt, maxCompress, tubeCap, coupCap, landCap, shock: chute.shock,
-      finsLost, rocketAero: aero, landingSpeed: s.landingSpeed || 0,
+      finsLost, breakup, rocketAero: aero, landingSpeed: s.landingSpeed || 0,
     };
   }
 }

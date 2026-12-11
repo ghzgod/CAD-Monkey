@@ -25,7 +25,7 @@ await new Promise( ( r ) => sub.listen( 0, '127.0.0.1', r ) );
 const subPort = sub.address().port;
 const pv = await preview( { root, logLevel: 'error', preview: { host: '127.0.0.1', port: 5197, strictPort: true } } );
 
-const browser = await chromium.launch( { channel: 'chrome', headless: true, args: [ '--enable-unsafe-webgpu' ] } );
+const browser = await chromium.launch( { channel: 'chromium-headless-shell', headless: true, args: [ '--enable-unsafe-webgpu', '--use-angle=metal', '--enable-features=Vulkan', '--autoplay-policy=no-user-gesture-required' ] } );
 let failed = 0;
 for ( const url of [ 'http://127.0.0.1:5197/', `http://127.0.0.1:${ subPort }/CAD-Monkey/` ] ) {
 

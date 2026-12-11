@@ -1,6 +1,6 @@
 import { GPU } from '../src/engine/gpu/GPU.js';
 import { Vector3, Color, Quaternion } from '../src/engine/math/index.js';
-import { Scene, PerspectiveCamera, Mesh, Group } from '../src/engine/scene/index.js';
+import { Scene, PerspectiveCamera, OrthographicCamera, Mesh, Group } from '../src/engine/scene/index.js';
 import { PlaneGeometry, CylinderGeometry } from '../src/engine/geometry/index.js';
 import { Material } from '../src/engine/render/Material.js';
 import { MeshRenderer } from '../src/engine/render/MeshRenderer.js';
@@ -25,6 +25,7 @@ async function main() {
 	await GPU.init( { canvas } );
 	const meshRenderer = new MeshRenderer();
 	const scene = new Scene();
+	let bgCamera = null;
 	const camera = new PerspectiveCamera( 40, canvas.width / canvas.height, 0.02, 400 );
 	const sr = new SceneRenderer( meshRenderer, scene, camera );
 	sr.setSize( canvas.width, canvas.height );
@@ -80,9 +81,10 @@ async function main() {
 		FrameUniforms.fields.frameIndex.value = GPU.frame;
 		G.dt.value = dt; G.time.value += dt;
 		for ( const fn of field.updates.slice() ) fn( dt, field );
-		camera.updateMatrixWorld( true );
-		setFrameCamera( camera, canvas.width, canvas.height );
-		shadows.render( scene, meshRenderer, shadows.update( camera, G.sunDir.value ) );
+		const cm = bgCamera || camera;
+		cm.updateMatrixWorld( true );
+		setFrameCamera( cm, canvas.width, canvas.height );
+		shadows.render( scene, meshRenderer, shadows.update( cm, G.sunDir.value ) );
 		sr.render();
 		tonemap.render( { colorViews: [ GPU.context.getCurrentTexture().createView() ] } );
 		GPU.submit();
@@ -237,6 +239,74 @@ async function main() {
 	};
 	for ( const k of [ 'key-turn', 'press-button', 'climb-on', 'grip-ride', 'jump-off', 'steer', 'land-roll', 'idle' ] ) SHOTS[ 'clip_' + k ] = clipShot( k, 0.4, V( 1.0, 0.5, 1.0 ), V( 0, 0.3, 0 ) );
 
+
+	// ---- strip scenes: a low ground camera, one behaviour, frames pulled by __tick( seconds ) from the node runner
+	const reset = () => { monkey.stopLife(); monkey.letGo(); monkey.riding = null; monkey._flying = null; monkey.cancelMove(); monkey.lookAt( null ); monkey._watching = false; monkey._scene ++; monkey._look.w = 0; field.timeScale = 1; bgCamera = null; sr.camera = camera; field.camera = camera; ground.visible = true; sr.clearColor = [ 0.42, 0.62, 0.95, 1 ]; };
+	const rocketAt = ( t ) => V( 0, 0.5 + 0.5 * 9 * t * t, 0 );
+	let sceneT = 0;
+	const SCENES = {
+		walk: { n: 10, step: 0.07, warm: 0.7, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 3 ) ); cam( V( 1.5, 0.22, 0.25 ), V( 0, 0.17, 0.25 ), 34 ); } },
+		run: { n: 10, step: 0.05, warm: 0.7, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 4 ), { run: true } ); cam( V( 1.5, 0.22, 0.45 ), V( 0, 0.17, 0.45 ), 36 ); } },
+		forage: { n: 10, step: 0.45, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'forage', { fade: 0.01 } ); cam( V( 0, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
+		sit: { n: 10, step: 0.6, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'sit-look', { fade: 0.01 } ); cam( V( 0, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
+		scratch: { n: 10, step: 0.1, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'scratch', { fade: 0.01 } ); cam( V( 0, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
+		tall: { n: 10, step: 0.4, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'stand-tall', { fade: 0.01 } ); cam( V( 0, 0.3, 1.9 ), V( 0, 0.28, 0 ), 30 ); } },
+		glance: { n: 10, step: 0.25, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'idle', { fade: 0.01 } ); monkey.lookAt( V( 1.2, 0.3, - 1.0 ) ); cam( V( 0.3, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
+		startle: { n: 10, step: 0.2, warm: 0.2, go: () => { monkey.placeAt( 0, 2.6, Math.PI ); monkey.play( 'idle', { fade: 0.01 } ); monkey.notify( 'ignition', { position: V( 0, 0.3, 0 ) } ); cam( V( 2.6, 0.45, 3.4 ), V( 0, 0.2, 3.4 ), 40 ); } },
+		liftoff: { n: 10, step: 0.35, warm: 0.2, go: () => { monkey.placeAt( 0, 2.6, Math.PI ); monkey.notify( 'liftoff', { target: () => rocketAt( sceneT ) } ); cam( V( 3.0, 0.4, 3.6 ), V( 0, 1.6, 0.8 ), 50 ); } },
+		landing: { n: 10, step: 0.45, warm: 0.2, go: () => { monkey.placeAt( 0, 2.6, Math.PI ); monkey.notify( 'landing', { position: V( 2.6, 0, 5.0 ) } ); cam( V( 4.2, 0.6, 3.0 ), V( 1.2, 0.2, 3.6 ), 45 ); } },
+	};
+	window.__scene = async ( name ) => {
+
+		reset();
+		const S = SCENES[ name ];
+		monkey.fur.setEnabled( true ); for ( const m of model.meshes ) { m.visible = true; m.receiveShadow = true; m.castShadow = true; }
+		sceneT = 0;
+		S.go();
+		const upd = field.addUpdate( ( dt ) => { sceneT += dt; } );
+		window.__sceneUpd = upd;
+		await run( S.warm );
+		return { n: S.n, step: S.step };
+
+	};
+
+	window.__tick = async ( sec ) => { await run( sec ); const p = monkey.root.position; return { x: p.x, z: p.z, clip: model.current }; };
+
+	// ---- buddy-size renders: an orthographic camera like the on-page buddy's, the monkey px pixels tall, flat theme colour behind
+	const smallShot = ( px, theme, clip, yaw = Math.PI / 2 ) => async () => {
+
+		reset();
+		const ppm = px / 0.3, hw = canvas.width / 2 / ppm, hh = canvas.height / 2 / ppm;
+		const oc = new OrthographicCamera( - hw, hw, hh, - hh, 0.1, 50 );
+		oc.position.set( 4, 0.15, 0 ); oc.lookAt( 0, 0.15, 0 ); oc.updateMatrixWorld( true );
+		sr.camera = oc; field.camera = null;
+		ground.visible = false;
+		sr.clearColor = theme === 'dark' ? [ 0.02, 0.022, 0.027, 1 ] : [ 0.62, 0.61, 0.58, 1 ];
+		monkey.placeAt( 0, 0, yaw ); monkey.play( clip, { fade: 0.01 } ); monkey.fur.setDistance( 8 );
+		bgCamera = oc;
+
+	};
+	for ( const px of [ 96, 192 ] ) for ( const th of [ 'dark', 'light' ] ) {
+
+		SHOTS[ `small_${ px }_${ th }` ] = smallShot( px, th, 'idle' );
+		SHOTS[ `smallwalk_${ px }_${ th }` ] = smallShot( px, th, 'walk' );
+
+	}
+
+	// helmet close-ups at the extreme head poses: front, side and three-quarter views, 0.5 m from the head
+	const helmShot = ( clip, at, view ) => async () => {
+
+		reset();
+		monkey.placeAt( 0, 0, 0.5 ); monkey.root.updateMatrixWorld( true );
+		monkey.play( clip, { fade: 0.01, from: at } ); await run( 0.12 );
+		const h = model.nodeWorld( 'head', V( 0, 0, 0 ) ); h.y += 0.02;
+		const off = { front: V( 0, 0.02, 0.55 ), side: V( 0.55, 0.02, 0.04 ), q34: V( 0.4, 0.1, 0.4 ) }[ view ];
+		const c = monkey.root.localToWorld( h.clone().add( off ) ), t = monkey.root.localToWorld( h.clone() );
+		cam( c, t, 24 );
+
+	};
+	for ( const [ k, clip, at ] of [ [ 'tall', 'stand-tall', 0.6 ], [ 'forage', 'forage', 1.0 ], [ 'startle', 'startle', 0.5 ], [ 'sit', 'sit-look', 1.2 ] ] ) for ( const v of [ 'front', 'side', 'q34' ] ) SHOTS[ `helm_${ k }_${ v }` ] = helmShot( clip, at, v );
+
 	if ( params.has( 'manual' ) ) { window.__ready = true; return; }
 
 	// ---- every clip plays: finite joints and the body stays inside a metre
@@ -251,6 +321,170 @@ async function main() {
 	}
 
 	await GPUdone();
+
+	// ---- anatomy, tail carriage and helmet fit, measured on every sampled frame of every clip (joint matrices on the CPU)
+	{
+
+		const nodes = model.gltf.nodes, nix = ( n ) => nodes.findIndex( ( x ) => x.name === n );
+		const Wd = model.world, jointOf = ( n ) => model.skin.joints.indexOf( nix( n ) );
+		const bp = ( n ) => { const i = nix( n ); return [ Wd[ i * 16 + 12 ], Wd[ i * 16 + 13 ], Wd[ i * 16 + 14 ] ]; };
+		const dist3 = ( a, b ) => Math.hypot( a[ 0 ] - b[ 0 ], a[ 1 ] - b[ 1 ], a[ 2 ] - b[ 2 ] );
+		const D = model.jointData;
+		const xf = ( o, x, y, z ) => [ D[ o ] * x + D[ o + 4 ] * y + D[ o + 8 ] * z + D[ o + 12 ], D[ o + 1 ] * x + D[ o + 5 ] * y + D[ o + 9 ] * z + D[ o + 13 ], D[ o + 2 ] * x + D[ o + 6 ] * y + D[ o + 10 ] * z + D[ o + 14 ] ];
+		const inv = ( o, p ) => { const q = [ p[ 0 ] - D[ o + 12 ], p[ 1 ] - D[ o + 13 ], p[ 2 ] - D[ o + 14 ] ]; return [ D[ o ] * q[ 0 ] + D[ o + 1 ] * q[ 1 ] + D[ o + 2 ] * q[ 2 ], D[ o + 4 ] * q[ 0 ] + D[ o + 5 ] * q[ 1 ] + D[ o + 6 ] * q[ 2 ], D[ o + 8 ] * q[ 0 ] + D[ o + 9 ] * q[ 1 ] + D[ o + 10 ] * q[ 2 ] ]; };
+		const jh = jointOf( 'head' );
+		// head vertices (rest positions weighted mostly to the head bone) and the ring vertices
+		const headV = [], ringV = [], visV = [];
+		for ( const m of model.meshes ) {
+
+			const P = m.geometry.attributes.position.array, SI = m.geometry.attributes.skinIndex.array, SW = m.geometry.attributes.skinWeight.array;
+			const isRing = m.name.includes( 'HelmetRing' ), isVisor = m.name.includes( 'Visor' );
+			for ( let i = 0; i < P.length / 3; i ++ ) {
+
+				let wh = 0; for ( let k = 0; k < 4; k ++ ) if ( SI[ i * 4 + k ] === jh ) wh += SW[ i * 4 + k ];
+				const rec = { p: [ P[ i * 3 ], P[ i * 3 + 1 ], P[ i * 3 + 2 ] ], si: [ SI[ i * 4 ], SI[ i * 4 + 1 ], SI[ i * 4 + 2 ], SI[ i * 4 + 3 ] ], sw: [ SW[ i * 4 ], SW[ i * 4 + 1 ], SW[ i * 4 + 2 ], SW[ i * 4 + 3 ] ] };
+				if ( isVisor ) visV.push( rec ); else if ( isRing ) ringV.push( rec ); else if ( wh > 0.5 && P[ i * 3 + 2 ] > 0.17 && P[ i * 3 + 1 ] > 0.24 ) headV.push( rec );
+
+			}
+
+		}
+
+		const skin = ( r ) => { const o = [ 0, 0, 0 ]; for ( let k = 0; k < 4; k ++ ) { if ( r.sw[ k ] === 0 ) continue; const q = xf( r.si[ k ] * 16, r.p[ 0 ], r.p[ 1 ], r.p[ 2 ] ); o[ 0 ] += r.sw[ k ] * q[ 0 ]; o[ 1 ] += r.sw[ k ] * q[ 1 ]; o[ 2 ] += r.sw[ k ] * q[ 2 ]; } return o; };
+		// the dome: one rigid piece on the head bone, in head rest space (x, up, forward): a sphere over the skull with a straight
+		// skirt down to the ring; constants mirror the HELM_FIT line printed by tools/monkey/build_monkey.py
+		const DC = [ 0, 0.298, 0.2205 ], DN = [ 0, 1, 0 ], DH = 0.059, DR = 0.060, TUBE_R = 0.0075;
+		const dot3 = ( a, b ) => a[ 0 ] * b[ 0 ] + a[ 1 ] * b[ 1 ] + a[ 2 ] * b[ 2 ];
+		const sub3 = ( a, b ) => [ a[ 0 ] - b[ 0 ], a[ 1 ] - b[ 1 ], a[ 2 ] - b[ 2 ] ];
+		const axial = ( p ) => dot3( sub3( p, DC ), DN );
+		const wallD = ( p ) => { const t = Math.max( - DH, Math.min( 0, axial( p ) ) ); return dist3( p, DC.map( ( v, k ) => v + DN[ k ] * t ) ); };
+		const toRest = ( p ) => inv( jh * 16, p );
+		const restOf = ( r ) => r.p;
+		// body skin near the ring: its distance to the ring's tube surface bounds how far fur may reach (Fur.js clamps to it)
+		const ringNear = [];
+		// limb skin (hands and arms can reach the ring in the cheer and climb clips) is not neck-band skin
+		const limbJ = new Set( nodes.map( ( n, i ) => ( /^(clavicle|upperarm|forearm|hand|fingers|thumb)/.test( n.name ) ? model.skin.joints.indexOf( i ) : - 1 ) ).filter( ( j ) => j >= 0 ) );
+		for ( const m of model.meshes ) {
+
+			if ( ! m.name.includes( 'Capuchin' ) ) continue;
+			const P = m.geometry.attributes.position.array, SI = m.geometry.attributes.skinIndex.array, SW = m.geometry.attributes.skinWeight.array;
+			for ( let i = 0; i < P.length / 3; i ++ ) {
+
+				const q = [ P[ i * 3 ], P[ i * 3 + 1 ], P[ i * 3 + 2 ] ];
+				let wl = 0; for ( let k = 0; k < 4; k ++ ) if ( limbJ.has( SI[ i * 4 + k ] ) ) wl += SW[ i * 4 + k ];
+				if ( wl < 0.3 && dist3( q, [ 0, DC[ 1 ] - DH, DC[ 2 ] ] ) < 0.16 ) ringNear.push( { p: q, si: [ SI[ i * 4 ], SI[ i * 4 + 1 ], SI[ i * 4 + 2 ], SI[ i * 4 + 3 ] ], sw: [ SW[ i * 4 ], SW[ i * 4 + 1 ], SW[ i * 4 + 2 ], SW[ i * 4 + 3 ] ] } );
+
+			}
+
+		}
+
+		const lowHead = Math.min( ...headV.map( ( r ) => axial( restOf( r ) ) ) );
+		let visR = 0; for ( const r of visV ) visR = Math.max( visR, wallD( restOf( r ) ) );
+		let ringTop = - Infinity; for ( const r of ringV ) ringTop = Math.max( ringTop, axial( restOf( r ) ) );
+		const helmetFrame = ( r ) => {
+
+			for ( let i = 0; i < headV.length; i += 2 ) {
+
+				const q = toRest( skin( headV[ i ] ) ), d = wallD( q );
+				r.clear = Math.min( r.clear, DR - d );
+				r.fur = Math.min( r.fur, DR - ( d + Math.min( 0.034, Math.max( 0, DR - 0.004 - d ) ) ) );
+
+			}
+
+			const hs = headV.filter( ( _, i ) => i % 3 === 0 ).map( skin );
+			for ( let i = 0; i < ringV.length; i += 2 ) { const wp = skin( ringV[ i ] ); for ( const h of hs ) r.ringHead = Math.min( r.ringHead, dist3( wp, h ) ); }
+			r.ringBox = ringTop > lowHead - 0.002 ? 1 : 0;
+			for ( const rec of ringNear ) {
+
+				const q = toRest( skin( rec ) ), w = sub3( q, DC ), ax = dot3( w, DN ) + DH, rad = Math.hypot( ...w.map( ( v, k ) => v - DN[ k ] * dot3( w, DN ) ) );
+				r.ringGap = Math.min( r.ringGap ?? Infinity, Math.hypot( rad - DR, ax ) - TUBE_R );
+
+			}
+
+		};
+
+		const pitch = ( a, b ) => Math.atan2( b[ 1 ] - a[ 1 ], - ( b[ 2 ] - a[ 2 ] ) ) * 180 / Math.PI; // tail rises backward: positive = up
+		const QUAD = [ 'idle', 'walk', 'run', 'forage' ];
+		const TAILC = [ 'idle', 'walk', 'run', 'forage', 'sit-look', 'scratch', 'startle' ];
+		const res = {};
+		let imDone = false;
+		for ( const c of CLIPS ) {
+
+			monkey.stopLife(); monkey.letGo(); monkey.riding = null; monkey._flying = null; monkey.cancelMove(); monkey.lookAt( null ); monkey._look.w = 0;
+			monkey.placeAt( 0, 0, 0 ); monkey.play( c, { fade: 0.01 } ); model.update( 0.03 );
+			const dur = model.clipDuration( c ), n = Math.max( 24, Math.min( 90, Math.ceil( dur * 30 ) ) );
+			const r = res[ c ] = { clear: Infinity, fur: Infinity, ringBox: 0, ringHead: Infinity, sh: 0, hp: 0, bow: 0, prox: [], dist: [], gap: [], tilt: [] };
+			for ( let f = 0; f < n; f ++ ) {
+
+				model.update( dur / n );
+				if ( ! imDone ) {
+
+					const arm = dist3( bp( 'upperarm_L' ), bp( 'forearm_L' ) ) + dist3( bp( 'forearm_L' ), bp( 'hand_L' ) );
+					const leg = dist3( bp( 'thigh_L' ), bp( 'shin_L' ) ) + dist3( bp( 'shin_L' ), bp( 'foot_L' ) );
+					res.im = { arm, leg, index: 100 * arm / leg }; imDone = true;
+
+				}
+
+				const sh = ( bp( 'upperarm_L' )[ 1 ] + bp( 'upperarm_R' )[ 1 ] ) / 2, hp = ( bp( 'thigh_L' )[ 1 ] + bp( 'thigh_R' )[ 1 ] ) / 2;
+				r.sh += sh / n; r.hp += hp / n;
+				for ( const s of [ 'L', 'R' ] ) {
+
+					// outward angle of each segment from the trunk's sagittal plane (the shoulder line is the lateral axis, so trunk yaw does not count)
+					const sg = s === 'L' ? 1 : - 1, a = bp( 'upperarm_' + s ), e = bp( 'forearm_' + s ), w = bp( 'hand_' + s );
+					const sl = bp( 'upperarm_L' ), sr = bp( 'upperarm_R' ), ll = Math.hypot( sl[ 0 ] - sr[ 0 ], sl[ 2 ] - sr[ 2 ] ), lx = ( sl[ 0 ] - sr[ 0 ] ) / ll, lz = ( sl[ 2 ] - sr[ 2 ] ) / ll;
+					const lat = ( p, q ) => ( ( q[ 0 ] - p[ 0 ] ) * lx + ( q[ 2 ] - p[ 2 ] ) * lz ) * sg;
+					const out1 = Math.asin( lat( a, e ) / dist3( a, e ) ) * 180 / Math.PI, out2 = Math.asin( lat( e, w ) / dist3( e, w ) ) * 180 / Math.PI;
+					r.bow = Math.max( r.bow, out1, out2 );
+
+				}
+
+				const T = [ 1, 2, 3, 4, 5, 6 ].map( ( i ) => bp( 'tail' + i ) );
+				const pr = pitch( T[ 0 ], T[ 2 ] ), ds = pitch( T[ 3 ], T[ 5 ] );
+				r.prox.push( pr ); r.dist.push( ds ); r.gap.push( pr - ds );
+				helmetFrame( r );
+
+			}
+
+		}
+
+		const mm = ( v ) => ( v * 1000 ).toFixed( 1 );
+		check( 'proportions: intermembral index 80 to 84', res.im.index >= 80 && res.im.index <= 84, `arm ${ mm( res.im.arm ) } mm, leg ${ mm( res.im.leg ) } mm, index ${ res.im.index.toFixed( 1 ) }` );
+		for ( const c of QUAD ) check( `proportions: ${ c } shoulders not above hips by more than 5 percent`, res[ c ].sh <= res[ c ].hp * 1.05, `mean shoulder ${ mm( res[ c ].sh ) } mm, hip ${ mm( res[ c ].hp ) } mm (${ ( 100 * res[ c ].sh / res[ c ].hp ).toFixed( 1 ) } percent)` );
+		for ( const c of [ 'idle', 'walk', 'run' ] ) check( `proportions: ${ c } forelimbs near vertical in front view`, res[ c ].bow <= 10, `worst outward lean ${ res[ c ].bow.toFixed( 1 ) } deg` );
+		for ( const c of TAILC ) {
+
+			const r = res[ c ], gmin = Math.min( ...r.gap ), jump = ( a ) => Math.max( ...a.map( ( v, i ) => Math.abs( v - a[ ( i + 1 ) % a.length ] ) ) );
+			check( `tail: ${ c } distal third at least 30 deg below proximal third`, gmin >= 30, `min gap ${ gmin.toFixed( 1 ) } deg, proximal ${ Math.min( ...r.prox ).toFixed( 0 ) }..${ Math.max( ...r.prox ).toFixed( 0 ) }, distal ${ Math.min( ...r.dist ).toFixed( 0 ) }..${ Math.max( ...r.dist ).toFixed( 0 ) }` );
+			const stepMax = Math.max( jump( r.prox ), jump( r.dist ) );
+			check( `tail: ${ c } no frame-to-frame snap (loop seam included)`, stepMax < 12, `largest step ${ stepMax.toFixed( 1 ) } deg between samples` );
+
+		}
+
+		for ( const c of CLIPS ) check( `helmet: ${ c } skin and fur inside the dome, ring clear of the head`, res[ c ].clear >= 0.005 && res[ c ].fur >= 0.003 && res[ c ].ringBox === 0 && res[ c ].ringHead > 0.004, `skin clearance ${ mm( res[ c ].clear ) } mm, fur tip margin ${ mm( res[ c ].fur ) } mm, ring above the chin ${ res[ c ].ringBox }, ring to head skin ${ mm( res[ c ].ringHead ) } mm` );
+		// head pose extremes through the look system: the head turns inside the rigid dome
+		{
+
+			const ext = { clear: Infinity, fur: Infinity, ringBox: 0, ringHead: Infinity };
+			monkey.placeAt( 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } );
+			const T = [ V( 0, 1.5, 0.1 ), V( 0, 0.0, 0.6 ), V( 1.5, 0.3, 0 ), V( - 1.5, 0.3, 0 ), V( 1.0, 1.2, 1.0 ), V( - 1.0, 1.2, - 1.0 ), V( 0.6, - 0.1, 1.0 ), V( - 0.6, - 0.1, 1.0 ), V( 0, 0.3, - 1.5 ) ];
+			for ( const t of T ) {
+
+				monkey.lookAt( monkey.root.localToWorld( t.clone() ), { turn: false } ); await run( 1.2 );
+				model.update( 0 ); helmetFrame( ext );
+
+			}
+
+			monkey.lookAt( null ); monkey._look.w = 0;
+			check( 'helmet: head at look extremes (up, down, left, right, diagonals) stays inside the dome', ext.clear >= 0.005 && ext.fur >= 0.003 && ext.ringBox === 0 && ext.ringHead > 0.004, `skin clearance ${ mm( ext.clear ) } mm, fur tip margin ${ mm( ext.fur ) } mm, ring above the chin ${ ext.ringBox }, ring to head skin ${ mm( ext.ringHead ) } mm` );
+
+		}
+
+		for ( const c of CLIPS ) check( `helmet: ${ c } neck and body skin stays clear of the ring tube (fur is clamped to the gap, so no fur tip lands in the ring)`, res[ c ].ringGap >= 0.001, `skin to ring tube surface ${ mm( res[ c ].ringGap ) } mm over ${ ringNear.length } vertices` );
+		check( 'helmet: dome radius 65 mm or less', visR <= 0.065 && Math.abs( visR - DR ) < 0.0008, `radius ${ mm( visR ) } mm, ${ visV.length } glass vertices` );
+		check( 'helmet: no ring vertex in front of the mouth (ring wholly below the lowest head point)', ringTop <= lowHead - 0.002, `ring top ${ mm( ringTop ) } mm, lowest head vertex ${ mm( lowHead ) } mm along the dome axis` );
+		window.__anat = res;
+
+	}
+
 
 	// ---- IK: a hand reaches a target
 	monkey.placeAt( 0, 0, 0 ); monkey.play( 'crouch-work', { fade: 0.01 } ); await run( 0.4 );
@@ -298,6 +532,105 @@ async function main() {
 
 	}
 
+
+	// ---- field locomotion: foot-locked walk and run (planted tip drift) on flat ground and on a slope, turn rate
+	const tipIdx = { footL: model.gltf.nodes.findIndex( ( n ) => n.name === 'toes_L' ), footR: model.gltf.nodes.findIndex( ( n ) => n.name === 'toes_R' ), handL: model.gltf.nodes.findIndex( ( n ) => n.name === 'fingers_L' ), handR: model.gltf.nodes.findIndex( ( n ) => n.name === 'fingers_R' ) };
+	const tipWorld = ( k ) => { const W = model.world, i = tipIdx[ k ] * 16; return monkey.root.localToWorld( V( W[ i + 12 ], W[ i + 13 ], W[ i + 14 ] ) ); };
+	field.timeScale = 1;
+	const gaitDrift = async ( run_, target, label ) => {
+
+		monkey.placeAt( 0, 0, 0, Math.atan2( target.x, target.z ) ); monkey.play( 'idle', { fade: 0.01 } ); await run( 0.2 );
+		const done = { v: false }; monkey.moveTo( target, { run: run_ } ).then( () => { done.v = true; } );
+		const rec = { footL: [], footR: [], handL: [], handR: [] };
+		const t0 = monkey.t, dist = Math.hypot( target.x, target.z );
+		for ( let i = 0; i < 1200 && ! done.v; i ++ ) {
+
+			frame( 1 / 60 );
+			const g = monkey.gaits[ run_ ? 'run' : 'walk' ], spd = g.speed * ( run_ ? 1 : 1.3 );
+			const trav = Math.hypot( monkey.root.position.x, monkey.root.position.z );
+			// steady part: after the ramp, before the braking
+			const steady = monkey.t - t0 > 0.5 && dist - trav > spd * 0.35;
+			for ( const k in rec ) { const p = tipWorld( k ), gy = monkey.groundAt( p.x, p.z ); rec[ k ].push( { p, h: p.y - gy, steady } ); }
+			if ( i % 8 === 7 ) await GPUdone();
+
+		}
+
+		let worst = 0, stances = 0;
+		for ( const k in rec ) {
+
+			let seg = [];
+			const flush = () => { if ( seg.length >= 4 ) { stances ++; const m = seg.slice( 1, - 1 ); let d = 0; for ( const a of m ) for ( const b of m ) d = Math.max( d, a.distanceTo( b ) ); worst = Math.max( worst, d ); } seg = []; };
+			for ( const r of rec[ k ] ) { if ( r.steady && r.h < 0.0165 ) seg.push( r.p ); else flush(); }
+			flush();
+
+		}
+
+		check( `${ label }: planted foot or hand drift under 1 cm`, done.v && stances >= 4 && worst < 0.01, `${ stances } stances, worst drift ${ ( worst * 1000 ).toFixed( 1 ) } mm` );
+
+	};
+
+	await gaitDrift( false, V( 0, 0, 3 ), 'field walk, flat' );
+	await gaitDrift( true, V( 0, 0, 4 ), 'field run, flat' );
+	field.terrainData.heightAt = ( x, z ) => 0.04 * z;
+	await gaitDrift( false, V( 0, 0, 3 ), 'field walk, slope' );
+	field.terrainData.heightAt = () => 0;
+	{
+
+		monkey.placeAt( 0, 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); await run( 0.2 );
+		const h0 = monkey.heading; let maxStep = 0, last = h0;
+		const pr = monkey.moveTo( V( 2, 0, - 2 ), { run: false } ); let fin = false; pr.then( () => { fin = true; } );
+		for ( let i = 0; i < 1200 && ! fin; i ++ ) { frame( 1 / 60 ); maxStep = Math.max( maxStep, Math.abs( monkey.heading - last ) ); last = monkey.heading; if ( i % 8 === 7 ) await GPUdone(); }
+		check( 'field turn: heading changes at a bounded angular rate, no snap', fin && maxStep <= 5.2 / 60 + 1e-6, `${ ( maxStep * 60 ).toFixed( 2 ) } rad/s max` );
+		check( 'field gait: clip speed measured from the glTF extras', Math.abs( monkey.gaits.walk.speed - 0.4154 ) < 0.01 && Math.abs( monkey.gaits.run.speed - 1.144 ) < 0.02, `walk ${ monkey.gaits.walk.speed.toFixed( 3 ) } run ${ monkey.gaits.run.speed.toFixed( 3 ) } m/s` );
+
+	}
+
+	// ---- field life: stays 2 m off the pad, startles on ignition, tracks the rocket, looks at the landing
+	{
+
+		monkey.placeAt( 1.1, 1.4, 0 ); monkey.play( 'idle', { fade: 0.01 } ); field.timeScale = 4;
+		monkey.startLife( { center: V( 0, 0, 0 ) } );
+		let minD = 99, seen = new Set();
+		for ( let i = 0; i < 4800; i ++ ) {
+
+			frame( 1 / 60 ); const p = monkey.root.position; if ( i > 600 ) minD = Math.min( minD, Math.hypot( p.x, p.z ) ); seen.add( model.current );
+			if ( i % 8 === 7 ) await GPUdone();
+
+		}
+
+		check( 'life: keeps out of 2 m of the pad', minD > 2.0, `closest ${ minD.toFixed( 2 ) } m after walking out from 1.8 m` );
+		check( 'life: shows a repertoire of behaviours', [ 'forage', 'sit-look', 'scratch', 'stand-tall', 'walk' ].filter( ( c ) => seen.has( c ) ).length >= 3, [ ...seen ].join( ',' ) );
+		monkey.placeAt( 0, 3.0, Math.PI ); field.timeScale = 1;
+		monkey.notify( 'ignition', { position: V( 0, 0.3, 0 ) } );
+		let sawStartle = false, farther = 0; const d0 = 3.0;
+		for ( let i = 0; i < 360; i ++ ) { frame( 1 / 60 ); sawStartle ||= model.current === 'startle'; if ( i % 8 === 7 ) await GPUdone(); }
+		farther = Math.hypot( monkey.root.position.x, monkey.root.position.z ) - d0;
+		check( 'ignition: startle clip then scurry away', sawStartle && farther > 0.8, `moved ${ farther.toFixed( 2 ) } m farther` );
+		await run( 4 );
+		// liftoff: the head follows the rocket (face axis within 20 degrees of the line to it)
+		monkey.placeAt( 0, 3.0, Math.PI ); monkey.stopLife(); monkey._scene ++;
+		let rt = 0; const upd2 = field.addUpdate( ( dt ) => { rt += dt; } );
+		monkey.notify( 'liftoff', { target: () => V( 0, 0.5 + 2 * rt * rt, 0 ) } );
+		let worstAng = 0, worstAt = 0;
+		for ( let i = 0; i < 150; i ++ ) {
+
+			frame( 1 / 60 ); if ( i % 8 === 7 ) await GPUdone();
+			if ( i > 60 ) {
+
+				const dirM = monkey._headDir( model, V( 0, 0, 0 ) ); const dirW = dirM.transformDirection( monkey.root.matrixWorld );
+				const W = model.world, h = monkey.bones.head * 16, hp = monkey.root.localToWorld( V( W[ h + 12 ], W[ h + 13 ], W[ h + 14 ] ) );
+				const want = V( 0, 0.5 + 2 * rt * rt, 0 ).sub( hp ).normalize();
+				const ang = Math.acos( Math.min( 1, dirW.dot( want ) ) ) * 180 / Math.PI; if ( ang > worstAng ) { worstAng = ang; worstAt = i; }
+
+			}
+
+		}
+
+		upd2();
+		check( 'liftoff: head tracks the climbing rocket', worstAng < 18 && model.current === 'stand-tall', `worst angle ${ worstAng.toFixed( 1 ) } deg at frame ${ worstAt }, clip ${ model.current }, yaw ${ monkey._look.yaw.toFixed( 2 ) } pitch ${ monkey._look.pitch.toFixed( 2 ) } w ${ monkey._look.w.toFixed( 2 ) }` );
+		monkey._resumeLife(); monkey.stopLife();
+
+	}
 	cyl.visible = false;
 	// ---- fake MonkeyFlight with a canopy descent
 	const dt = 0.05, N = 220, samples = new Float32Array( N * 7 );
