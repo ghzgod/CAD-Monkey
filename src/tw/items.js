@@ -1,0 +1,352 @@
+import { InstancedMesh, BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, Group } from './engine/index.js';
+import { Material } from './engine/render/Material.js';
+import { Texture } from './engine/gpu/Texture.js';
+import { generateMipmaps } from './engine/gpu/Mipmaps.js';
+import { LAYERS } from './field/core/SceneRenderer.js';
+
+// The app's mesh list (kind, colour, alpha, matrix per item) drawn by the lit engine. Items stay in their own
+// z-up local space; the matrix handed to the engine carries the z-up to y-up turn (x, y, z) -> (x, z, -y), so
+// vertex positions and flat normals are the app's own. One InstancedMesh per (geometry, kind, alpha): the
+// geometry is uploaded once per `p` array, instances are written only when a matrix changed.
+//
+// Kinds (see scene.wgsl): 0 painted plastic, 3 unlit paint, 4 fur, 5 smoke puff, 6 and 16 brick, 7 roof tile,
+// 8 12 13 15 glass and blinds, 9 leaf mass, 10 plaster, 11 wood, 14 stone, 17 white trim.
+
+const FACADE = [ 'brick_wall_001', 'grey_roof_01', 'white_stucco', 'fine_grained_wood', 'brushed_concrete' ];
+
+export async function loadFacade( root ) {
+
+	const images = await Promise.all( FACADE.map( async ( n ) => createImageBitmap( await ( await fetch( `${ root }${ n }.jpg` ) ).blob(), { colorSpaceConversion: 'none' } ) ) );
+	const w = 1024, h = 1024, layer = w * h * 4;
+	const data = new Uint8Array( layer * images.length );
+	const c = new OffscreenCanvas( w, h ).getContext( '2d', { willReadFrequently: true } );
+	images.forEach( ( im, i ) => {
+
+		c.drawImage( im, 0, 0, w, h );
+		data.set( c.getImageData( 0, 0, w, h ).data, i * layer );
+		im.close();
+
+	} );
+	const t = new Texture( { label: 'facade', width: w, height: h, depth: images.length, dimension: '2d-array', format: 'rgba8unorm', mips: true, usage: [ 'sample', 'copyDst' ], sampler: 'aniso4Repeat', data } );
+	t.getGPU();
+	generateMipmaps( t );
+	return t;
+
+}
+
+const SURFACE = ( transparent ) => /* wgsl */`
+	let kind = in.vs.vKind;
+	let paint = max( in.color.rgb, vec3f( 0.0 ) );
+	let L = in.vs.vLocal;
+	// face normal turned toward the viewer, in the app's z-up frame for the texture projections
+	var Nw = in.N;
+	if ( dot( Nw, in.V ) < 0.0 ) { Nw = - Nw; }
+	let Nz = vec3f( Nw.x, - Nw.z, Nw.y );
+	let Pz = vec3f( in.P.x, - in.P.z, in.P.y );
+	let Vz = vec3f( in.V.x, - in.V.z, in.V.y );
+	let dist = length( frame.cameraPos - in.P );
+	let sunZ = vec3f( frame.sunDir.x, - frame.sunDir.z, frame.sunDir.y );
+	let diff = max( 0.0, dot( Nw, frame.sunDir ) );
+	let rim = pow( 1.0 - abs( dot( Nw, in.V ) ), 3.0 );
+	let grain = interleavedGradientNoise( in.pixel ) - 0.5;
+	if ( in.P.y < - 0.01 && kind != 3.0 && kind != 5.0 ) { discard; }
+
+	let uv = vec2f( select( Pz.x, Pz.y, abs( Nz.x ) > 0.7 ), - Pz.z );
+	var layer = 0;
+	var tuv = uv / vec2f( 1.73, 1.15 );
+	if ( kind == 7.0 ) {
+		layer = 1;
+		tuv = vec2f( select( Pz.x, Pz.y, abs( Nz.x ) > abs( Nz.y ) ) * 0.21, - Pz.z * 1.35 );
+	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 ) {
+		layer = select( 2, select( 3, 4, kind == 14.0 ), kind != 10.0 );
+		tuv = select( uv, Pz.xy, abs( Nz.z ) > 0.65 ) / 1.84;
+	}
+	let tex = textureSample( facadeTex, smpAniso4Repeat, tuv, layer ).rgb;
+
+	let paintD = pow( paint, vec3f( 0.4545 ) );
+	var col = paintD;
+	var rough = 0.45;
+	var spec = 1.0;
+	var emis = vec3f( 0.0 );
+	var alpha = in.vs.vAlpha;
+	var lit = true;
+	if ( kind == 6.0 || kind == 16.0 ) {
+		let grey = dot( tex, vec3f( 0.33 ) );
+		let brick = mix( tex * vec3f( 1.31, 1.03, 1.0 ), vec3f( 0.71, 0.63, 0.54 ), 0.16 );
+		col = brick + 0.36 * smoothstep( 0.34, 0.59, grey );
+		if ( kind == 16.0 ) { col = mix( brick, vec3f( 0.91, 0.859, 0.791 ), smoothstep( 0.295, 0.534, grey ) * 0.85 ); }
+		col = col * 1.05;
+		rough = 0.88; spec = 0.35;
+	} else if ( kind == 7.0 ) {
+		col = tex * vec3f( 0.56, 0.57, 0.60 ) * 1.5;
+		rough = 0.8; spec = 0.5;
+	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 ) {
+		let ratio = select( 1.21, select( 3.75, 2.0, kind == 14.0 ), kind != 10.0 );
+		let texL = vec3f( dot( tex, vec3f( 0.3, 0.59, 0.11 ) ) );
+		col = paintD * mix( vec3f( 1.0 ), mix( texL, tex, 0.15 ) * ratio, 0.73 );
+		if ( kind == 10.0 ) { col = col * ( 1.0 - 0.17 * smoothstep( 2.85, 3.55, Pz.z % 3.6 ) ); }
+		rough = select( 0.85, 0.6, kind == 11.0 ); spec = 0.4;
+	} else if ( kind == 17.0 ) {
+		rough = 0.5;
+	} else if ( kind == 8.0 || kind == 12.0 || kind == 13.0 || kind == 15.0 ) {
+		let blinds = 0.72 + 0.08 * sin( uv.x * 128.0 ) + 0.05 * cos( uv.x * 49.0 );
+		col = select( vec3f( 0.13, 0.161, 0.183 ), vec3f( 0.79, 0.78, 0.70 ) * blinds, kind == 12.0 || ( kind == 13.0 && L.z > 0.43 ) );
+		col = col * 0.55;
+		rough = 0.06; spec = 2.0;
+		if ( kind == 15.0 ) {
+			let shade = step( 0.73, fract( Pz.z * 21.0 ) );
+			col = mix( vec3f( 0.05 ), vec3f( 0.42, 0.41, 0.38 ) * 0.7, shade * 0.67 );
+			rough = mix( 0.08, 0.6, shade * 0.67 ); spec = mix( 3.0, 0.5, shade );
+		}
+	} else if ( kind == 9.0 ) {
+		let leaf = perlin3( Pz * 8.0 ) + perlin3( Pz * 2.0 ) * 0.57;
+		col = paintD * clamp( 0.61 + leaf * 0.5 + L.z * 0.19, 0.2, 1.4 );
+		if ( leaf < - 0.28 + rim * 0.36 && dist < 65.0 ) { discard; }
+		rough = 0.8; spec = 0.4;
+	} else if ( kind == 18.0 ) {
+		// leaf shell: soft sheen, light shining through the blade on the sun side
+		let back = pow( max( 0.0, dot( - Nw, frame.sunDir ) ), 1.5 );
+		col = paintD * ( 0.78 + 0.5 * back ) * ( 0.9 + 0.2 * L.z );
+		rough = 0.62; spec = 0.35;
+	} else if ( kind == 20.0 ) {
+		// gelcoat / enamel: clearcoat sheen
+		rough = 0.22; spec = 1.6;
+	} else if ( kind == 21.0 ) {
+		// glazed ceramic
+		rough = 0.18; spec = 1.4;
+	} else if ( kind == 22.0 ) {
+		// rubber
+		rough = 0.9; spec = 0.2;
+	} else if ( kind == 3.0 ) {
+		lit = false;
+	}
+
+	if ( kind == 5.0 ) {
+		let q = normalize( L + vec3f( 1e-5 ) );
+		let f = clamp( dot( Vz, q ), 0.0, 1.0 );
+		var o = 0.0;
+		for ( var j = 0; j < 7; j ++ ) {
+			let point = L * 2.0 + Vz * ( f * f32( j ) * 0.34 );
+			o += 0.22 * max( 0.0, 0.8 + perlin3( point * 1.9 + frame.time * 0.12 ) - length( point ) * 0.34 );
+		}
+		alpha = alpha * min( 1.0, o ) * f;
+		rough = 1.0; spec = 0.0;
+	}
+	// shaded masonry and paint pick up the sky and lawn bounce; warm them back toward the colour they are painted
+	if ( kind == 10.0 || kind == 17.0 ) { col = col * mix( vec3f( 1.0 ), select( vec3f( 1.3, 1.02, 0.86 ), vec3f( 1.15, 1.0, 0.9 ), kind == 17.0 ), 1.0 - smoothstep( 0.0, 0.35, diff ) ) * mix( vec3f( 1.0 ), vec3f( 1.4, 0.85, 0.85 ), smoothstep( 0.2, 0.8, - Nw.y ) ); }
+	col = col + vec3f( grain * 0.02 ) * select( 0.0, 1.0, kind >= 6.0 && kind != 9.0 );
+
+	s.albedo = select( vec3f( 0.0 ), pow( max( col, vec3f( 0.0 ) ), vec3f( 2.2 ) ), lit );
+	s.emissive = select( pow( paint, vec3f( 2.2 ) ) * 1.15, vec3f( 0.0 ), lit );
+	s.roughness = rough;
+	s.specularIntensity = select( 0.0, spec, lit );
+	s.normal = Nw;
+	${ transparent ? 's.alpha = alpha;' : 's.alpha = 1.0;' }
+`;
+
+const VERTEX = /* wgsl */`
+	o.vLocal = v.position;
+	o.vKind = draw.params.y;
+	o.vAlpha = draw.params.w;`;
+
+export function makeItemMaterials( facade ) {
+
+	const common = {
+		side: 'double',
+		textures: { facadeTex: facade },
+		varyings: { vLocal: 'vec3f', vKind: 'f32', vAlpha: 'f32' },
+		vertex: VERTEX,
+		vertexColors: false,
+	};
+	const opaque = new Material( { name: 'app-opaque', ...common, surface: SURFACE( false ) } );
+	const glass = new Material( { name: 'app-translucent', ...common, transparent: true, depthWrite: false, surface: SURFACE( true ) } );
+	return { opaque, glass };
+
+}
+
+const flat = new WeakMap();
+let nextId = 0;
+
+function geometryOf( p ) {
+
+	let g = flat.get( p );
+	if ( g ) return g;
+	const n = Math.floor( p.length / 9 );
+	const nrm = new Float32Array( n * 9 );
+	if ( p.normals && p.normals.length === p.length ) nrm.set( p.normals ); else
+	for ( let i = 0; i < n; i ++ ) {
+
+		const o = i * 9;
+		const ax = p[ o + 3 ] - p[ o ], ay = p[ o + 4 ] - p[ o + 1 ], az = p[ o + 5 ] - p[ o + 2 ];
+		const bx = p[ o + 6 ] - p[ o ], by = p[ o + 7 ] - p[ o + 1 ], bz = p[ o + 8 ] - p[ o + 2 ];
+		let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+		const l = Math.hypot( x, y, z );
+		if ( l > 1e-20 ) { x /= l; y /= l; z /= l; } else { x = 0; y = 0; z = 1; }
+		for ( let k = 0; k < 3; k ++ ) { nrm[ o + k * 3 ] = x; nrm[ o + k * 3 + 1 ] = y; nrm[ o + k * 3 + 2 ] = z; }
+
+	}
+
+	g = new BufferGeometry();
+	g.setAttribute( 'position', new Float32BufferAttribute( p, 3 ) );
+	g.setAttribute( 'normal', new Float32BufferAttribute( nrm, 3 ) );
+	g.userData.item = ++ nextId;
+	flat.set( p, g );
+	return g;
+
+}
+
+const hex = new Map();
+function linear( c ) {
+
+	let v = hex.get( c );
+	if ( ! v ) {
+
+		const m = c.slice( 1 ).match( /../g ).map( ( a ) => Math.pow( parseInt( a, 16 ) / 255, 2.2 ) );
+		hex.set( c, v = m );
+
+	}
+
+	return v;
+
+}
+
+const SPAN = 64;
+
+export class Items {
+
+	constructor( scene, facade ) {
+
+		this.group = new Group();
+		this.group.matrixAutoUpdate = false;
+		scene.add( this.group );
+		this.materials = makeItemMaterials( facade );
+		this.buckets = new Map();
+		this.frame = 0;
+		this.count = 0;
+
+	}
+
+	// list: the app's items; origin: the floating origin ( z-up ), added back so everything is absolute
+	update( list, origin ) {
+
+		this.frame ++;
+		const used = new Set();
+		const counts = new Map();
+		const ox = origin[ 0 ], oy = origin[ 1 ], oz = origin[ 2 ];
+		let total = 0;
+		for ( const it of list ) {
+
+			if ( ! it.p || it.p.length < 9 || it.kind === 2 ) continue;
+			const kind = it.kind || 0, alpha = it.alpha ?? 1;
+			let key = geometryOf( it.p ).userData.item + '|' + kind + '|' + alpha;
+			let b = this.buckets.get( key );
+			if ( ! b ) {
+
+				const mat = alpha < 1 || kind === 5 ? this.materials.glass : this.materials.opaque;
+				b = { key, geometry: geometryOf( it.p ), material: mat, kind, alpha, cap: 0, mesh: null, arr: null, color: null, n: 0, moving: true, seen: 0 };
+				this.buckets.set( key, b );
+
+			}
+
+			if ( b.seen !== this.frame ) { b.seen = this.frame; b.items = []; }
+			b.items.push( it );
+			used.add( b );
+			total ++;
+
+		}
+
+		for ( const b of used ) this._fill( b, ox, oy, oz );
+		for ( const b of this.buckets.values() ) if ( ! used.has( b ) && b.mesh ) b.mesh.visible = false;
+		this.count = total;
+
+	}
+
+	_fill( b, ox, oy, oz ) {
+
+		const items = b.items, n = items.length;
+		if ( n > b.cap ) {
+
+			const cap = Math.max( 8, 1 << Math.ceil( Math.log2( n ) ) );
+			if ( b.mesh ) { this.group.remove( b.mesh ); }
+			const mesh = new InstancedMesh( b.geometry, b.material, 1 );
+			mesh.instanceMatrix = new InstancedBufferAttribute( new Float32Array( cap * 32 ), 32 );
+			mesh.instanceColor = new InstancedBufferAttribute( new Float32Array( cap * 3 ).fill( 1 ), 3 );
+			mesh.frustumCulled = false;
+			mesh.castShadow = b.alpha >= 1 && b.kind !== 5 && b.kind !== 3;
+			mesh.receiveShadow = true;
+			mesh.drawParams = [ b.kind, 0, b.alpha ];
+			mesh.layers.set( b.material.transparent ? LAYERS.TRANSPARENT : LAYERS.OPAQUE );
+			mesh.matrixAutoUpdate = false;
+			this.group.add( mesh );
+			b.mesh = mesh;
+			b.arr = mesh.instanceMatrix.array;
+			b.col = mesh.instanceColor.array;
+			b.cap = cap;
+			b.moving = true;
+			b.fresh = true;
+
+		}
+
+		const mesh = b.mesh, arr = b.arr, col = b.col;
+		mesh.visible = true;
+		mesh.count = n;
+		let changed = b.fresh || n !== b.n;
+		const t = this._t || ( this._t = new Float32Array( 16 ) );
+		// pass 1: did anything move
+		for ( let i = 0; i < n && ! changed; i ++ ) {
+
+			convert( items[ i ].matrix.elements, ox, oy, oz, t );
+			const o = i * 32;
+			for ( let k = 0; k < 16; k ++ ) if ( arr[ o + k ] !== t[ k ] ) { changed = true; break; }
+
+		}
+
+		if ( changed || b.moving ) {
+
+			for ( let i = 0; i < n; i ++ ) {
+
+				const o = i * 32;
+				if ( b.fresh || i >= b.n ) {
+
+					convert( items[ i ].matrix.elements, ox, oy, oz, t );
+					for ( let k = 0; k < 16; k ++ ) { arr[ o + k ] = t[ k ]; arr[ o + 16 + k ] = t[ k ]; }
+
+				} else {
+
+					for ( let k = 0; k < 16; k ++ ) arr[ o + 16 + k ] = arr[ o + k ];
+					convert( items[ i ].matrix.elements, ox, oy, oz, t );
+					for ( let k = 0; k < 16; k ++ ) arr[ o + k ] = t[ k ];
+
+				}
+
+				const c = linear( items[ i ].color );
+				col[ i * 3 ] = c[ 0 ]; col[ i * 3 + 1 ] = c[ 1 ]; col[ i * 3 + 2 ] = c[ 2 ];
+
+			}
+
+			mesh.instanceMatrix.needsUpdate = true;
+			mesh.instanceColor.needsUpdate = true;
+			b.moving = changed;
+
+		}
+
+		b.n = n;
+		b.fresh = false;
+
+	}
+
+}
+
+// out = C * ( M with its translation moved by the origin ): column-major, C = ( x, y, z ) -> ( x, z, - y )
+function convert( e, ox, oy, oz, out ) {
+
+	for ( let c = 0; c < 4; c ++ ) {
+
+		const o = c * 4;
+		let x = e[ o ], y = e[ o + 1 ], z = e[ o + 2 ];
+		if ( c === 3 ) { x += ox; y += oy; z += oz; }
+		out[ o ] = x; out[ o + 1 ] = z; out[ o + 2 ] = - y; out[ o + 3 ] = e[ o + 3 ];
+
+	}
+
+}

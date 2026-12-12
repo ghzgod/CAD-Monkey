@@ -1,58 +1,32 @@
-<p align="center"><img src=".github/social_preview.png" alt="CAD Monkey: a capuchin riding a red-nosed rocket" width="100%"></p>
-
 # CAD Monkey
 
-**[Launch it in your browser](https://ghzgod.github.io/CAD-Monkey/)**
+A private, local-first browser simulation for exploring printed scale models. The supplied Falcon 9 Crew Dragon print layout has a dedicated preset. Flight and material predictions are exploratory. Do not rely on them for real launch or print safety decisions.
 
-You printed a rocket, or you are about to. CAD Monkey tells you whether it will fly, then flies it.
+## Run
 
-Drop in the STL, 3MF or OBJ you would send to your slicer. It finds the parts, works out which tube slides into which, assembles the rocket, and points out what is missing before you waste a spool on it: no motor mount, no fins, nowhere to pack a parachute, a center of pressure in the wrong place. Pick a filament and a real motor. It grades the print on stability, structure, heat, recovery and performance. Then you carry it out to a grassy field, turn the arming key, lift the safety cover, and a capuchin runs over and hits the launch button.
+For the ready-built site, run `python3 -m http.server 8000 --directory dist` from the extracted directory and go to http://localhost:8000/. For development use Node 24, `npm ci`, then `npm run dev`. Use `npm run build` for a fresh relative-path production build. Serve over HTTPS or localhost. Direct file opening does not support the application worker. A modern browser with WebGPU is preferred. The simplified WebGL 2 view is available if WebGPU cannot start.
 
-## What happens to your rocket
+## Downloads and saves
 
-**It gets taken apart and put back together.** Exploded print layouts, plated parts, one fused mesh: the importer splits it into parts, measures every tube, shoulder and bore, and stacks them nose to tail by how they actually mate. Anything it is unsure of goes to a tray for you to snap on by hand. Stray junk far from the model is set aside, not thrown away.
+Use Downloads in the header to save a JSON copy of the active setup and up to 20 flight records. Open the sample or your own file before saving to include model edits, scale, pad and weather. Custom uploads stay on your device. Reopen the same custom files in the same order before loading their save. Load save restores a setup to the hangar, merges logs by model, date, seed and altitude, and keeps up to 20 entries with imported flights first. A save from the start screen with no open model includes only preferences and history. In-progress playback and camera position are excluded.
 
-**You can see what is wrong with it.** The hangar looks like your slicer's build plate: crisp edges, the rocket in your filament color, orbit and zoom without a speck of noise. Explode it, cut it in half, isolate a fin, and see where the center of gravity and center of pressure sit. Click any problem on the "Can it fly?" list and the camera flies to that joint, pulls the neighbouring parts apart, and tells you how to fix it. It works out where to look from the rocket's own geometry, so it does this for any rocket you drop in.
+The project ZIP is separate. It includes a working dist folder, source and the derived sample. The extracted build omits its own ZIP download. To recreate it, run the production build.
 
-**It gets judged in the material you print it in.** PLA, PETG, ABS, ASA, PC, TPU and the carbon-fiber blends each have their own density, stiffness, layer adhesion and glass transition. Swap filament, infill, walls or layer height and the grade changes instantly. PLA next to a hot motor case softens, and you will see where.
+## Explore
 
-**It flies on a real motor.** Hundreds of certified motors with their measured thrust curves, filtered to the ones that fit your mount. Wind, gusts, sun and cloud are yours to set. The ground, the sky and the grass come from the same engine that powers [Tidewater](https://github.com/dgreenheck/tidewater).
+Drop the STL or choose the sample. STL and OBJ values are interpreted in millimetres. ZIP and split ZIP files are transport containers. Extract them before importing. The app reads your files in a browser worker. Preferences, per-model edits and up to 20 flight records are stored in browser local storage. Return to the start screen with the monkey logo and choose Resume to continue.
 
-**No two flights are the same.** Every flight has a seed. Motor impulse varies within its certification band, a fin is half a degree off, one printed layer is weaker than the rest, and the heat finds its own spot. Same seed, same flight; new seed, new story.
+Drag the model to orbit. Shift-drag pans. Scroll to zoom. Click a component in the list for pose and material controls. The motor library, filament and flight configuration are in the setup panel. Run Fly 100 to simulate a distribution of landings. Enter the field to see the yard.
 
-**The monkey can ride.** Strap him to the side and he holds on until the air gets thin or the rocket tops out, then lets go and comes home under an umbrella or a parachute, steering for the pad. He weighs 3 kg and the rocket does not notice: he is the one thing exempt from physics.
+* Walk with WASD, hold Shift to run, drag to look and press P to place the pad. Use Q/E or the left and right arrows to turn as you move. Up and down arrows tilt the view. The on-screen buttons work with touch. The walkable region extends about 125 m each way from the front door.
+* Choose West roof or Solar arrays for the roof and the two panel racks. Choose Garage side from View from to inspect the two window bays and planting bed. Back patio and Garden arbor occupy the same point facing opposite directions. R turns you around. Return to yard resets the pad.
+* Scale changes the model and its motor together. STL restores 1×. Cabin gives the sample a diameter of about 2.42 m. It does not create an interior. At enlarged sizes the game uses a fictional power curve derived from the chosen motor, with a different burn duration, gravity, wind and atmospheric drag evaluated along the path. Original print checks stay at 1×.
+* Hold Launch for three seconds by pointer, touch, Space or Enter. Release early or press Esc to cancel. C cycles cameras. Use the speed button during longer flights. Reset returns the rocket to the pad. Monkey ride is opt-in and uses a separate parachute. Flight log stores completed flights with settings and seed.
 
-**C changes the camera.** On the rocket, chasing it, or standing in the grass looking up.
+## Reproduce
 
-## The physics is checked against real flights
+Run `npm test`. For the full-size import test set FALCON_STL to the path of the original binary file. With Chromium and Python Playwright installed, run `npm run build` and `npm run e2e`. CHROMIUM overrides /usr/bin/chromium. The browser test serves the build at /cad-monkey/ and writes screenshots under work/test.
 
-The flight model is a six-degree-of-freedom simulation with Barrowman aerodynamics, the 1976 US Standard Atmosphere with humid-air density, turbulent wind, rail tip-off, parachute opening shock, fin flutter and a transient heat model of the motor mount. It is tested against recorded flights and an independent simulator:
+The original binary has SHA-256 2f10854eaaf3854d6ddaf31aeacb1feef88f8ab72c5e2fe4737e8bfe32d3c13b. The browser streams the hash for matching-size files and loads the premeasured bundle only on a complete match. To regenerate it, run `node tools/pack.js /path/to/kit.stl`. Each part's mass properties are computed before mesh simplification. Resaved or edited models receive generic analysis. The source archive includes the derived sample and the original Blender capuchin rig. The uploaded raw mesh, video and reference photographs are excluded.
 
-| Check | Result |
-| --- | --- |
-| EPFL Bella Lui, measured apogee 459 m | within 1.5 % |
-| Notre Dame NDRT 2020, measured apogee 1320 m | within 1.2 % |
-| Notre Dame NDRT 2020, time to apogee | within 0.6 % |
-| RocketPy, same rocket and motor (Calisto, hobby C6) | within 0.03 % |
-| OpenRocket technical documentation, C6-3 example | within 1.6 % |
-| Every bundled motor, total impulse against its published curve | within 0.5 % |
-
-Run them yourself with `npm test`.
-
-## Running it
-
-CAD Monkey needs a browser with WebGPU: current Chrome, Edge or Arc on desktop, or Safari 26 and later.
-
-```sh
-npm install
-npm run dev        # http://127.0.0.1:5194
-npm test           # physics and import suites
-```
-
-## Credits
-
-- Rendering engine, sky, clouds, terrain and grass: [Tidewater](https://github.com/dgreenheck/tidewater) by Daniel Greenheck, MIT, vendored in `src/engine` and `src/field` (see `third_party/tidewater`).
-- Motor thrust curves: [ThrustCurve.org](https://www.thrustcurve.org).
-- Validation flight data: [RocketPy](https://github.com/RocketPy-Team/RocketPy), MIT.
-- Aerodynamic and drag equations follow the [OpenRocket technical documentation](https://openrocket.info/documentation.html) and Barrowman (1967).
-- Type: [Archivo](https://github.com/Omnibus-Type/Archivo) and [DSEG](https://github.com/keshikan/DSEG), SIL Open Font License.
+See public/validation.txt and public/credits.txt for limits and provenance. The house, representative orchard and aerial texture are location-specific. Review before sharing the project publicly.

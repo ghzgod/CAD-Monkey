@@ -1,0 +1,141 @@
+// Pure yard geometry (no rendering imports): trees, orchard blocks, roofs, solids, collision.
+// Local metres, +X east, +Y north, origin at the front doorway.
+const {hypot,abs,max,min}=Math
+export const yard=[-16,-14,0]
+// Yard trees read off leaf-on (June) and leaf-off (March) imagery. kind: 'conifer' (narrow dark cypress type),
+// 'shade' (broad dark evergreen shade tree). crown and trunk are radii in metres, crownBase the height where
+// the canopy starts. The orchards are separate: see orchardBlocks and orchardAt.
+export const trees=[
+ {x:-3.5,y:-26.5,kind:'conifer',h:13,crown:2.2,trunk:.28,crownBase:1.6},
+ {x:6,y:-23.5,kind:'conifer',h:13,crown:2.2,trunk:.28,crownBase:1.6},
+ {x:15,y:-28.5,kind:'conifer',h:12,crown:2,trunk:.26,crownBase:1.5},
+ {x:26.5,y:37.5,kind:'conifer',h:12,crown:2,trunk:.26,crownBase:1.5},
+ // west edge of the yard
+ {x:-30,y:38,kind:'shade',h:11,crown:5,trunk:.5,crownBase:3},
+ {x:-29,y:30,kind:'shade',h:10,crown:4.6,trunk:.45,crownBase:2.8},
+ {x:-28,y:22,kind:'shade',h:10,crown:4.2,trunk:.42,crownBase:2.6},
+ {x:-28,y:15,kind:'shade',h:8,crown:3.6,trunk:.35,crownBase:2.2},
+ {x:-27,y:8,kind:'shade',h:6,crown:2.8,trunk:.28,crownBase:1.6},
+ // behind the house, around the back lawn
+ {x:-22,y:40.5,kind:'shade',h:11,crown:4.6,trunk:.45,crownBase:3},
+ {x:-14,y:40.5,kind:'shade',h:10,crown:4.2,trunk:.42,crownBase:2.8},
+ {x:-6,y:41,kind:'shade',h:9,crown:3.6,trunk:.38,crownBase:2.6},
+ {x:1.5,y:39,kind:'shade',h:11,crown:4.8,trunk:.48,crownBase:3},
+ {x:8.5,y:40,kind:'shade',h:11,crown:4.4,trunk:.45,crownBase:3},
+ {x:14.5,y:35,kind:'shade',h:10,crown:4.2,trunk:.42,crownBase:2.8},
+ {x:11,y:27,kind:'shade',h:10,crown:4.6,trunk:.45,crownBase:2.8},
+ {x:4.5,y:30,kind:'shade',h:9,crown:3.8,trunk:.4,crownBase:2.6},
+ {x:5,y:23.5,kind:'shade',h:8,crown:3.4,trunk:.35,crownBase:2.4},
+ {x:16,y:23,kind:'shade',h:7,crown:3,trunk:.3,crownBase:2},
+ // south lawn, island and road frontage
+ {x:6,y:-4.5,kind:'shade',h:5,crown:3.5,trunk:.2,crownBase:1},
+ {x:-9,y:-33,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
+ {x:0,y:-34,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
+ {x:10,y:-33.5,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
+ {x:20,y:-27,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
+ {x:-25,y:-37,kind:'shade',h:5,crown:1.8,trunk:.15,crownBase:1}]
+export const firs=trees.filter(t=>t.kind==='conifer').map(t=>[t.x,t.y])
+// Orchard blocks (rows run north to south in every block, lattice x = x0 + sx*i, y = y0 + sy*j).
+// west: tall dense dark rows (walnut type); east and south: small crowns over grass alleys (stone fruit type).
+// holes are the yard, the gravel yard and the road gap; the road gap is handled by the block bounds.
+export const orchardBlocks=[
+ {name:'west',kind:'walnut',x0:-.1,sx:7.25,y0:.7,sy:4.2,bounds:[-262,29.5,-38,150],holes:[[-28,29.5,-38,41]],h:9,crown:2.8,trunk:.3},
+ {name:'east',kind:'stone',x0:46.2,sx:8.5,y0:0,sy:4.5,bounds:[33,227,-38,141],holes:[[33,56,-38,3]],h:4.6,crown:1.9,trunk:.15},
+ {name:'south',kind:'stone',x0:0,sx:7.8,y0:0,sy:4.5,bounds:[-262,262,-262,-48],holes:[],h:4.6,crown:1.9,trunk:.15}]
+export const inBox=(x,y,[x0,x1,y0,y1])=>x>x0&&x<x1&&y>y0&&y<y1
+// the orchard tree nearest to (x,y): {x,y,d,block}, or null when the point is outside every block
+export function orchardAt(x,y){
+ for(const b of orchardBlocks){
+  if(!inBox(x,y,b.bounds)||b.holes.some(h=>inBox(x,y,h)))continue
+  const tx=b.x0+b.sx*Math.round((x-b.x0)/b.sx),ty=b.y0+b.sy*Math.round((y-b.y0)/b.sy)
+  if(!inBox(tx,ty,b.bounds)||b.holes.some(h=>inBox(tx,ty,h)))continue
+  return {x:tx,y:ty,d:hypot(x-tx,y-ty),block:b}
+ }
+ return null
+}
+// Hip roofs [x, y, base z, width, depth, rise], centred at x,y: house wings, upper block, porch, shed.
+export const roofs=[
+ [4.09,8.35,3.76,21.53,18.87,2.58],[12.43,2.84,3.76,10.3,10.36,1.73],[-7.615,8.785,3.75,9.37,18.63,1.42],
+ [-7.65,10.27,6.51,9.3,14.4,1.63],[10.43,8.376,3.667,10.92,7.743,1.306],[6.54,15.6,3.76,19.93,5.03,1.09],
+ [28.3,31.8,2.89,10.4,4.4,1.1]]
+// roof surface height at (x,y) in metres, or -1 when the point is not over a roof
+export function roofAt(x,y){
+ let best=-1
+ for(const [cx,cy,z,w,d,h] of roofs){
+  const u=w/2,v=d/2,dx=abs(x-cx),dy=abs(y-cy)
+  if(dx>u||dy>v)continue
+  best=max(best,z+h*min(u-dx,v-dy)/min(u,v))
+ }
+ return best
+}
+// eave edge segments [[x0,y0,z0],[x1,y1,z1]]: the sides of every hip not buried under a higher roof
+export const eaves=[]
+for(const [cx,cy,z,w,d] of roofs){
+ const u=w/2,v=d/2
+ for(const [a,b] of [[[-u,-v],[u,-v]],[[u,-v],[u,v]],[[u,v],[-u,v]],[[-u,v],[-u,-v]]]){
+  const p=[cx+a[0],cy+a[1],z],q=[cx+b[0],cy+b[1],z]
+  if(roofAt((p[0]+q[0])/2,(p[1]+q[1])/2)>z+.4)continue
+  eaves.push([p,q])
+ }
+}
+// What the monkey and the camera cannot pass through. box: x0..x1, y0..y1 up to top; circle: x, y, r up to top.
+// pad:true marks solids that only matter to the rocket pad (a person can walk under or beside them);
+// tree:true marks trunks (the monkey may climb these).
+export const solids=[
+ {kind:'box',name:'house',x0:-12.3,x1:17.8,y0:-2.2,y1:18.1,top:3.8},
+ {kind:'box',name:'shed',x0:23.6,x1:33,y0:30.1,y1:33.5,top:3.6},
+ {kind:'box',name:'solar array',x0:22.7,x1:33.3,y0:9.1,y1:16.9,top:3.5,pad:true},
+ {kind:'box',name:'rv body',x0:28.98,x1:31.42,y0:-1.15,y1:6.7,top:3.05},
+ {kind:'box',name:'rv air conditioner',x0:29.6,x1:30.8,y0:2.2,y1:3.0,top:3.35},
+ {kind:'box',name:'rv tongue',x0:29.9,x1:30.5,y0:-1.95,y1:-1.0,top:.6},
+ {kind:'box',name:'rv ladder',x0:29.9,x1:30.5,y0:6.7,y1:6.95,top:3.05,ladder:true},
+ ...Array.from({length:6},(_,j)=>({kind:'box',name:'ground rack',x0:38.5,x1:49.7,y0:-14.5+j*.5,y1:-14.5+(j+1)*.5,top:.95+j*.24,z0:j?.95+j*.24-.4:0})),
+ {kind:'box',name:'combiner box',x0:37.4,x1:37.9,y0:-14.4,y1:-14.1,top:1.0},
+ {kind:'box',name:'bench',x0:5.76,x1:7.4,y0:19.62,y1:20.14,top:.95},
+ {kind:'box',name:'bench',x0:8.3,x1:9.94,y0:19.62,y1:20.14,top:.95},
+ {kind:'circle',name:'stool',x:7.85,y:19.93,r:.22,top:.5},
+ {kind:'box',name:'veranda base slab',walk:true,x0:-12.47,x1:16.55,y0:16.98,y1:19.63,top:.18},
+ {kind:'box',name:'veranda stem wall',walk:true,x0:1.65,x1:16.33,y0:16.93,y1:19.6,top:.675},
+ ...[-3.61,4.52,10.87,15.87].map(x=>({kind:'box',name:'pillar',x0:x-.225,x1:x+.225,y0:19.18,y1:19.63,top:3.2})),
+ ...[0,1,2,3].map(i=>({kind:'box',name:'veranda stair',walk:true,x0:2.48,x1:4.26,y0:19.57+i*.29,y1:19.89+i*.29,top:.675-.154*i})),
+ ...[0,1,2,3].map(i=>({kind:'box',name:'front stair',walk:true,x0:-1.8,x1:1.8,y0:-.815-i*.56,y1:.015-i*.56,top:.65-.16*i})),
+ {kind:'box',name:'front porch slab',walk:true,x0:-1.8,x1:1.8,y0:-.4,y1:.4,top:.654},
+ {kind:'circle',name:'porch pot',x:-1.56,y:-.95,r:.27,top:.8},
+ {kind:'circle',name:'porch pot',x:1.56,y:-.95,r:.27,top:.8},
+ {kind:'circle',name:'birdhouse post',x:1.37,y:-.67,r:.05,top:1.75},
+ ...[[16.77,11.66],[17.038,12.181],[16.82,13.239],[17.002,14.92],[16.62,15.44]].map(([x,y])=>({kind:'circle',name:'bed pot',x,y,r:.22,top:.5})),
+ {kind:'box',name:'hedge',x0:3.3,x1:8.0,y0:-.9,y1:-.2,top:.9,soft:true},
+ {kind:'box',name:'bush clump',x0:13.8,x1:16.4,y0:17.4,y1:18.1,top:1,soft:true},
+ {kind:'box',name:'bbq grill',x0:6.35,x1:7.05,y0:18.25,y1:18.85,top:1.2},
+ {kind:'circle',name:'propane tank',x:7.4,y:18.3,r:.16,top:1.15},
+ {kind:'circle',name:'lamp',x:17,y:22,r:.12,top:2.9},
+ {kind:'circle',name:'table',x:-6,y:24,r:1.5,top:.9},
+ {kind:'box',name:'arbor',x0:4.5,x1:7.2,y0:34.3,y1:35.3,top:2.6,pad:true},
+ ...trees.map(t=>({kind:'circle',name:t.kind+' trunk',x:t.x,y:t.y,r:t.trunk,top:t.h,tree:true}))]
+const hit=(s,x,y)=>s.kind==='box'?x>s.x0&&x<s.x1&&y>s.y0&&y<s.y1:hypot(x-s.x,y-s.y)<s.r
+// true when the straight line from a to b passes through a tree, an orchard tree, an outbuilding, the house or its roof
+export function blocked(a,b){
+ const n=Math.ceil(hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/.2)
+ for(let i=1;i<n;i++){
+  const k=i/n,x=a[0]+(b[0]-a[0])*k,y=a[1]+(b[1]-a[1])*k,z=a[2]+(b[2]-a[2])*k
+  if(trees.some(t=>z<t.h&&(t.kind==='conifer'||z>t.crownBase*.5)&&hypot(x-t.x,y-t.y)<t.crown+.9))return true
+  if(solids.some(s=>!s.tree&&!s.pad&&!s.soft&&z<s.top&&z>=(s.z0||0)&&hit(s,x,y)))return true
+  if(z<roofAt(x,y)+.1)return true
+  const o=orchardAt(x,y)
+  if(o&&z<o.block.h&&o.d<o.block.crown+.5)return true
+ }
+ return false
+}
+export function clear(x,y,pad=false){
+ if(abs(x)>125||abs(y)>125||solids.some(s=>!s.tree&&!s.soft&&!s.walk&&!s.z0&&(!s.pad||pad)&&hit(s,x,y)))return false
+ if(pad&&(abs(y+43)<4||y>19.65&&y<21.66&&x>1&&x<11||abs(x-5.85)<1.9&&abs(y-34.83)<1.1))return false
+ if(y>19.9&&y<20.5&&x>5.47&&x<10.14||abs(x-5.85)<.68&&abs(y-34.83)<.36)return false
+ if(trees.some(t=>hypot(x-t.x,y-t.y)<t.trunk+(pad?1.2:.25)))return false
+ const o=abs(y+43)>5&&orchardAt(x,y)
+ if(o&&o.d<(pad?1.32:.29))return false
+ return true
+}
+
+// Paved or bare ground added by the yard build (veranda walk and deck, front porch and steps, small array bed): signed distance, negative inside
+const pbox=(X,Y,x0,x1,y0,y1)=>Math.max(x0-X,X-x1,y0-Y,Y-y1)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,-2.2,2.2,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8))

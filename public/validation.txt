@@ -1,0 +1,35 @@
+CAD Monkey | engineering and play-test notes
+
+This is a recreational prototype. All results are estimates. Do not use the game to assess the safety of a physical launch or a printed component. The giant rocket and its matching virtual propulsion exist only in the game.
+
+Model and print analysis
+
+The source file used for the preset is a 132,791,384-byte binary STL containing 2,655,826 triangles. The full import test reads the original file, welds it and applies the kit-specific assembly. The preset has 27 visible part groups and two ignored backdrop pieces. The cover comes off in the flight layout. Four fins and a nominal 29.2 mm mount are represented. The layout, stations, role assignments and mount clearance are interpreted from this particular kit. They have not been independently measured on an assembled physical model.
+
+The generic importer uses coordinate-axis alignment, near-contact heuristics, axial slices and angular harmonics. Ambiguous meshes, oblique models, nested objects, complex 3MF projects, nonmanifold files or very small parts can need manual correction. Large STL and text reads are chunked. 3MF archives are decompressed in memory. The slicer approximation uses surface areas and a limited wall-volume budget. It does not duplicate a specific slicer toolpath.
+
+Verification
+
+The Node suite passed 17 tests including the supplied binary. The complete raw STL import took 3.29 seconds in one run. The browser checks the full fingerprint and reuses the measured preset on an exact match. A separate generated cone, tube and four-fin case recovered the body and bore radii, fin span, root, tip, thickness and nose length within one percent and the analytical CG and CP within one millimetre. That case alone establishes no error bound on other meshes.
+
+The suite checks atmosphere values, all 19 embedded RASP curve integrals against catalogue totals to 0.5%, an analytical mass and inertia fixture, integrator ballistics, simple fin and flutter identities, file formats, kit metrics, material rerating, seeded flight replay, independent parachute recovery, angular swing, walk controls, roof coverage, giant scaling and flat straight-line stance contacts under one centimetre for three gaits. It does not measure rendered foot slip throughout a turn.
+
+Altitude checks
+
+With the default sample, seed 314159, default weather and original 1× scale, the calculated peak heights above the pad were 673.7 m (F50), 483.6 m (F20) and 433.8 m (F15). With wind disabled, all three cases agreed to within 0.5% with a separately integrated vertical trajectory using the same thrust, atmosphere and drag functions. This checks numerical consistency only. No altitude measurements from a physical flight of this print were available.
+
+Physics limits
+
+The simulation integrates position, velocity, quaternion attitude and angular rates with adaptive steps for ascent. Aerodynamics, material strength, heating and turbulence are approximations. The body rotates under suspension torque and aerodynamic damping. A separate nose and inflating parachute interact through tension links. The landing pose and collapsed fabric are animated. The program does not simulate full cloth dynamics, fracture mechanics or all failure modes. Agreement with the published Barrowman and TN 4197 worked examples, RocketPy within 2%, and independently measured flights has not been established. The game uses a simplified solar-hour model. The scaled clock and burn law above 1× are fictional. Predictions lose accuracy at high speeds and altitudes. The atmosphere table ends at about 85 km geopotential altitude.
+
+Graphics and environment
+
+The WebGPU renderer uses selected pinned Tidewater modules, custom shaders and two shadow passes. It uses a simplified sky and terrain system, not the complete upstream environmental pipeline. The WebGL 2 compatibility view simplifies lighting and weather. Neither route delivers a fully photoreal scene. The rig and its motion clips were authored procedurally in Blender for this game. The fur, contacts, head movement, behaviour, plume and audio timing are approximations. There is no progressive path tracer or on-page companion.
+
+The property is a visual reconstruction from the supplied photos, overhead image, Esri World Imagery and NAIP imagery. The two-level wing, curved drive, garage, panel arrays, outbuilding and orchard were used to align it. The small pool, party decorations and people have been omitted. Street View was inaccessible. The street number and exact dimensions are unverified. The lower solar rack has an estimated centre height of 1.19 m compared with 2.58 m for the carport. Ground elevation is flat. Beyond the home the scenery is representative. No real launch permission or suitability is implied.
+
+Browser run
+
+The WebGPU Chromium test ran from /cad-monkey/ without page errors or HTTP failures. It dropped the original STL, returned to the model, switched filament and layouts, opened the motor list, walked and moved the pad, visited the garage, checked the patio's 180-degree reversal, cycled all three cameras, verified early-release and Escape cancellation, reset during the countdown, completed a pointer launch and a 66× keyboard launch with parachute recovery, checked the flight log and reopened the sample. It exercised both themes and a 390 px viewport. The garage camera height and local details received a subsequent visual pass.
+
+The revised browser test took 7.05 s to identify and load the supplied model from the original upload. The launch threshold is 3.00 s. The observed flight-screen transition was 3.01 s on the software adapter during the revised field test. At a native 1920 × 1080 render size the cloud SwiftShader adapter averaged 9984.65 ms/frame (0.10 fps) over four completed frames. This does not meet the 60 fps target. No recent laptop GPU was available for comparison. Normal software mode reduces render resolution. During walking on the software adapter the game further reduces scene complexity, shading and resolution. Full quality returns when movement stops. Rendered monkey behaviour, smoke shape and effect lifetimes were not exhaustively tested.

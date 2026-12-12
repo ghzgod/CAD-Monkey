@@ -1,0 +1,226 @@
+import { Texture } from '../../../engine/gpu/Texture.js';
+import { generateMipmaps } from '../../../engine/gpu/Mipmaps.js';
+import { ShaderModule } from '../../../engine/gpu/Shader.js';
+import { commonModule } from '../../../engine/render/wgsl/common.js';
+
+// Ground data of the launch yard:
+//   area.jpg      the area orthophoto (farmland, orchards, roads), 2100 m square, seen beyond the yard
+//   brushed_concrete the drive, path and patio surface
+//   ground/*         ambientCG Grass004 (albedo, normal, roughness) and Poly Haven grass_path_2 (soil)
+export const AERIAL = { near: 2100, far: 16800 };
+
+let loaded = null;
+
+async function decode( url ) {
+
+	const r = await fetch( url );
+	if ( ! r.ok ) throw new Error( `${ url }: ${ r.status }` );
+	return createImageBitmap( await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } );
+
+}
+
+function pixels( bmp, w = bmp.width, h = bmp.height ) {
+
+	const c = new OffscreenCanvas( w, h );
+	const g = c.getContext( '2d', { willReadFrequently: true } );
+	g.imageSmoothingQuality = 'high';
+	g.drawImage( bmp, 0, 0, w, h );
+	return g.getImageData( 0, 0, w, h ).data;
+
+}
+
+function makeTexture( label, w, h, data, sampler ) {
+
+	const t = new Texture( { label, width: w, height: h, format: 'rgba8unorm', mips: true, usage: [ 'sample', 'copyDst' ], ...( sampler ? { sampler } : {} ), data: new Uint8Array( data.buffer, data.byteOffset, data.byteLength ) } );
+	t.getGPU();
+	generateMipmaps( t );
+	return t;
+
+}
+
+// Fetch and decode every captured asset once. Resolves { near, concrete, grass, norms, soil, trees }.
+export function loadAerial( base = ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'field' ) {
+
+	if ( loaded ) return loaded;
+	loaded = ( async () => {
+
+		const root = ( import.meta.env && import.meta.env.BASE_URL ) || '/';
+		const [ lo, cc, gc, gr, gn, sc, sn, tA, tH, tMeta ] = await Promise.all( [
+			decode( `${ root }area.jpg` ), decode( `${ root }brushed_concrete.jpg` ),
+			decode( `${ base }/ground/grass_color.jpg` ), decode( `${ base }/ground/grass_rough.jpg` ), decode( `${ base }/ground/grass_normal.jpg` ),
+			decode( `${ base }/ground/soil_color.jpg` ), decode( `${ base }/ground/soil_normal.jpg` ),
+			decode( `${ base }/trees/trees_albedo.jpg` ), decode( `${ base }/trees/trees_hint.png` ), fetch( `${ base }/trees/trees.json` ).then( ( r ) => r.json() ),
+		] );
+
+		const near = makeTexture( 'aerialNear', lo.width, lo.height, pixels( lo ), 'linearRepeat' );
+		const concrete = makeTexture( 'groundConcrete', cc.width, cc.height, pixels( cc ), 'linearRepeat' );
+
+		// grass albedo (rgb) + roughness (a)
+		const S = gc.width;
+		const col = pixels( gc ), rou = pixels( gr, S, S ), gnor = pixels( gn, S, S ), snor = pixels( sn, S, S );
+		const ga = new Uint8Array( S * S * 4 );
+		for ( let i = 0; i < S * S; i ++ ) { ga[ i * 4 ] = col[ i * 4 ]; ga[ i * 4 + 1 ] = col[ i * 4 + 1 ]; ga[ i * 4 + 2 ] = col[ i * 4 + 2 ]; ga[ i * 4 + 3 ] = rou[ i * 4 ]; }
+		// grass normal xy (rg) and soil normal xy (ba)
+		const nn = new Uint8Array( S * S * 4 );
+		for ( let i = 0; i < S * S; i ++ ) { nn[ i * 4 ] = gnor[ i * 4 ]; nn[ i * 4 + 1 ] = gnor[ i * 4 + 1 ]; nn[ i * 4 + 2 ] = snor[ i * 4 ]; nn[ i * 4 + 3 ] = snor[ i * 4 + 1 ]; }
+		const grass = makeTexture( 'groundGrass', S, S, ga, 'aniso4Repeat' );
+		const norms = makeTexture( 'groundNormals', S, S, nn, 'aniso4Repeat' );
+		const soil = makeTexture( 'groundSoil', S, S, pixels( sc, S, S ), 'aniso4Repeat' );
+
+		// generated tree impostor atlas: albedo (rgb), hint (r,g = normal xy, b = coverage)
+		const trees = { albedo: makeTexture( 'treeAlbedo', tA.width, tA.height, pixels( tA ), 'linearClamp' ), hint: makeTexture( 'treeHint', tH.width, tH.height, pixels( tH ), 'linearClamp' ), meta: tMeta };
+
+		return { near, concrete, grass, norms, soil, trees };
+
+	} )();
+	return loaded;
+
+}
+
+const AERIAL_WGSL = /* wgsl */`
+// image centre in world metres: the doorway origin sits at uv ( .5418, .4807 ) of the photograph
+const AERIAL_CENTRE: vec2f = vec2f( -87.7, 40.5 );
+const LAWN_LINEAR: vec3f = vec3f( 0.062, 0.118, 0.030 );
+
+fn terFarmland( xz: vec2f, lod: f32 ) -> vec3f {
+	let n = textureSampleLevel( terrainAerialNearTex, smpLinearRepeat, ( xz - AERIAL_CENTRE ) / ${ AERIAL.near.toFixed( 1 ) } + 0.5, lod ).rgb;
+	let f = textureSampleLevel( terrainAerialNearTex, smpLinearRepeat, ( xz - AERIAL_CENTRE ) / ${ AERIAL.far.toFixed( 1 ) } + 0.5, lod ).rgb;
+	let dq = abs( xz - AERIAL_CENTRE );
+	let wf = smoothstep( 650.0, 1000.0, max( dq.x, dq.y ) );
+	return pow( mix( n, f, wf ), vec3f( 2.2 ) );
+}
+
+// lawn in the yard, the photograph beyond (blended by range and by viewer altitude)
+fn terAerialMix( xz: vec2f, lod: f32 ) -> vec3f {
+	let farm = terFarmland( xz, lod );
+	let range = length( xz - frame.cameraPos.xz );
+	let alt = max( frame.cameraPos.y, 0.0 );
+	let k = max( smoothstep( 110.0, 260.0, range ), smoothstep( 40.0, 160.0, alt ) );
+	let lawn = LAWN_LINEAR * ( 0.85 + 0.3 * clamp( dot( farm, vec3f( 0.33 ) ) / 0.1, 0.0, 1.5 ) );
+	return mix( lawn, farm, k );
+}
+
+fn terAerial( xz: vec2f ) -> vec3f {
+	return terAerialMix( xz, 1.0 );
+}
+
+fn terAerialLod( xz: vec2f, lod: f32 ) -> vec3f {
+	return terAerialMix( xz, lod );
+}
+
+// flat features of the yard (same shapes as decals.js; X east, Y north = -z)
+fn decBox( p: vec2f, x0: f32, x1: f32, y0: f32, y1: f32 ) -> f32 {
+	return max( max( x0 - p.x, p.x - x1 ), max( y0 - p.y, p.y - y1 ) );
+}
+fn decRing( p: vec2f, c: vec2f, R: f32, w: f32 ) -> f32 {
+	return abs( length( p - c ) - R ) - w;
+}
+fn decConcrete( p: vec2f ) -> f32 {
+	var d = max( max( decRing( p, vec2f( 3.7, -32.3 ), 19.4, 2.2 ), p.x - 3.7 ), max( -39.5 - p.y, p.y + 12.2 ) );
+	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.2 ), 14.5 - p.x ), p.y + 7.0 ) );
+	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
+	d = min( d, decBox( p, 1.8, 14.6, -16.9, -12.7 ) );
+	d = min( d, decBox( p, -0.75, 1.75, -13.5, 1.0 ) );
+	return d;
+}
+// ground with the yard's flat features painted on: rgb = colour (linear), a = coverage
+fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
+	let p = vec2f( xz.x, -xz.y );
+	let aa = max( fwidth( p.x ) + fwidth( p.y ), 0.004 );
+	var c = ground;
+	var cover = 0.0;
+	// green turf, read off the aerial: west strip, south lawn, island inside the drive loop, back lawn
+	let lw = min( min( decBox( p, -26.0, -9.0, -37.0, 8.0 ), decBox( p, -12.0, 24.0, -38.0, -12.5 ) ), min( decBox( p, 3.5, 17.5, -13.0, 0.5 ), decBox( p, -23.0, 2.0, 19.5, 40.0 ) ) );
+	let turf = pow( vec3f( 0.20, 0.33, 0.12 ), vec3f( 2.2 ) ) * ( 0.9 + 0.2 * hash21( floor( p * 3.0 ) ) );
+	c = mix( c, turf, ( 1.0 - smoothstep( -0.8, 1.2, lw ) ) * 0.85 );
+	// the county road is only painted where the mapped road runs: it ends at x = 233 in the east and hands over to the town ribbon past x = -330 in the west
+	let rdOff = 100.0 * ( 1.0 - smoothstep( -334.0, -330.0, p.x ) * ( 1.0 - smoothstep( 233.4, 235.0, p.x ) ) );
+	let gr = min( abs( p.y + 43.0 ) - 4.2 + rdOff, decBox( p, 26.0, 32.5, -43.0, 11.0 ) );
+	let gk = 1.0 - smoothstep( -aa, aa, min( gr, decBox( p, 37.2, 51.2, -16.2, -9.8 ) ) );
+	let gravel = pow( vec3f( 0.52, 0.49, 0.42 ), vec3f( 2.2 ) ) * ( 0.88 + 0.2 * hash21( floor( p * 9.0 ) ) );
+	c = mix( c, gravel + ground * 0.12, gk );
+	let dirtK = 1.0 - smoothstep( -aa, aa, decBox( p, 37.2, 51.2, -16.2, -9.8 ) );
+	c = mix( c, pow( vec3f( 0.42, 0.33, 0.24 ), vec3f( 2.2 ) ) * ( 0.8 + 0.4 * hash21( floor( p * 5.0 ) ) ), dirtK * 0.75 );
+	cover = max( cover, gk );
+	let ar = abs( p.y + 43.0 ) - 3.5 + rdOff;
+	let ak = 1.0 - smoothstep( -aa, aa, ar );
+	let asphalt = pow( vec3f( 0.47, 0.46, 0.43 ), vec3f( 2.2 ) ) * ( 0.9 + 0.2 * hash21( floor( p * 22.0 ) ) );
+	c = mix( c, asphalt, ak );
+	cover = max( cover, ak );
+	let cr = decConcrete( p );
+	let ck = 1.0 - smoothstep( -aa, aa, cr );
+	let paved = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz * 0.31 ).rgb, vec3f( 2.2 ) );
+	let joint = 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 0.03, abs( fract( p.y * 0.25 ) - 0.5 ) - 0.49 ) );
+	let conc = ( pow( vec3f( 0.39, 0.405, 0.41 ), vec3f( 2.2 ) ) + paved * 0.4 ) * joint * 0.9;
+	c = mix( c, conc, ck );
+	cover = max( cover, ck );
+	let pr = decBox( p, 17.15, 30.7, 7.72, 18.6 );
+	let pk = 1.0 - smoothstep( -aa, aa, pr );
+	let edge = 17.55 - 0.014 * pow( p.y - 10.7, 2.0 ) - 0.208 * pow( max( 0.0, p.y - 16.85 ), 2.0 );
+	let stone = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz * 0.32 ).rgb, vec3f( 2.2 ) );
+	let pale = pow( vec3f( 0.496, 0.488, 0.459 ), vec3f( 2.2 ) ) + stone * 0.22;
+	let dark = pow( vec3f( 0.194, 0.205, 0.211 ), vec3f( 2.2 ) ) + stone * 0.16;
+	c = mix( c, select( dark, pale, p.x < edge + 1.49 ), pk );
+	cover = max( cover, pk );
+	return vec4f( c, cover );
+}
+
+// the photoscanned ground sets: returns albedo (linear) and roughness in a; normals via terGroundNormal
+fn terGrassTex( uv: vec2f ) -> vec4f {
+	let t = textureSample( terrainGrassTex, smpAniso4Repeat, uv );
+	return vec4f( pow( t.rgb, vec3f( 2.2 ) ), t.a );
+}
+fn terSoilTex( uv: vec2f ) -> vec3f {
+	return pow( textureSample( terrainSoilTex, smpAniso4Repeat, uv ).rgb, vec3f( 2.2 ) );
+}
+// tangent-space xy of the grass (xy) and soil (zw) normal maps, in [-1, 1]
+fn terGroundNormals( uvGrass: vec2f, uvSoil: vec2f ) -> vec4f {
+	let a = textureSample( terrainGroundNormTex, smpAniso4Repeat, uvGrass ).rg;
+	let b = textureSample( terrainGroundNormTex, smpAniso4Repeat, uvSoil ).ba;
+	return vec4f( a * 2.0 - 1.0, b * 2.0 - 1.0 );
+}
+`;
+
+let mod = null;
+export function aerialModule() {
+
+	if ( mod ) return mod;
+	if ( ! loaded ) throw new Error( 'loadAerial() must resolve before the terrain is built' );
+	const d = loaded.__value;
+	mod = new ShaderModule( {
+		name: 'terrainAerial',
+		deps: [ commonModule ],
+		bindings: {
+			terrainAerialNearTex: { texture: d.near },
+			terrainConcreteTex: { texture: d.concrete },
+			terrainGrassTex: { texture: d.grass },
+			terrainGroundNormTex: { texture: d.norms },
+			terrainSoilTex: { texture: d.soil },
+		},
+		code: AERIAL_WGSL,
+	} );
+	return mod;
+
+}
+
+export async function prepareAerial() {
+
+	const d = await loadAerial();
+	loaded.__value = d;
+	return d;
+
+}
+
+// tree and shrub sites read off the near orthophoto (valid after prepareAerial())
+export function getAerialSites() {
+
+	return { trees: [], shrubs: [] };
+
+}
+
+// the generated tree impostor atlas ( { albedo, hint, meta } ), once loadAerial() has resolved
+export function getAerialTrees() {
+
+	return loaded && loaded.__value ? loaded.__value.trees : null;
+
+}

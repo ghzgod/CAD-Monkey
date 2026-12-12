@@ -1,0 +1,568 @@
+import {hipShape} from './roof.js'
+// Local metres, +X east, +Y north, doorway origin. Approximate dimensions from
+// reference photos, supplied aerial and Esri World Imagery, checked against NAIP.
+import {block,T,S,R,rx,ry,align} from './renderer.js'
+import {lathe,prism,smoothLathe,extrude,loft,leaf} from './shapes.js'
+const {cos,sin,PI,hypot,abs,max,min}=Math
+export * from './yard_geo.js'
+import {trees,firs,orchardBlocks,roofs,inBox} from './yard_geo.js'
+const TAUc=Math.PI*2
+const lowBall=smoothLathe(Array.from({length:13},(_,i)=>[sin(PI*i/12),-cos(PI*i/12)]),28)
+const stick=smoothLathe([[0,0,1],[1,0,1],[.7,1,1],[0,1,1]],10)
+const rod=smoothLathe([[0,0,1],[1,0,1],[1,1,1],[0,1,1]],28)
+const leafG=leaf(false),bladeG=leaf(true)
+const potG=smoothLathe([[0,0,1],[.1,0,1],[.14,.012],[.185,.18],[.207,.26],[.216,.285],[.224,.3],[.222,.315],[.212,.323],[.2,.32],[.192,.306,1],[.18,.285,1],[.165,.25,1]],40)
+const soilG=smoothLathe([[0,.268,1],[.1,.265],[.17,.255],[.176,.24,1],[0,.24,1]],28)
+const sq=(h,z)=>Array.from({length:48},(_,i)=>{const a=TAUc*i/48,c=cos(a),s2=sin(a);return [h*Math.sign(c)*Math.pow(Math.abs(c),.25),h*Math.sign(s2)*Math.pow(Math.abs(s2),.25),z]})
+const planterG=loft([sq(.15,0),sq(.165,.02),sq(.215,.4),sq(.225,.425),sq(.215,.45)],40)
+const stoolG=smoothLathe([[0,0,1],[.15,0,1],[.185,.06],[.215,.22],[.185,.4],[.15,.46,1],[0,.46,1]],40)
+const tyreG=smoothLathe([[.2,-.1,1],[.3,-.105],[.35,-.085],[.372,-.04],[.378,0],[.372,.04],[.35,.085],[.3,.105],[.2,.1,1]],36)
+const rimG=smoothLathe([[0,.02,1],[.06,.026],[.12,.006],[.205,0,1],[.205,-.02,1],[0,-.02,1]],32)
+const M90=T().set(0,0,1,0,1,0,0,0,0,1,0,0,0,0,0,1)
+const wellG=smoothLathe([[0,0,1],[.5,0,1],[.5,.04,1],[0,.04,1]],32)
+const tankG=smoothLathe([[0,0,1],[.13,0,1],[.15,.03],[.15,.32],[.12,.4],[.05,.44],[.04,.47,1],[0,.47,1]],24)
+export function site(){
+ const fixed=[],orchard=[]
+ let seed=414
+ const rnd=()=>{seed=Math.imul(seed,1664525)+1013904223|0;return (seed>>>0)/4294967296}
+ const draw=(p,matrix,color,kind=0)=>fixed.push({p,matrix,color,kind,far:true})
+ const cube=(x,y,z,w,d,h,c,k)=>draw(block,T(x,y,z).multiply(S(w,d,h)),c,k??(c===white||c==='#f1ead2'?17:c===plaster?10:c===wood?11:c===stone?14:0))
+ const line=(p,q,r,c)=>draw(stick,align(p,q,r),c,c===white||c==='#f1ead2'?17:0)
+ const brick='#b57156',plaster='#cdb89e',wood='#573b2d',roof='#514941',glass='#26333a',stone='#bcb6a6',trim='#42342e',white='#e9e5d7'
+ const TAU=PI*2
+ const tint=(c,f)=>'#'+[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round(parseInt(c.slice(i,i+2),16)*f))).toString(16).padStart(2,'0')).join('')
+ // One leaf blade: base at (x,y,z), azimuth az of its lean, tilt from vertical, roll about its own axis
+ const leafAt=(x,y,z,az,tilt,roll,len,wid,c,g=leafG)=>draw(g,T(x,y,z).multiply(R(az)).multiply(rx(tilt)).multiply(R(roll)).multiply(S(wid,wid,len)),c,18)
+ // Soft foliage mass: a dark smooth core inside a shell of leaves, irregular silhouette, sun-lit on top
+ const oval=(x,y,z,a,b,c,color)=>{
+  const r=(a+b+c)/3
+  draw(lowBall,T(x,y,z).multiply(S(a*.9,b*.9,c*.9)),tint(color,.5),0)
+  if(r<.12)return
+  const ls=Math.min(.2,Math.max(.07,.75*r)),count=Math.min(r<.3?28:200,Math.round(12.6*r*r/(ls*ls*.3)))
+  for(let i=0;i<count;i++){
+   const u=rnd()*1.3-.3,th=rnd()*TAU,rr=Math.sqrt(1-u*u),d=[rr*cos(th),rr*sin(th),u]
+   const nx=d[0]/a,ny=d[1]/b,nz=d[2]/c,nl=hypot(nx,ny,nz),len=ls*(.75+.5*rnd())
+   leafAt(x+a*d[0]*.93,y+b*d[1]*.93,z+c*d[2]*.93,Math.atan2(nx,-ny),Math.acos(Math.max(-1,Math.min(1,nz/nl))),rnd()*TAU,len,len*.6,tint(color,.78+.45*(.5*u+rnd()*.35)))
+  }
+ }
+ // A rosette or tuft: leaves fanning from one base point
+ const tuft=(x,y,z,n,len,c,g=leafG,spread=1.15,wid=.5)=>{
+  for(let i=0;i<n;i++){
+   const k=i/n,az=i*2.39996,tilt=.12+spread*Math.pow(k,.8)*.8+rnd()*.12,l=len*(.65+.5*(1-k*.4)*rnd()+.35*(1-k))
+   leafAt(x+cos(az)*.01,y+sin(az)*.01,z,az+PI,tilt,rnd()*.5,l,l*wid,tint(c,.8+.4*rnd()),g)
+  }
+ }
+ const flower=(x,y,z,r,c)=>draw(lowBall,T(x,y,z).multiply(S(r,r,r*.8)),c,21)
+ // A smooth terracotta or painted pot with a rolled rim, real soil and a leafy plant
+ const pot=(x,y,z,s,c,leafc='#466037',n=46,flowers=null)=>{
+  draw(potG,T(x,y,z).multiply(S(s,s,s)),c,21)
+  draw(soilG,T(x,y,z).multiply(S(s,s,s)),'#3b2c20',0)
+  tuft(x,y,z+.25*s,n,.3*s,leafc,leafG,1.0,.42)
+  if(flowers)for(let i=0;i<7;i++){const a=rnd()*TAU,r=.02+rnd()*.14*s;flower(x+cos(a)*r*1.5,y+sin(a)*r*1.5,z+(.36+rnd()*.14)*s,.028*s+.012,flowers[i%flowers.length])}
+ }
+ function hip(x,y,z,w,d,h){
+  const u=w/2,v=d/2,{p,edges}=hipShape(w,d,h)
+  draw(new Float32Array(p),T(x,y,z),roof,7)
+  cube(x,y,z-.14,w,d,.14,wood)
+  cube(x,y,z-.19,w-.036,d-.036,.05,trim)
+  for(const sign of [-1,1]){
+   line([x-u,y+sign*v,z-.018],[x+u,y+sign*v,z-.018],.052,'#463630')
+   line([x+sign*u,y-v,z-.018],[x+sign*u,y+v,z-.018],.052,'#463630')
+  }
+  for(const [a,b] of edges)line([x+a[0],y+a[1],z+a[2]],[x+b[0],y+b[1],z+b[2]],.075,trim)
+ }
+ function windowAt(x,y,z,w,h,ang=0,k=h<1.6?12:8){
+  const base=T(x,y,z).multiply(R(ang))
+  const slab=(d,a,b,c,k=0)=>draw(block,base.clone().multiply(T(0,-d,0)).multiply(S(a,.052,b)),c,k)
+  slab(.01,w+.115,h+.085,trim);slab(.047,w,h,glass,k)
+  if(w>1)slab(.08,.034,h,wood)
+  if(k===13)draw(block,base.clone().multiply(T(0,-.077,h*.43)).multiply(S(w,.044,.033)),trim)
+  draw(block,base.clone().multiply(T(0,-.08,-.08)).multiply(S(w+.16,.18,.09)),wood)
+ }
+ // Split-level west wing and low centre, recessed entry, garage facing east.
+ cube(1.065,8.85,0,25.63,16.3,3.54,plaster)
+ cube(-5.09,7.36,0,6.99,14.7,3.65,brick,6)
+ cube(5.15,7.1,0,7.12,14.2,3.65,brick,6)
+ cube(-9.73,1.277,0,2.33,1.22,1.12,brick,6)
+ cube(-11.81,3.14,0,.26,4.93,1.12,brick,6)
+ cube(-11.67,.76,0,.6,.48,3.68,brick,6)
+ cube(12.5,2.95,0,8.8,9.3,3.7,plaster)
+ cube(12.54,-1.695,0,8.96,.14,1.08,brick,6)
+ for(let x of [8.14,16.94])cube(x,-1.61,0,.38,.38,3.7,brick,6)
+ hip(...roofs[0])
+ hip(...roofs[1])
+ hip(...roofs[2])
+ cube(-7.625,10.28,3.45,8.25,12.9,2.99,plaster)
+ hip(...roofs[3])
+ for(const x of [-9.9,-6])windowAt(x,3.82,4.59,1.35,1.31)
+ for(const y of [5.4,8.3,14.78])windowAt(-11.44,y,4.55,1.35,1.3,-PI/2)
+ for(const y of [4,13.8])windowAt(-11.8,y,1.23,1.64,1.24,-PI/2)
+ for(const [x,y,z] of [[-11.36,11.9,7.59],[-3.63,6.7,8.13]]){
+  cube(x,y,3.27,.91,.96,z-3.27,plaster)
+  cube(x,y,z,.82,1.03,.12,stone);line([x,y,z],[x,y,z+.45],.17,trim)
+  cube(x,y,z+.45,.49,.5,.08,trim)
+ }
+ for(let i=0;i<8;i++)windowAt(-7.93+i*.794,-.026,.87,.61,2.32)
+ for(let i=0;i<5;i++)windowAt(2.64+i*1.1,-.04,.87,.86,2.32)
+ for(const x of [10.55,14.35])windowAt(x,-1.72,1.08,.96,2.09,0,13)
+ windowAt(-9.75,.69,1.69,1.88,1.27)
+ // Brick soldier courses, sills, scuppers, and front roof skylight.
+ for(const [x,y,z,w] of [[-5.06,-.035,.74,6.96],[4.87,-.035,.74,6.48],[-10.67,.62,1.075,4.2],[12.52,-1.77,1.047,8.77]]){
+  cube(x,y,z,w,.16,.135,brick,6)
+  cube(x,y-.071,z+.13,w,.058,.022,'#c7af91')
+ }
+ for(const [x,y,z] of [[-11.35,.43,3.72],[-8.55,-.15,3.72],[8.02,-1.85,3.72],[16.77,-1.85,3.72],[-11.18,4.03,6.51],[-11.18,16.62,6.51]]){
+  const b=z>5?3.72:.13
+  line([x,y,b],[x,y,z],.05,'#725248')
+  line([x,y,b],[x,y-.22,b-.07],.053,'#765547')
+ }
+ draw(lowBall,T(.42,3.06,4.71).multiply(rx(.23)).multiply(S(.57,.71,.18)),'#efeee3')
+ line([-7.64,10.74,7.87],[-7.64,10.74,10.8],.011,'#53463a')
+ for(let z of [10.62,10.76])line([-7.96,10.74,z],[-7.32,10.74,z],.012,trim)
+ // Front door stiles, raised timber panels, brass levers and sidelights.
+ cube(0,-.005,0,3.26,.08,3.45,trim)
+ for(const sign of [-1,1]){
+  const x=.53*sign
+  cube(x,-.067,.63,1.02,.08,2.46,'#995d3a',11)
+  for(const j of [-.238,.238])for(const z of [.77,1.98]){
+   cube(x+j,-.127,z,.416,.05,1,'#54341e',11);cube(x+j,-.17,z+.04,.337,.04,.913,'#995d35',11)
+  }
+  line([sign*.092,-.198,1.39],[sign*.092,-.198,1.81],.024,'#e0b569')
+  windowAt(sign*1.35,-.061,.67,.34,2.43)
+  cube(sign*1.34,-.063,.59,.49,.032,2.56,'#dcd7c2')
+  for(const z of [1.39,1.79])draw(lowBall,T(sign*.092,-.198,z).multiply(S(.045,.044,.061)),'#c09447')
+  const X=sign*1.78
+  cube(X,-.12,2.36,.15,.13,.31,trim)
+  line([X,-.12,2.68],[X,-.36,2.74],.023,trim)
+  draw(rod,T(X,-.32,2.28).multiply(S(.102,.102,.33)),'#e1ce94')
+  for(const z of [2.26,2.59])draw(rod,T(X,-.32,z).multiply(S(.128,.128,.045)),trim)
+  for(let i=0;i<4;i++){const a=i*PI/2;cube(X+.101*cos(a),-.32+.101*sin(a),2.29,.019,.019,.34,trim)}
+  line([X,-.32,2.59],[X,-.32,2.78],.065,trim)
+  cube(sign*1.69,-.08,.66,.16,.14,2.91,brick,6)
+ 
+ }
+ for(let i=0;i<4;i++)cube(0,-.4-i*.56,0,3.6,.83,.65-.16*i,stone)
+ cube(0,-.44,.654,1.44,.59,.018,'#292929')
+ // Birdhouse by the steps and garden hose.
+ line([1.37,-.67,.55],[1.37,-.67,1.55],.024,white)
+ draw(smoothLathe([[0,0,1],[.11,0,1],[.113,.02],[.11,.2,1],[0,.2,1]],28),T(1.37,-.67,1.53),white,20)
+ draw(smoothLathe([[0,.17,1],[.03,.15],[.17,.01],[.175,0,1],[0,0,1]],28),T(1.37,-.67,1.73),'#8c5a3c',0)
+ draw(lowBall,T(1.37,-.775,1.66).multiply(S(.032,.02,.04)),'#1b1713',0)
+ for(let i=0;i<42;i++){
+  const p=t=>[2.26+.49*cos(t*.33),-.75+.33*sin(t*.33),.044+t*.0009]
+  line(p(i),p(i+1),.012,'#296963')
+ }
+ line([2.31,-.07,.39],[2.28,-.43,.06],.018,'#296963')
+ for(let side of [-1,1]){
+  pot(side*1.56,-.95,.49,1.15,'#a85a3e','#4f7a3a',70,['#f4efe6','#fffaf0'])
+ }
+ // East elevation: two recessed overhead doors, wide brick return and
+ // two offset stucco bays. All dimensions in metres from the photo ratios.
+ for(const y of [.51,4.652]){
+  cube(16.989,y,0,.158,3.786,2.757,'#c7bfad',17)
+  for(let j=0;j<5;j++){
+   cube(17.093,y,.051+j*.53,.088,3.656,.527,'#fdf7df',17)
+   if(j<4)for(let q=0;q<4;q++){
+    const Y=y-1.366+q*.91
+    cube(17.146,Y,.104+j*.53,.02,.804,.409,'#dfd9c7',17)
+    cube(17.161,Y,.125+j*.53,.025,.775,.366,'#f2ebd8',17)
+   }
+  }
+  for(const sign of [-1,1])cube(17.175,y+sign*1.854,0,.108,.073,2.749,'#d7cfae')
+  cube(17.163,y,2.714,.123,3.835,.067,'#ded4bd',17)
+ }
+ for(const [Y,W] of [[-1.62,.455],[2.58,.503],[7.085,1.107]])cube(17.041,Y,0,.476,W,3.584,brick,16)
+ cube(17.332,2.58,2.987,.11,.21,.36,'#41352b')
+ cube(17.409,2.58,3.016,.1,.181,.235,'#dac6a0')
+ cube(14.364,9.457,0,1.382,3.864,3.495,'#c9b195',10)
+ hip(...roofs[4])
+ for(const [X,Y,Z,W,H] of [[15.062,10.684,2.172,.718,.984],[13.899,15.78,1.724,1.574,1.475]]){
+  windowAt(X,Y,Z,W,H,PI/2,W<1?12:8)
+  cube(X+.089,Y,Z,.043,.039,H,trim)
+ }
+ for(let y of [12.122,14.4,16.391]){
+  cube(13.917,y,.219,.045,.434,.164,'#302d26')
+  for(let n=0;n<3;n++)cube(13.948,y,.237+.05*n,.028,.42,.015,'#8e7962')
+ }
+ // Red paved utility alcove and wheelie bins
+ cube(16.209,9.093,.005,2.72,2.974,.043,brick,6)
+ for(let [x,y,w,h,body] of [[15.663,8.371,.774,1.228,'#282b2a'],[16.236,8.96,.707,1.165,'#515961'],[15.761,10.112,.483,.759,'#757975']]){
+  cube(x,y,.136,w*.95,w,h-.119,body)
+  for(const s of [-1,1])line([x-w*.36,y+s*w*.45,.173],[x-w*.36,y+s*w*.55,.173],.132,'#151616')
+  cube(x,y,h-.024,w*1.08,w*1.09,.076,'#393e40')
+  draw(lowBall,T(x,y,h+.046).multiply(S(.506*w,.52*w,.108)),body)
+  for(let j of [-1,1])cube(x+.489*w,y+j*w*.308,.18,.029,.03,h*.72,body)
+  cube(x+.496*w,y,h*.742,.03,w*.42,.098,'#373b3a')
+  cube(x+.524*w,y,h*.758,.023,w*.259,.031,'#a8a398')
+ }
+ // White garden chair and low stool at the end of the garage
+ const chair=[17.694,7.432]
+ for(const [x,y,w,h] of [[...chair,.561,.465],[17.654,6.949,.304,.415]]){
+  cube(x,y,h,w,w,.053,white,17)
+  for(let i of [-1,1])for(let j of [-1,1])line([x+i*w*.491,y+j*w*.47,.019],[x+i*w*.37,y+j*w*.376,h+.02],.026,white)
+ }
+ for(let i=-4;i<=4;i++)line([17.443,7.432+i*.057,.488],[17.351,7.432+i*.061,.947-.007*i*i],.019,white)
+ for(let i=-4;i<4;i++)line([17.35,7.432+i*.061,.947-.007*i*i],[17.35,7.432+(i+1)*.061,.947-.007*(i+1)**2],.028,white)
+ for(let i of [-1,1]){
+  const y=7.432+i*.266
+  line([17.423,y,.719],[17.894,y,.68],.029,white)
+  line([17.894,y,.68],[17.913,y,.463],.026,white)
+ }
+ // Curved masonry edging, river stones, planters and low silvery foliage
+ const edging=y=>17.55-.014*(y-10.7)**2-1.04*Math.max(0,y-16.85)**2/5
+ const pebble=(x,y,z,w,h,d,c)=>draw(lowBall,T(x,y,z).multiply(S(w,h,d)),c)
+ for(let j=0;j<30;j++){
+  const y=10.72+j*.281,x=edging(y),angle=-Math.atan((edging(y+.07)-edging(y-.07))/.14)
+  const piece=(z,d,h,c)=>draw(block,T(x,y,z).multiply(R(angle)).multiply(S(d,.281/cos(angle)-.008,h)),c,14)
+  piece(.01,.172,.155,['#867359','#6b5947','#867961','#756343'][j%4])
+  piece(.165,.178,.075,'#a28b70')
+  cube((13.763+x)/2,y,.003,x-13.763,.295,.116,'#65563f')
+  for(let n=0;n<3;n++)pebble(x-.219-rnd()*.853,y+rnd()*.16,.178,.093+rnd()*.089,.093,.065+rnd()*.132,['#ad8258','#b6ab96','#867564','#b9ac8e'][j%4])
+  if(j>15||j<5)for(let a=0;a<5;a++){
+   const h=.126+rnd()*.206
+   oval(x-.368-rnd()*.885,y+rnd()*.434,.191+h*.79,.191,.262,h,j>17?'#829283':'#4c632f')
+  }
+ }
+ for(const [x,y,c] of [[16.77,11.66,white],[17.038,12.181,'#ba7455'],[16.82,13.239,'#985440'],[17.002,14.92,white],[16.62,15.44,'#a45e37']]){
+  pot(x,y,.197,1,c===white?'#ece6d6':c,'#486a3a',50,rnd()<.5?['#e86d8d','#f2c1cf']:null)
+ }
+ for(let j=0;j<16;j++)oval(14.469+rnd()*.888,17.432+rnd()*.55,.37+rnd()*1.374,.433,.378,.663,'#2e492b')
+ // Side service door, timber steps, utility cabinet and clothes line
+ cube(-11.79,8.75,.59,.1,1.12,2.36,'#ded9bf')
+ windowAt(-11.51,8.75,1.58,.78,1.11,-PI/2,8)
+ for(let i=0;i<4;i++)cube(-11.57-i*.294,8.75,0,.305,1.39,.61-i*.152,wood)
+ for(let dir of [-1,1]){
+  const y=8.75+dir*.68
+  for(let i=0;i<=6;i++)cube(-11.59-i*.165,y,.56-i*.08,.05,.058,.88,wood)
+  line([-11.6,y,1.45],[-12.7,y,.91],.061,wood)
+ }
+ cube(-12.13,11.44,0,.72,.72,.66,'#494741')
+ for(let z=.05;z<.64;z+=.066)cube(-13.45,11.44,z,.03,.69,.018,'#828079')
+ line([-14.36,12,0],[-14.36,12,2.16],.024,white)
+ for(let j=0;j<4;j++){
+  const p=(j,r)=>[-14.36+r*cos(j*PI/2),12+r*sin(j*PI/2),1.94]
+  line([-14.36,12,2.16],p(j,1.48),.016,white)
+  for(let r=.67;r<1.48;r+=.194)line(p(j,r),p(j+1,r),.005,white)
+ }
+ // Back porch and balcony
+ cube(-7.35,18,3.29,7.7,2.4,.28,wood)
+ cube(-7.35,19.18,4.52,7.7,.13,.12,trim)
+ for(let i=0;i<=31;i++)cube(-11.2+i*.25,19.18,3.45,.055,.055,1.14,trim)
+ for(let x of [-11.05,-7.3,-3.65])cube(x,19.12,0,.34,.34,3.4,brick,6)
+ for(let x of [-10.1,-8,-6,0,2.1]){
+  windowAt(x,17.04,.67,1.65,2.3,PI)
+  if(x<-4)windowAt(x,16.76,4.12,1.65,1.86,PI)
+ }
+ // Rear veranda, viewed facing south. The east portion is raised above
+ // the garden path. The cream guardrail follows the stairs beside the pier.
+ const railIvory='#f1ead2',metal='#282c29',timber='#b18455'
+ const pipe=(a,b,r=.018,c=railIvory)=>line(a,b,r,c)
+ const solidOval=(x,y,z,a,b,c,color)=>draw(lowBall,T(x,y,z).multiply(S(a,b,c)),color)
+ const deckZ=.675,pathZ=.034
+ cube(2.04,18.3,0,29.03,2.65,.18,stone)
+ cube(8.99,18.26,0,14.67,2.67,deckZ,'#9d9a92',0)
+ for(let i=0;i<19;i++)cube(-11.5+1.5*i,20.7,0,1.48,2.2,pathZ,'#b9b5ad',0)
+ hip(6.54,16.52,3.76,19.93,6.86,1.2)
+ // Porch roof carried over the whole deck on four square brick pillars: stucco beam, brown fascia and gutter, flat stucco soffit
+ const pillars=[-3.61,4.52,10.87,15.87],bx0=pillars[0]-.1,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
+ cube(bcx,19.405,3.2,bl,.45,.42,plaster,10)
+ cube(bcx,19.66,3.34,bl,.05,.34,'#5a4030',0)
+ cube(bcx,19.74,3.62,bl,.1,.1,'#5a4030',0)
+ cube(bcx,18.3,3.4,bl,2.6,.04,'#cbb591',10)
+ cube(8.0,18.5,3.375,.45,.28,.03,'#7a6a54',0)
+ for(const x of pillars)cube(x,19.405,0,.45,.45,3.2,'#d6bda3',16)
+ cube(16.145,19.5,.03,.09,.09,3.6,'#4a3426',0)
+ // Broom-finish slab on the deck, covered barbecue and a white propane tank
+ cube(8.99,18.26,deckZ-.012,14.67,2.67,.012,'#aaa69d',14)
+ cube(6.7,18.55,deckZ,.55,.5,.5,'#222426',0)
+ draw(rod,T(6.7,18.55,deckZ+.5).multiply(ry(PI/2)).multiply(S(.3,.3,.62)).multiply(T(0,0,-.5)),'#1c1d1f',0)
+ draw(lowBall,T(6.7,18.55,deckZ+.52).multiply(S(.34,.3,.2)),'#1c1d1f',0)
+ for(const dx of [-.3,.3])draw(rod,align([6.7+dx,18.55,deckZ],[6.7+dx,18.55,deckZ+.45],.025),'#222426',0)
+ draw(tankG,T(7.4,18.3,deckZ),'#fbfaf5',0)
+ for(const fx of [5.5,11.5]){
+  draw(rod,align([fx,18.4,3.4],[fx,18.4,3.15],.015),'#2e2620',0)
+  draw(lowBall,T(fx,18.4,3.1).multiply(S(.11,.11,.07)),'#2e2620',20)
+  for(let b=0;b<5;b++){const a=b*TAU/5+.3;draw(block,T(fx,18.4,3.16).multiply(R(a)).multiply(T(.42,0,0)).multiply(S(.62,.16,.015)),'#3b2f26',0)}
+  draw(lowBall,T(fx,18.4,3.0).multiply(S(.1,.1,.06)),'#f2ead0',21)
+ }
+ // Paired dark glass patio doors, bay windows and lanterns
+ cube(5.85,17.09,.635,2.16,.19,2.425,'#2e1f17',0)
+ windowAt(5.85,17.23,.719,2.08,2.24,PI,8)
+ // French door pair: dark-brown stiles, centre meeting stile, rails and handles
+ for(const dx of [-1.03,-.52,0,.52,1.03])cube(5.85+dx,17.275,.719,dx===0?.09:.08,.05,2.24,'#2e1f17',0)
+ for(const z of [.719,2.9])cube(5.85,17.275,z,2.08,.05,.08,'#2e1f17',0)
+ cube(5.85,17.275,1.4,2.08,.05,.07,'#2e1f17',0)
+ for(const dx of [-.1,.1])cube(5.85+dx,17.31,1.55,.025,.03,.2,'#6d5a3f',0)
+ for(const x of [7.28,4.47]){
+  cube(x,17.13,2.66,.14,.15,.25,trim)
+  pipe([x,17.13,2.96],[x,17.32,2.93],.018,wood)
+  solidOval(x,17.31,2.776,.084,.085,.134,'#d7c89e')
+  for(let k=0;k<4;k++)pipe([x+.081*cos(k*PI/2),17.31+.077*sin(k*PI/2),2.65],[x+.065*cos(k*PI/2),17.31+.063*sin(k*PI/2),2.92],.008,trim)
+  for(const z of [2.632,2.913])solidOval(x,17.31,z,.093,.092,.032,trim)
+ }
+ cube(4.09,17.085,1.89,.084,.064,.125,railIvory)
+ cube(13.875,17.013,deckZ,1.655,.091,2.615,plaster)
+ // One connected three-sided canted bay: wide flat centre face and two angled returns, continuous sill and head
+ {
+  const poly=[[7.72,17.04],[8.6,17.62],[10.5,17.62],[11.38,17.04]],big=[[7.64,17.04],[8.55,17.7],[10.55,17.7],[11.46,17.04]],fr='#3a332c'
+  draw(extrude(poly,deckZ,3.1),T(),plaster,10)
+  draw(extrude(big,1.34,1.41),T(),fr,0)
+  draw(extrude(big,3.02,3.1),T(),fr,0)
+  draw(extrude(big,3.1,3.14),T(),fr,0)
+  for(const [x,y] of [[8.6,17.62],[10.5,17.62]])cube(x,y,1.34,.07,.07,1.76,fr,0)
+  windowAt(9.55,17.62,1.41,1.74,1.55,PI,13)
+  windowAt(8.16,17.33,1.41,.9,1.55,PI+.583,13)
+  windowAt(10.94,17.33,1.41,.9,1.55,PI-.583,12)
+ }
+ windowAt(13.88,17.06,1.41,1.53,1.55,PI,15)
+ // Guardrail across the raised terrace with closely spaced square pickets.
+ function balusters(x,x2,y,z,top){
+  const n=Math.ceil((x2-x)/.118)
+  for(let j=0;j<=n;j++){
+   const X=x+(x2-x)*j/n
+   cube(X,y,z,j%15===0?.046:.022,.023,top-z,railIvory)
+  }
+  cube((x+x2)/2,y,z-.025,x2-x,.034,.033,railIvory)
+  cube((x+x2)/2,y,top,x2-x+.04,.05,.043,railIvory)
+  pipe([x,y,top+.033],[x2,y,top+.033],.027)
+ }
+ balusters(4.73,10.65,19.511,deckZ+.04,1.628)
+ balusters(11.02,15.65,19.51,deckZ+.04,1.628)
+ balusters(1.7,2.46,19.51,deckZ+.04,1.628)
+ for(let i=0;i<4;i++)cube(3.37,19.727+i*.29,0,1.78,.313,deckZ-.154*i,stone)
+ for(const x of [2.474,4.245]){
+  const z=t=>1.658-.605*t
+  for(let i=0;i<=11;i++){
+   const t=i/11,y=19.52+1.24*t
+   pipe([x,y,z(t)-.97],[x,y,z(t)],i===0||i===11?.028:.014)
+  }
+  pipe([x,19.52,z(0)],[x,20.77,z(1)],.032)
+  pipe([x,19.52,z(0)-.903],[x,20.765,z(1)-.903],.016)
+  for(let i=0;i<8;i++){
+   const p=i=>[x,20.77+.07*sin(i*PI/8),.983+.07*cos(i*PI/8)]
+   pipe(p(i),p(i+1),.023)
+  }
+ }
+ // Two garden benches: oak slats, black cast-iron ends, black diamond lattice back about .05 m off the stem wall
+ for(const x of [6.58,9.12]){
+  for(let i=0;i<5;i++)cube(x,19.713+i*.079,.455,1.64,.073,.038,'#e3a255',0)
+  for(const z of [.558,.911])cube(x,19.659,z,1.62,.052,.066,'#e3a255',0)
+  for(const j of [-1,1]){
+   const X=x+j*.766
+   for(const a of [-1,1])pipe([X,19.89+a*.254,.032],[X,19.89+a*.17,.491],.021,'#16181a')
+   pipe([X,19.654,.435],[X,19.621,.969],.025,'#16181a')
+   pipe([X,19.65,.688],[X,20.12,.66],.021,'#16181a')
+   pipe([X,20.12,.66],[X,20.0,.456],.02,'#16181a')
+   pipe([X,19.682,.453],[X,20.116,.451],.026,'#16181a')
+  }
+  for(let n=-6;n<=6;n++)for(const a of [-1,1])pipe([x+n*.102-a*.097,19.667,.606],[x+n*.102+a*.097,19.634,.914],.011,'#16181a')
+ }
+ // Teal barrel ceramic stool with pierced medallions, between the benches
+ draw(stoolG,T(7.85,19.93,.034),'#a3d9cf',21)
+ for(let r=0;r<2;r++)for(let k=0;k<8;k++){
+  const an=k*TAU/8+r*PI/8,z=.1+r*.2,rr=.2+.008-Math.abs(z-.22)*.12,cxm=7.85+rr*cos(an),cym=19.93+rr*sin(an)
+  // embossed medallion: a ring of petals round a boss, slightly darker mint
+  for(let q=0;q<6;q++){const qa=q*TAU/6;draw(lowBall,T(cxm+cos(an)*.004+(-sin(an))*cos(qa)*.03,cym+sin(an)*.004+cos(an)*cos(qa)*.03,.034+z+sin(qa)*.03).multiply(S(.012,.012,.012)),'#7fc2b6',0)}
+  draw(lowBall,T(cxm,cym,.034+z).multiply(S(.014,.014,.014)),'#86c8bc',0)
+ }
+ // Tapered square tan planters with agave rosettes
+ for(const [x,y] of [[5.0,19.88],[10.45,19.88],[2.12,19.88]]){
+  draw(planterG,T(x,y,.034),'#cdb994',0)
+  draw(smoothLathe([[0,.43,1],[.17,.43,1],[.19,.4,1],[0,.4,1]],24),T(x,y,.034),'#3b2c20',0)
+  tuft(x,y,.45,30,.62,'#6d9a78',bladeG,1.15,.2)
+  tuft(x,y,.45,14,.42,'#7aa886',bladeG,.55,.2)
+ }
+ // White woven basket with pink and red flowers
+ pot(.14,18.5,.18,1.35,'#f1ece0','#4f7a3a',50,['#e86d8d','#c8283c','#f2a1b8'])
+ for(let i=0;i<16;i++){const an=rnd()*TAU,rr=rnd()*.3;flower(.14+cos(an)*rr,18.5+sin(an)*rr,.18+.46+rnd()*.12,.04,['#e86d8d','#c8283c','#f2a1b8'][i%3])}
+ for(const x of [-1.76,.94]){
+  for(const d of [-.54,.54])cube(x+d,18.36,.18,.069,.57,.72,trim)
+  cube(x,18.36,.91,1.38,.74,.1,trim)
+  solidOval(x,18.36,1.05,.68,.4,.32,'#3b3c3a')
+  cube(x,18.76,1.19,.88,.08,.063,trim)
+ }
+ for(const x of [-9,-5,-.4]){
+  pipe([x,18.07,2.84],[x,18.07,3.59],.026,metal)
+  solidOval(x,18.07,2.799,.11,.11,.09,'#938c7f')
+  for(let n=0;n<4;n++)draw(block,T(x,18.07,2.85).multiply(R(n*PI*.5)).multiply(T(.375,0,0)).multiply(S(.682,.137,.03)),wood)
+ }
+
+ cube(28.3,31.8,0,9.4,3.4,2.76,'#ddd1b1');hip(...roofs[6])
+ for(let x of [25.8,30.4])windowAt(x,30.09,1,1,1.29)
+ // Parked 25 ft bumper-pull travel trailer east of the garage apron, tongue to the south.
+ // Smooth fibreglass shell, radiused corners, tandem axles, awning, ladder, A-frame tongue with jack and tanks.
+ {
+  const cx=30.2,yR=6.7,yF=-.7,hw=1.22,zb=.55,zt=3.0,ring=(f,zc,hh,hw2,yy)=>Array.from({length:72},(_,i)=>{
+   const a=TAU*i/72,c=cos(a),s=sin(a),e=14
+   return [cx+hw2*Math.sign(c)*Math.pow(Math.abs(c),2/e),yy,zc+hh*Math.sign(s)*Math.pow(Math.abs(s),2/e)]
+  })
+  const rings=[]
+  rings.push(ring(1,(zb+zt)/2,(zt-zb)/2,hw,yR),ring(1,(zb+zt)/2,(zt-zb)/2,hw,yR-.02),ring(1,(zb+zt)/2,(zt-zb)/2,hw,yF))
+  for(let k=1;k<=9;k++){
+   const t=k/10,f=Math.pow(1-Math.pow(t,2.3),.45),top=zb+(zt-zb)*Math.pow(f,.7)
+   rings.push(ring(f,(zb+top)/2,(top-zb)/2,hw*f,yF-.5*t))
+  }
+  draw(loft(rings,38),T(0,0,0),'#f3f3ef',20)
+  const dark='#16181a',bronze='#2a2d30',glassC='#1d2a31'
+  // swoosh decals: tapered curved bands that sweep up toward the rear, grey and charcoal
+  const band=(z0,z1,w0,w1,ya=-.3,yb=6.55)=>{
+   const up=[],lo=[]
+   for(let i=0;i<=16;i++){const t=i/16,y=ya+(yb-ya)*t,zc=z0+(z1-z0)*(t*t*(3-2*t)*.6+t*.4),w=w0*(1-t)+w1*t;up.push([y,zc+w/2]);lo.push([y,zc-w/2])}
+   return [...up,...lo.reverse()]
+  }
+  const rrect=(w,h,r)=>{const o=[],cs=[[1,1,0],[-1,1,PI/2],[-1,-1,PI],[1,-1,3*PI/2]];for(const [sx,sy,a0] of cs)for(let k=0;k<=5;k++){const a=a0+k*PI/10;o.push([sx*(w/2-r)+r*cos(a),sy*(h/2-r)+r*sin(a)])}return o}
+  for(const sd of [-1,1]){
+   const X=cx+sd*(hw+.004),sw=(pts,c)=>draw(extrude(pts,-.004,.004),T(X,0,0).multiply(M90),c,0)
+   sw(band(2.25,2.7,.5,.03),'#8a8f94');sw(band(1.95,2.42,.34,.03),'#1e2022');sw(band(1.62,2.08,.2,.02),'#5d6368')
+  }
+  const win=(sd,y,z,w,h)=>{
+   const X=cx+sd*(hw+.004),M=T(X,0,0).multiply(M90),bar=(yy,zz,ww,hh)=>draw(extrude([[yy-ww/2,zz-hh/2],[yy+ww/2,zz-hh/2],[yy+ww/2,zz+hh/2],[yy-ww/2,zz+hh/2]],-.004,.045),T(X,0,0).multiply(M90),dark,0)
+   draw(extrude(rrect(w,h,.1).map(q=>[q[0]+y,q[1]+z]),-.004,.016),M,'#34536f',8)
+   bar(y,z+h/2+.03,w+.12,.06);bar(y,z-h/2-.03,w+.12,.06);bar(y-w/2-.03,z,.06,h);bar(y+w/2+.03,z,.06,h)
+  }
+  for(const [y,w] of [[5.3,1.1],[3.7,1.2],[1.9,1.0]])win(-1,y,1.65,w,.9)
+  for(const [y,w] of [[5.2,1.0],[3.6,1.3]])win(1,y,1.65,w,.9)
+  // black skirt line and fender flares over the tyres
+  for(const sd of [-1,1]){
+   cube(cx+sd*(hw-.01),3.1,.5,.08,7.3,.2,dark,0)
+   for(const y of [2.3,3.45])draw(extrude([...Array.from({length:13},(_,i)=>{const a=PI*i/12;return [y+.5*cos(a),.4+.5*sin(a)]}),...Array.from({length:13},(_,i)=>{const a=PI-PI*i/12;return [y+.43*cos(a),.4+.43*sin(a)]})],-.005,.07),T(cx+sd*(hw-.015)+(sd<0?-.06:0),0,0).multiply(M90),'#1b1d1f',0)
+  }
+  // entry door with small window, handle, fold-out step, baggage door
+  cube(cx+hw+.008,1.15,.75,.03,.72,2.05,'#e9e9e5',20);cube(cx+hw+.03,1.15,1.7,.02,.3,.38,glassC,8);cube(cx+hw+.042,.9,1.25,.02,.1,.05,dark,0)
+  cube(cx+hw+.15,1.15,.35,.34,.62,.04,'#8d9296',0);cube(cx+hw+.15,1.15,.18,.34,.5,.03,'#8d9296',0)
+  cube(cx-hw-.008,4.7,.7,.03,1.0,.75,'#e2e2de',20);cube(cx-hw-.03,4.45,1.0,.015,.12,.04,dark,0)
+  // front window and rear details
+  {
+   const MF=T(0,-1.03,0).multiply(T().set(1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1))
+   draw(extrude(rrect(1.5,.72,.16).map(q=>[cx+q[0],2.25+q[1]]),-.06,.02),MF,dark,0)
+   draw(extrude(rrect(1.36,.58,.12).map(q=>[cx+q[0],2.25+q[1]]),-.075,.03),MF,'#34536f',8)
+  }
+  // skirt, frame rails, bumper, tail lights
+  cube(cx,3,.4,2.3,7.2,.16,dark,0);cube(cx-.7,3,.28,.09,7.0,.22,'#202224',0);cube(cx+.7,3,.28,.09,7.0,.22,'#202224',0)
+  cube(cx,6.82,.36,2.3,.2,.2,'#1b1d1f',0)
+  for(const sd of [-1,1]){cube(cx+sd*1.12,6.73,1.05,.16,.06,.5,'#b4141c',20);cube(cx+sd*1.12,6.735,1.62,.16,.05,.08,'#e6a21c',20)}
+  // roof: air-conditioner shroud, two vents, skylight
+  draw(lowBall,T(cx,2.6,3.02).multiply(S(.56,.42,.34)),'#e6e7e3',20)
+  for(const y of [4.6,5.7])draw(lowBall,T(cx,y,3.02).multiply(S(.2,.2,.07)),'#dcdcd8',20)
+  cube(cx,.9,2.98,.8,.8,.06,'#d8dde0',20);cube(cx,.9,3.02,.62,.62,.03,glassC,8)
+  // rear ladder
+  for(const sd of [-1,1])draw(rod,align([cx+sd*.22,6.78,.8],[cx+sd*.22,6.78,3.0],.025),'#a9adb0',0)
+  for(let i=0;i<8;i++)draw(rod,align([cx-.22,6.78,.95+i*.27],[cx+.22,6.78,.95+i*.27],.02),'#a9adb0',0)
+  // awning rolled along the door side, with arms and stabiliser jacks
+  draw(rod,align([cx+hw+.1,-.2,2.92],[cx+hw+.1,6.1,2.92],.085),'#7d8387',0)
+  for(const y of [-.2,6.1])draw(rod,align([cx+hw+.1,y,2.92],[cx+hw+.05,y,1.4],.02),'#a9adb0',0)
+  for(const [dx,y] of [[-.95,-.35],[.95,-.35],[-.95,6.2],[.95,6.2]]){draw(rod,align([cx+dx,y,.62],[cx+dx,y,.06],.035),'#55595c',0);cube(cx+dx,y,0,.22,.22,.03,'#2a2c2e',0)}
+  // tandem axles: smooth 15 inch tyres on silver steel wheels in dark wheel wells
+  for(const y of [2.3,3.45])for(const sd of [-1,1]){
+   const X=cx+sd*(hw-.06)
+   draw(wellG,T(X,y,.4).multiply(ry(PI/2)),'#0b0c0d',0)
+   draw(tyreG,T(X+sd*.0,y,.4).multiply(ry(PI/2)),'#141414',22)
+   draw(rimG,T(X+sd*.1,y,.4).multiply(ry(sd>0?PI/2:-PI/2)),'#b9bec3',20)
+  }
+  // A-frame tongue, coupler, jack, propane tanks and battery box
+  for(const sd of [-1,1])draw(rod,align([cx+sd*.52,-.8,.38],[cx,-1.95,.42],.04),dark,0)
+  draw(rod,align([cx-.52,-.8,.4],[cx+.52,-.8,.4],.035),dark,0)
+  draw(lowBall,T(cx,-2.0,.45).multiply(S(.08,.08,.08)),'#2c2e30',0)
+  draw(rod,align([cx,-1.7,.46],[cx,-1.7,.1],.032),'#2f3133',0);cube(cx,-1.7,0,.2,.2,.03,'#1f2022',0)
+  for(const sd of [-1,1])draw(tankG,T(cx+sd*.22,-1.3,.43),'#f1f0ea',20)
+  cube(cx,-1.0,.43,.5,.28,.2,'#1d1f21',0)
+ }
+ // The big carport array keeps its simple plane; the small ground array is built module by module below.
+ for(const [x,y,w,d,h,rise,cols,rows] of [[28.0,13.0,10.6,7.8,2.58,.96,10,4]]){
+  const slope=Math.atan(rise/d),plane=T(x,y,h).multiply(rx(slope)),depth=Math.hypot(d,rise)
+  for(let sign of [-1,0,1])for(let dir of [-1,1]){
+   const dy=dir*(d/2-.6)
+   cube(x+sign*(w/2-.4),y+dy,0,.14,.14,h+dy*rise/d-.07,trim)
+  }
+  draw(block,plane.clone().multiply(T(0,0,-.085)).multiply(S(w,depth,.085)),'#bdc1c6')
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+   const cell=plane.clone().multiply(T(((i+.5)/cols-.5)*w,((j+.5)/rows-.5)*depth,0))
+   draw(block,cell.multiply(S(w/cols-.047,depth/rows-.052,.055)),'#253950',8)
+  }
+ }
+ // Small ground array: one tilted plane of 11 x 2 framed modules (1.05 x 1.65 m) on galvanised pipe racking, facing south
+ {
+  const gx=44.1,gy=-13,cols=11,rows=2,mw=1.05,mh=1.65,tilt=26*PI/180,dd=rows*mh*cos(tilt),rise=rows*mh*sin(tilt),zl=.8,w=cols*mw
+  const zAt=yy=>zl+(yy-(gy-dd/2))*rise/dd,pl=T(gx,gy,zl+rise/2).multiply(rx(tilt)),zinc='#a9b0b4'
+  draw(block,pl.clone().multiply(T(0,0,-.03)).multiply(S(w+.02,rows*mh+.02,.03)),'#101318',0)
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+   const m=pl.clone().multiply(T(((i+.5)/cols-.5)*w,((j+.5)/rows-.5)*rows*mh,0))
+   draw(block,m.clone().multiply(S(mw-.02,mh-.02,.04)),'#8f969b',0)
+   draw(block,m.clone().multiply(T(0,0,.012)).multiply(S(mw-.06,mh-.06,.04)),'#1a2234',0)
+   for(let c=1;c<6;c++)draw(block,m.clone().multiply(T((c/6-.5)*(mw-.07),0,.034)).multiply(S(.01,mh-.07,.006)),'#2c3d60',0)
+   for(let r=1;r<10;r++)draw(block,m.clone().multiply(T(0,(r/10-.5)*(mh-.07),.034)).multiply(S(mw-.07,.01,.006)),'#2c3d60',0)
+  }
+  for(let k=0;k<5;k++){
+   const x=gx+(k-2)*2.75,yf=gy-dd/2+.25,yr=gy+dd/2-.25
+   line([x,yf,0],[x,yf,zAt(yf)-.07],.045,zinc)
+   line([x,yr,0],[x,yr,zAt(yr)-.07],.045,zinc)
+   line([x,yf,.35],[x,yr,zAt(yr)-.5],.025,zinc)
+  }
+  for(const f of [.2,.5,.8]){const yy=gy-dd/2+dd*f;line([gx-w/2-.1,yy,zAt(yy)-.08],[gx+w/2+.1,yy,zAt(yy)-.08],.04,zinc)}
+  // grey combiner box on a short post rack at the west end, conduit into the ground
+  const bx=gx-w/2-1,by=gy-dd/2+.3
+  for(const dx of [-.3,.3])line([bx+dx,by,0],[bx+dx,by,1.0],.04,zinc)
+  cube(bx,by,.55,.62,.3,.46,'#8c9093',0)
+  cube(bx,by-.16,.8,.2,.02,.12,'#6f7376',0)
+  line([bx,by,.55],[bx,by,0],.03,'#6b6f72')
+ }
+ // Rural letter box on the county road
+ cube(-11.47,-38.37,0,.115,.115,1.16,'#3d6056')
+ cube(-11.47,-38.38,1.15,.23,.49,.19,'#b1b8b2')
+ line([-11.47,-38.63,1.34],[-11.47,-38.14,1.34],.117,'#b1b8b2')
+ cube(-11.33,-38.51,1.22,.033,.036,.26,'#a03528')
+ // Garden arbor and bench, globe lamp, lawn furniture and power lines
+ // The garden arbor faces back down the lawn to the sliding glass doors.
+ const arborX=5.85,arborY=34.42
+ for(let x of [arborX-1.23,arborX+1.23]){
+  for(let y of [arborY,arborY+.83]){
+   cube(x,y,0,.124,.124,2.49,white)
+   cube(x,y,2.475,.147,.147,.058,white)
+   solidOval(x,y,2.61,.086,.086,.123,white)
+  }
+  for(let z of [.42,1.96,2.375])cube(x,arborY+.415,z,.052,1.12,.085,white)
+  for(let m=-3;m<=8;m++)for(let sign of [1,-1]){
+   const z=.42+m*.194
+   const low=max(.42,z),high=min(1.96,z+.709)
+   if(high>low)pipe([x,arborY+.42+sign*(low-z-.35),low],[x,arborY+.42+sign*(high-z-.35),high],.014,white)
+  }
+ }
+ for(let y of [arborY,arborY+.83])cube(arborX,y,2.301,2.87,.106,.157,white)
+ for(let j=0;j<7;j++)cube(arborX+(j-3)*.417,arborY+.415,2.418,.043,1.344,.085,white)
+ for(let x of [arborX-.414,arborX+.414])draw(lathe([[0,0],[.105,0],[.077,.09],[.103,.19],[.068,.3],[.112,.372],[0,.372]],14),T(x,arborY+.404,0),'#e3ddcb')
+ cube(arborX,arborY+.404,.372,1.23,.398,.088,'#e3ddcb')
+
+ for(let j=0;j<4;j++){
+  const a=j*PI*.5,x=-6+cos(a)*1.24,y=24+sin(a)*1.24
+  draw(block,T(x,y,.44).multiply(R(a)).multiply(S(.49,.51,.061)),white)
+  draw(block,T(x+.27*cos(a),y+.27*sin(a),.44).multiply(R(a)).multiply(S(.04,.5,.52)),white)
+  for(let m of [-1,1])for(let n of [-1,1])cube(x+.19*m,y+n*.19,0,.045,.045,.45,white)
+ }
+ line([-6,24,0],[-6,24,.8],.065,white);draw(rod,T(-6,24,.78).multiply(S(.77,.77,.07)),white)
+ line([17,22,0],[17,22,2.6],.052,trim)
+ for(const x of [16.68,17,17.32]){line([17,22,2.27],[x,22,2.57],.023,trim);oval(x,22,x===17?2.89:2.65,.14,.14,.15,white)}
+ for(let i=-2;i<3;i++){cube(i*48+19,-37.4,0,.22,.22,9.1,wood);line([i*48+19,-37.4,9],[i*48+67,-37.4,9],.018,trim)}
+ for(let i=0;i<16;i++){
+  const x=3.45+i*.29
+  oval(x,-.56,.35,.47,.54,.42+rnd()*.27,i%2?'#576024':'#6d792a')
+ }
+ // all yard and orchard trees are drawn by the field's own vegetation; only their placement lives here
+ for(const bl of orchardBlocks){
+  const [x0,x1,y0,y1]=bl.bounds
+  for(let i=Math.ceil((x0-bl.x0)/bl.sx);bl.x0+i*bl.sx<x1;i++)for(let j=Math.ceil((y0-bl.y0)/bl.sy);bl.y0+j*bl.sy<y1;j++){
+   const x=bl.x0+i*bl.sx,y=bl.y0+j*bl.sy
+   if(x<=x0||y<=y0||bl.holes.some(h=>inBox(x,y,h)))continue
+   orchard.push([x,y,rnd(),bl.kind])
+  }
+ }
+ fixed.sort((a,b)=>a.p.length-b.p.length)
+ const visibleList=(eye,origin,dir,quick=false)=>{
+  const len=hypot(...dir)||1;dir=dir.map(v=>v/len)
+  const shift=T(...origin.map(v=>-v))
+  const visible=(x,y,r)=>(x-eye[0])*dir[0]+(y-eye[1])*dir[1]>(quick?.25:-.18)*hypot(x-eye[0],y-eye[1])-r||Math.abs(dir[2])>.64
+  const list=fixed.filter(o=>visible(o.matrix.elements[12],o.matrix.elements[13],6)).map(o=>({...o,matrix:shift.clone().multiply(o.matrix)}))
+  return list
+ }
+ visibleList.trees={trees,firs,orchard,birches:[]}
+ return visibleList
+}

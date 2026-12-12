@@ -1,0 +1,671 @@
+import {walker} from './walking.js'
+import {$,btn,ib,I,slider,toggle,select,num,toast,esc} from './ui.js'
+import {unlock,play,silence,ambient} from './audio.js'
+import {platform,outdoors,plus,minus,lerp,clamp} from './outdoors.js'
+import {yard,clear,blocked,trees,solids,roofAt,orchardAt} from './yard.js'
+import {up} from './flight.js'
+import {Vector3} from './vendor/tidewater/engine/math/index.js'
+import {attachField} from './tw/surface.js'
+import './field.css'
+const {cos,sin,atan2,PI,min,max,hypot}=Math
+const cams=['Ground','Free','Monkey first person','Monkey third person','Chase','Onboard']
+const GROUND=0,FREE=1,EYES=2,MONKEY=3,CHASE=4,ONBOARD=5
+const monkeyHint='WASD move · Shift run · Space jump · F grab · E use · C camera'
+const touchHints=['Drag to look · Pads to walk','Stick fly · Up · Down · Fast · Drag to look','Stick move · Run · Jump · Grab · Use','Stick move · Run · Jump · Grab · Use','Drag to orbit','']
+const hints=['WASD move · Q/E turn · Drag to look · R reverse','WASD fly · Space/Ctrl up/down · Shift fast · Drag to look',monkeyHint,monkeyHint,'Drag to orbit · Scroll to zoom','Scroll to zoom']
+const rest={t:0,p:[0,0,0],v:[0,0,0],q:[0,0,0,1],speed:0,acc:0}
+const norm3=v=>{const n=hypot(...v)||1;return v.map(x=>x/n)}
+const turn=(a,b,k)=>a+atan2(sin(b-a),cos(b-a))*k
+function sample(f,t){
+ if(!f||t<=0)return rest
+ const frames=f.log
+ let i=0,j=frames.length-1
+ while(j-i>1){let k=(i+j)>>1;if(frames[k].t<t)i=k;else j=k}
+ const a=frames[i],b=frames[j],k=clamp((t-a.t)/(b.t-a.t||1)),o={...a}
+ for(const key of ['p','v','q','nose','chute','monkey','hook'])if(a[key]&&b[key])o[key]=lerp(a[key],b[key],k)
+ for(const key of ['inflated','load','acc','speed'])if(a[key]!=null&&b[key]!=null)o[key]=a[key]+k*(b[key]-a[key])
+ const norm=hypot(...o.q)||1
+ o.q=o.q.map(x=>x/norm)
+ return o
+}
+export function createField({state,gpu,request,remember,finish,resume:rs}){
+ const {s,model,r}=state
+ let touchdown=0
+ let phase='safe',cam=0,walk=false,track=true,holding=null,conditions=false,speed=1,ready=false,ended=false,elapsed=0,clock=0,frames=0,benchmark=0
+ let time=0,t=0,start=0,last=0,raf,drag,held=new Set(),pad=[...(state.pad||yard)],eye,az,pitch,zoom,place,valid=true,f=null,lastAudio=-1,flightId=0
+ const viewpoints={'Front walk':[0,-18.95,0,.064],'Front doors':[0,-5,0,.018],'Driveway':[29,-9,-.85,.052],'Garage side':[22.52,8.34,-1.475,-.115,2.88],'West roof':[-19,-5,.69,-.39,10.12],'Solar arrays':[21,0,1.51,-.059,2.47],'West lawn':[-24,-7,.89,.075],'Back patio':[5.85,26.35,Math.PI,.018],'Garden arbor':[5.85,26.35,0,-.038],'the county road':[-15,-37,.39,.044],'Orchard':[-36,19,1.92,-.04]}
+ let pendingMonkey=null
+ let sizing=false,ignitionTimer=0,menu=false,possessed=false,fpState=false,petSig=null
+ let fp=[0,0,2],fv=[0,0,0],faz=0,fpitch=0,mAz=0,mAzS=0,mPitch=-.22,orbitArm=1.7,arm=1.7,mFocus=null,gallop=false,lastW=0,rmb=false,prevJump=false,prevInteract=false
+ let bob=0,bobAmp=0,lastPos=null,lastSpeed=0,lastMonkey=null,lookAt=-1e9,yawV=0,pitchV=0,pvel=[0,0,0]
+ const keys=new Set(),touches=new Map()
+ let stick=[0,0],stickId=null,stickO=[0,0],pinch=null,orient=innerWidth>innerHeight
+ const STICK=56
+ let chase=.52,chasePitch=.24,orbitDistance=2.2,fieldOfView=.72
+ const motion=walker(clear),touchKeys=new Map(),taps=new Map()
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ let activeUntil=0
+ function halt(){motion.stop();held.clear();touchKeys.clear();taps.clear();drag=null}
+ const scene=outdoors(state)
+
+ // the monkey brain and body live in outdoors.js; until it exports them these stand in with the same shape
+ const fallbackPet={possess(){},input(){},view(){
+  const m=lastMonkey||[-.6,0,0],pos=plus(pad,m)
+  return {head:plus(pos,[0,0,.42]),forward:[sin(mAz),cos(mAz),0],yaw:PI/2-mAz,pos,activity:'idle',riding:!!s.ride}
+ }}
+ const pet=()=>scene.pet||fallbackPet
+ const setFirstPerson=on=>{const m=scene.monkey||surface.monkey;if(m?.setFirstPerson)m.setFirstPerson(on)}
+ $('main').innerHTML=`<section class="field"><canvas tabindex="0" aria-label="Launch field. Drag to look, scroll to zoom, W A S D to walk. P places the pad."></canvas>
+ <div class="fieldTop"></div><div class="weather"></div><div class="sizePanel"></div><div class="countdown" role="status"></div>
+ <div class="console"></div><div class="walkUi"></div><div class="petUi"></div><div class="stickUi"><i></i><i></i></div><div class="telemetry hardware">
+ <div class="bar"><small>Telemetry</small><span class="seed"></span></div>
+ <div class="lcd">${['Altitude','Speed','Accel'].map((k,i)=>`<div><label>${k}</label><b id="num${i}">0.0</b><em>${['m','m/s','g'][i]}</em></div>`).join('')}</div>
+ <div class="events"></div></div><div class="loading">Preparing the launch field…</div></section>`
+ const canvas=$('.field canvas'),surface=attachField(gpu,canvas);surface.place(scene.trees)
+ function resetEye(){
+  pitch=-.047;zoom=1;fieldOfView=.853
+  const d=max(2.18,r.L*s.size*1.67),h=.81+max(0,r.L*s.size-2)*.34
+  // start from the usual heading, then pan around the pad a little at a time until nothing stands between the eye and the rocket
+  const mid=plus(pad,[0,0,r.L*s.size*.5]),nose=plus(pad,[0,0,r.L*s.size*.95])
+  const at=a=>plus(pad,[-sin(a)*d,-cos(a)*d,h])
+  az=.675
+  for(const k of [0,.15,-.15,.3,-.3,.45,-.45,.6,-.6,.8,-.8,1,-1]){const e=at(.675+k);if(!blocked(e,mid)&&!blocked(e,nose)){az=.675+k;break}}
+  eye=at(az)
+ }
+ resetEye()
+ function audio(){
+  silence()
+  if(!state.muted)ambient(s.wind)
+ }
+ function controls(){
+  if(!walk&&!possessed&&cam!==FREE)halt()
+  const safe=phase==='safe',count=phase==='count',live=phase==='flight',done=phase==='landed'
+  $('.field').dataset.phase=phase
+  $('.field').classList.toggle('walk',walk)
+  $('.field').classList.toggle('act',!walk&&(possessed||cam===FREE))
+  $('.fieldTop').innerHTML=`<div class="group">${btn('back','ArrowLeft','<span>Hangar</span>','fieldBtn','aria-label="Back to hangar"')}${btn('weather','CloudSun','Conditions '+I(conditions?'ChevronDown':'ChevronRight',14),'fieldBtn')}</div>
+   <div class="group centerBtns"><div class="camWrap">${btn('camera','Camera','<span class="camName">'+cams[cam]+'</span> <kbd>C</kbd>','fieldBtn','aria-haspopup="menu" aria-expanded="'+menu+'" aria-label="Camera: '+cams[cam]+'"')}${menu?`<div class="camMenu hardware" role="menu" aria-label="Camera">${cams.map((c,i)=>btn('cam|'+i,i===cam?'Check':null,c,i===cam?'active':'','role="menuitemradio" aria-checked="'+(i===cam)+'" tabindex="'+(i===cam?0:-1)+'"')).join('')}</div>`:''}</div>${cam===GROUND&&!walk?ib('track','Crosshair','Auto-track',track?'fieldBtn active':'fieldBtn'):''}</div>
+   <div class="group">${safe&&!walk?btn('size','Expand',s.size===1?'Scale':s.size+'×','fieldBtn'):''}${safe?btn('walk','Move3d',walk?'Stop walking':'Walk','fieldBtn'):''}${!safe||walk?btn('reset','RotateCcw','Reset','fieldBtn'):''}${live?btn('faster',null,speed+'×','fieldBtn','title="Playback speed"'):''}</div>`
+  if(!count)$('.console').innerHTML=walk?'':`<div class="hardware controller">
+  <div class="bar"><small><i class="lamp ${safe?'':'lit'}"></i><span id="statusName">${safe?'Ready':live?'In flight':'Landed'}</span></small><small>${r.motor.id} · ${esc(s.filament)}</small></div>
+  ${done?`<div class="group">${btn('log','BookOpen','Flight log')}${btn('new','Shuffle','New seed')}</div>`:live?`<div class="liveNote">Tracking flight</div>`:`
+  <div class="switches"><div class="cage">
+  <button class="fire" aria-label="Hold Launch for 3 seconds" data-a="launch" ${!ready?'disabled':''}>LAUNCH</button>
+  </div><div class="holdText"><strong>Hold 3 sec</strong><small>to launch</small></div></div>
+  <div class="ride">${toggle('ride',s.ride,'Monkey ride',!safe)}${s.ride?'<span>Parachute</span>':''}</div>`}</div>`
+  if(count){
+   $('#statusName').textContent='Countdown'
+   $('.lamp').classList.add('lit')
+   $('.holdText').innerHTML='<strong>Keep holding</strong><small>Release to stop</small>'
+   document.querySelectorAll('.ride input,.ride select').forEach(el=>el.disabled=true)
+  }
+  if(safe&&!walk)bindLaunch($('.fire'))
+  $('.walkUi').innerHTML=walk?`<div class="movePad">${['q','w','e','a','s','d'].map((k,i)=>btn('step|'+k,null,['↶','W','↷','A','S','D'][i],'', 'aria-label="'+['Turn left','Forward','Turn right','Strafe left','Backward','Strafe right'][i]+'"')).join('')}</div><div class="walkControls hardware">${select('viewpoint','',['',...Object.keys(viewpoints)],'View from')}<div class="group">${ib('reverse','RotateCcw','Turn around (R)')}${btn('place','Target','Place pad','primary')}${btn('yard','','Return to yard')}</div></div>`:''
+  if(walk)for(const button of document.querySelectorAll('.movePad button')){
+   const key=button.dataset.a.split('|')[1]
+   button.oncontextmenu=e=>e.preventDefault()
+   button.onpointerdown=e=>{
+    if(e.button!==0)return
+    e.preventDefault();button.setPointerCapture(e.pointerId)
+    touchKeys.set(e.pointerId,key);button.classList.add('pressed')
+    taps.set(key,performance.now()+115)
+   }
+   button.onpointerup=button.onpointercancel=button.onlostpointercapture=e=>{
+    touchKeys.delete(e.pointerId);button.classList.remove('pressed')
+    if(e.type==='pointercancel')taps.delete(key)
+   }
+   button.onclick=e=>{e.stopPropagation();if(e.detail===0)taps.set(key,performance.now()+160)}
+  }
+  petUi();hint()
+  canvas.dataset.camera=cams[cam];canvas.dataset.possessed=String(possessed)
+  if(menu){fitMenu();document.querySelector('.camMenu .active,.camMenu button')?.focus({preventScroll:true})}
+  $('.seed').textContent='SEED '+s.seed
+  weather()
+  $('.sizePanel').innerHTML=sizing&&safe?`<div class="hardware"><div class="bar"><h3>Rocket scale</h3>${ib('size','X','Close scale')}</div>
+  ${slider('size',s.size,'Size',1,Math.min(250,Math.max(100,Math.ceil(2.4/r.d))),1,'×')}
+  <div class="group presets">${[1,10,Math.min(250,Math.max(20,Math.ceil(2.4/r.d))),100].map((v,i)=>btn('resize|'+v,'',['STL','10×','Cabin','100×'][i])).join('')}</div>
+  <div id="sizeInfo"></div><p>Above 1× the game uses a fictional scaled motor. Print checks stay at the original size.</p></div>`:''
+  sizeInfo()
+ }
+ // the menu never reaches the footer: two columns when the list is too tall, then a scroll as the last resort
+ function fitMenu(){
+  const m=document.querySelector('.camMenu'),fl=$('.field')
+  if(!m)return
+  m.classList.remove('cols');m.style.maxHeight=''
+  const room=fl.getBoundingClientRect().bottom-m.getBoundingClientRect().top-8
+  if(m.scrollHeight>room)m.classList.add('cols')
+  m.style.maxHeight=Math.max(80,room)+'px'
+  m.style.marginLeft=''
+  const r=m.getBoundingClientRect(),vw=document.documentElement.clientWidth
+  if(r.right>vw-8)m.style.marginLeft=(vw-8-r.right)+'px'
+  else if(r.left<8)m.style.marginLeft=(8-r.left)+'px'
+ }
+ // the action arc sits 12 px above the telemetry panel, measured, not assumed
+ function liftArc(){
+  const u=$('.petUi'),t=$('.telemetry'),f=$('.field').getBoundingClientRect()
+  if(!u||!t)return
+  const base=parseFloat(getComputedStyle($('.field')).getPropertyValue('--arcBase'))||10
+  const r=t.getBoundingClientRect(),shown=r.height>0&&getComputedStyle(t).visibility!=='hidden'
+  u.style.bottom=(shown?max(base,f.bottom-r.top+12):base)+'px'
+ }
+ function hint(){
+  const text=($('.field').classList.contains('touch')?touchHints:hints)[cam],el=$('.footHint')
+  if(el&&el.textContent!==text)el.textContent=text
+ }
+ function petUi(){
+  const kind=walk?'':cam===FREE?'free':possessed?'pet':''
+  if(kind===petSig)return
+  petSig=kind
+  const b=(k,l)=>btn('step|'+k,null,l,'pet_'+k,'aria-label="'+l+'"')
+  $('.petUi').innerHTML=kind==='pet'?b('jump','Jump')+b('grab','Grab')+b('interact','Use')+b('run','Run'):kind==='free'?b('up','Up')+b('down','Down')+b('fast','Fast'):''
+  for(const button of document.querySelectorAll('.petUi button')){
+   const key=button.dataset.a.split('|')[1]
+   button.oncontextmenu=e=>e.preventDefault()
+   button.onpointerdown=e=>{
+    if(e.button!==0)return
+    e.preventDefault();e.stopPropagation();button.setPointerCapture(e.pointerId)
+    touchKeys.set(e.pointerId,key);button.classList.add('pressed')
+    taps.set(key,performance.now()+115)
+   }
+   button.onpointerup=button.onpointercancel=button.onlostpointercapture=e=>{
+    touchKeys.delete(e.pointerId);button.classList.remove('pressed')
+    if(e.type==='pointercancel')taps.delete(key)
+   }
+   button.onclick=e=>{e.stopPropagation();if(e.detail===0)taps.set(key,performance.now()+160)}
+  }
+ }
+ function setPossessed(on){
+  if(on===possessed)return
+  possessed=on;prevJump=prevInteract=false;gallop=false
+  try{pet().possess(on)}catch(e){console.error(e)}
+  if(on){walk=false;halt()}
+  controls()
+ }
+ function setCam(i){
+  const next=((i%cams.length)+cams.length)%cams.length
+  if(next===FREE&&cam!==FREE){fp=[...eye];fp[2]=max(eye[2],1.7);fv=[0,0,0];faz=az;fpitch=pitch}
+  if((next===MONKEY||next===EYES)&&cam!==MONKEY&&cam!==EYES){
+   const v=pet().view();mAz=mAzS=PI/2-(v.yaw??PI/2-az);mFocus=null;lastPos=null
+   mPitch=next===EYES?0:-.23
+  }
+  if(next===EYES&&cam===MONKEY)mPitch=clamp(mPitch*.5,-1.2,1.2)
+  if(next===MONKEY&&cam===EYES)mPitch=-.23
+  cam=next;zoom=1;track=true;menu=false
+  if(cam===GROUND)halt()
+  setPossessed(cam===EYES||cam===MONKEY)
+  const fpOn=cam===EYES
+  if(fpOn!==fpState){fpState=fpOn;setFirstPerson(fpOn)}
+ }
+ const isDown=(k,now)=>keys.has(k)||[...touchKeys.values()].includes(k)||(taps.get(k)||0)>now
+ const wrap=a=>atan2(sin(a),cos(a))
+ // a point the camera may sit at: 0.25 m clear of roofs, outbuildings, trunks and crowns
+ function camFree(p,m=.25){
+  const [x,y,z]=p
+  if(z<.1)return false
+  for(const [dx,dy] of [[0,0],[m,0],[-m,0],[0,m],[0,-m]])if(z<roofAt(x+dx,y+dy)+m)return false
+  for(const o of solids){
+   if(o.tree||o.pad||z>=o.top+m)continue
+   if(o.kind==='box'?x>o.x0-m&&x<o.x1+m&&y>o.y0-m&&y<o.y1+m:hypot(x-o.x,y-o.y)<o.r+m)return false
+  }
+  for(const t of trees)if(z<t.h+m&&(t.kind==='conifer'||z>t.crownBase*.5)&&hypot(x-t.x,y-t.y)<t.crown+m)return false
+  const o=orchardAt(x,y)
+  return !(o&&z<o.block.h+m&&o.d<o.block.crown+m)
+ }
+ // keeps the monkey views behind him: a critically damped swing toward his heading, paused while the player looks
+ function follow(pv,dt,now){
+  if(!lastPos||dt<=0)return
+  const sp=lastSpeed,manual=now-lookAt<1200
+  if(manual){yawV=pitchV=0;return}
+  const dtc=min(dt,.04),climbing=/climb|hang/.test(pv.activity||'')
+  if(sp>.25){
+   const want=atan2(pvel[0],pvel[1]),off=Math.abs(wrap(want-mAz))
+   if(cam===MONKEY||off<1.3){
+    const w=6.5*(sp>4?1.8:sp>2.2?1.4:1),err=clamp(wrap(want-mAz),-1.6,1.6)
+    yawV=clamp(yawV+(w*w*err-2*w*yawV)*dtc,-4.5,4.5);mAz=wrap(mAz+yawV*dtc)
+   }else yawV*=Math.exp(-dt*10)
+  }else yawV*=Math.exp(-dt*10)
+  if(cam===MONKEY){
+   const w=4,err=(climbing?-.42:-.23)-mPitch
+   pitchV+=(w*w*err-2*w*pitchV)*dtc;mPitch=clamp(mPitch+pitchV*dtc,-1.3,1.3)
+  }
+ }
+ function sendIntent(now,dt){
+  const dn=k=>isDown(k,now),kb=k=>dn(k)?1:0
+  const idle=cam===FREE
+  const move=idle?[0,0]:[clamp(kb('w')-kb('s')+stick[1],-1,1),clamp(kb('d')-kb('a')+stick[0],-1,1)]
+  if(!idle){
+   const spin=kb('tr')-kb('tl')
+   if(spin){mAz+=spin*dt*1.9;lookAt=performance.now()}
+  }
+  const jump=!idle&&(dn(' ')||dn('jump')),interact=!idle&&(dn('e')||dn('interact'))
+  // the body's yaw is atan2(dy,dx); the field's heading is clockwise from north
+  const yaw=PI/2-(cam===GROUND?az:cam===CHASE?chase:mAz)
+  pet().input({move,yaw,pitch:mPitch,face:cam===EYES,run:idle?0:gallop?2:(dn('shift')||dn('run'))?1:0,jump,grab:!idle&&(dn('f')||rmb||dn('grab')),crouch:!idle&&dn('z'),interact})
+  prevJump=jump;prevInteract=interact
+ }
+ function stickShow(on,x=0,y=0,dx=0,dy=0){
+  const u=$('.stickUi'),b=canvas.getBoundingClientRect()
+  u.classList.toggle('on',on)
+  if(on){u.children[0].style.transform=`translate(${x-b.left-STICK}px,${y-b.top-STICK}px)`;u.children[1].style.transform=`translate(${x-b.left-22+dx}px,${y-b.top-22+dy}px)`}
+ }
+ function sizeInfo(){
+  if(!$('#sizeInfo'))return
+  $('#sizeInfo').innerHTML=`<strong>${(s.size*r.L).toFixed(2)} m</strong> tall · <strong>${(s.size*r.d).toFixed(2)} m</strong> wide<p>${s.size===1?'Original STL':s.size+'× game scale'} · ${r.motor.id} ${s.size===1?'':'scaled motor'}</p>`
+ }
+ function weather(){
+  $('.weather').innerHTML=conditions?`<div class="hardware weatherPanel"><div class="bar"><h3>Conditions</h3>${ib('weather','X','Close conditions')}</div>
+  <p>Virtual field</p>
+  ${slider('hour',s.hour,'Solar hour',5,20,.25)}${slider('day',s.day,'Day of year',1,365)}${slider('lat',s.lat,'Latitude',-80,80,.001,'°')}
+  ${slider('cloud',s.cloud,'Clouds',0,100,1,'%')}${slider('haze',s.haze,'Haze',0,100,1,'%')}${slider('rain',s.rain,'Rain',0,100,1,'%')}
+  ${slider('wind',s.wind,'Wind',0,15,.1,' m/s')}${slider('gust',s.gust,'Gusts',0,80,1,'%')}${slider('temp',s.temp,'Temp',-10,46,1,' °C')}${slider('humidity',s.humidity,'Humidity',0,100,1,'%')}
+  ${num('alt',s.alt,'Elevation (m)',1,-100,4800)}${num('pressure',s.pressure,'Pressure offset (hPa)',1,-80,80)}${num('seed',s.seed,'Seed',1,1,999999999)}
+  ${btn('day','Shuffle','Random day','full')}</div>`:''
+  if(phase!=='safe')$('.weather').querySelectorAll('input,button[data-a=day]').forEach(x=>x.disabled=true)
+ }
+ function reset(){
+  clearTimeout(ignitionTimer)
+  phase='safe';holding=null;sizing=false;walk=false;elapsed=t=0;speed=1;flightId++;f=null;lastAudio=-1;track=true
+  $('.countdown').textContent='';$('.events').innerHTML='';audio();controls()
+ }
+ function command(k){
+  if(k==='Escape'&&sizing){sizing=false;controls();return}
+  if(k==='Escape'&&(phase==='count'||walk))reset()
+  if(k==='Escape'&&menu){menu=false;controls();canvas.focus({preventScroll:true});return}
+  if(k.toLowerCase()==='c')action('cycle')
+  if(k.toLowerCase()==='p'&&walk)action('place')
+  if(k.toLowerCase()==='r'&&walk)action('reverse')
+ }
+ function action(a,k){
+  if(a==='reset'||a==='new'){
+   if(a==='new'){s.seed=Math.floor(Math.random()*9e6+1);remember()}
+   reset();resetEye();return
+  }
+  if(a==='cycle'){walk=false;setCam(cam+1)}
+  if(a==='camera')menu=!menu
+  if(a==='cam'){walk=false;setCam(Number(k));canvas.focus({preventScroll:true})}
+  if(a==='size'&&phase==='safe'){sizing=!sizing;conditions=false}
+  if(a==='resize'&&phase==='safe'){s.size=Number(k);remember();resetEye();setCam(GROUND);track=true}
+  if(a==='weather'){conditions=!conditions;sizing=false}
+  if(a==='track')track=!track
+  if(a==='faster')speed=({1:4,4:16,16:64,64:256,256:1})[speed]
+  if(a==='walk'&&phase==='safe'){
+   walk=!walk
+   if(walk){setPossessed(false);setCam(GROUND);sizing=false;eye[2]=1.57;pitch=-.1;zoom=1;track=false;conditions=false}
+   else {track=true;if(s.size>1)resetEye()}
+  }
+  if(a==='step')return
+  if(a==='reverse'&&walk){if(reduced.matches)az+=PI;else motion.reverse(az);zoom=1;const v=$('[data-k=viewpoint]');v.value=v.value==='Back patio'?'Garden arbor':v.value==='Garden arbor'?'Back patio':'';return}
+  if(a==='yard'){state.pad=null;pad=[...yard];walk=false;resetEye();track=true}
+  if(a==='place'&&walk){
+   if(!valid){toast('Choose open ground outside buildings and the road.');return}
+   pad=[...place];state.pad=[...pad];walk=false;track=true;eye[2]=1.04;zoom=1;if(s.size>1)resetEye()
+  }
+  if(a==='launch')return
+  controls()
+ }
+ function ignite(){
+  if(phase!=='count'||ended)return
+  if(document.hidden||$('dialog').open){reset();return}
+  clearTimeout(ignitionTimer)
+  const duration=performance.now()/1000-start
+  if(duration<3||!f){
+   ignitionTimer=setTimeout(ignite,Math.max(8,Math.ceil(3000-duration*1000)))
+   return
+  }
+  phase='flight';holding=null;canvas.dataset.hold=duration.toFixed(3);t=0
+  last=performance.now();$('.countdown').textContent='';controls()
+  const d=cam===0?hypot(...minus(pad,eye)):0
+  play('roar',.83/(1+d*.085),1,false,platform(r,s).burn+.25,d/343)
+ }
+ function bindLaunch(button){
+  const begin=id=>{
+   if(phase!=='safe'||!ready||walk||holding!=null)return
+   holding=id
+   unlock()
+   const job=++flightId
+   conditions=sizing=false;phase='count';elapsed=0;start=performance.now()/1000;track=true
+   ignitionTimer=setTimeout(ignite,3000)
+   $('.countdown').textContent=3;play('fuse',.16,1,false,3)
+   request('fly').then(data=>{if(job===flightId&&!ended)f=data}).catch(e=>{if(!ended&&job===flightId){reset();toast(e.message)}})
+   controls()
+  }
+  const release=(id,when=performance.now())=>{
+   if(id!==holding||phase!=='count'||ended)return
+   if(when/1000-start>=3){holding=null;ignite();return}
+   const keyboard=typeof id==='string'
+   reset()
+   if(keyboard)$('.fire')?.focus()
+  }
+  button.oncontextmenu=e=>e.preventDefault()
+  button.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return
+   e.preventDefault()
+   button.setPointerCapture(e.pointerId)
+   begin(e.pointerId)
+  }
+  button.onpointerup=button.onlostpointercapture=e=>release(e.pointerId,e.timeStamp)
+  button.onpointercancel=e=>{if(phase==='count'&&holding===e.pointerId)reset()}
+  button.onkeydown=e=>{
+   if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)begin(e.key)}
+  }
+  button.onkeyup=e=>release(e.key,e.timeStamp)
+  button.onblur=()=>{if(typeof holding==='string')release(holding)}
+ }
+ function change(k,value){
+  if(phase!=='safe'){controls();return}
+  if(k==='viewpoint'&&!viewpoints[value])return
+  if(k==='viewpoint'&&walk&&viewpoints[value]){
+   halt();canvas.focus({preventScroll:true})
+   const [x,y,a,p,h=1.62]=viewpoints[value];eye=[x,y,h];az=a;pitch=p;zoom=value==='Garage side'?.822:1;track=false;return
+  }
+  s[k]=value;if(k==='wind')ambient(s.wind);remember();if(k==='ride')controls()
+ }
+ function scalePreview(v){
+  if(phase!=='safe')return
+  s.size=v;setCam(GROUND);resetEye();track=true;sizeInfo();canvas.dataset.size=String(v)
+  $('[data-a=size]').innerHTML=I('Expand')+v+'×'
+ }
+ function menuKey(e,k){
+  const items=[...document.querySelectorAll('.camMenu button')],i=items.indexOf(document.activeElement)
+  if(k==='arrowdown'||k==='arrowup'||k==='home'||k==='end'){
+   e.preventDefault()
+   items[k==='home'?0:k==='end'?items.length-1:(i+(k==='arrowdown'?1:-1)+items.length)%items.length]?.focus()
+   return true
+  }
+  return false
+ }
+ function lookBy(dx,dy){
+  if(cam===FREE){faz+=dx;fpitch=clamp(fpitch-dy,-1.5,1.5)}
+  if(cam===MONKEY||cam===EYES){mAz+=dx;mPitch=clamp(mPitch-dy,-1.3,1.3);lookAt=performance.now()}
+ }
+ function keyDown(e){
+  if($('dialog').open||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return
+  const k=e.key.toLowerCase()
+  if(menu&&e.target.closest?.('.camMenu')&&menuKey(e,k))return
+  if(e.altKey||e.metaKey)return
+  const petKeys=!walk&&(cam===FREE||cam===MONKEY||cam===EYES||possessed)
+  const onButton=e.target.tagName==='BUTTON'
+  if((k==='control'||!e.ctrlKey||cam===FREE)&&!(k===' '&&onButton))keys.add(k)
+  if(petKeys){
+   if(k==='w'&&!e.repeat){const n=performance.now();gallop=n-lastW<320;lastW=n}
+   if([' ','w','a','s','d','q','e','f','z'].includes(k)&&!(k===' '&&onButton)&&!e.ctrlKey)e.preventDefault()
+  }
+  if(e.ctrlKey)return
+  if(k==='shift')held.add(k)
+  if(!petKeys&&phase==='safe'&&['w','a','s','d','q','e'].includes(k)){
+   if(!walk&&!e.repeat)action('walk')
+   if(walk){held.add(k);e.preventDefault()}
+  }
+  if(k.startsWith('arrow')){
+   e.preventDefault()
+   if(walk){held.add(k);return}
+   const d=[k==='arrowright'?.09:k==='arrowleft'?-.09:0,k==='arrowup'?.09:k==='arrowdown'?-.09:0]
+   if(cam===FREE){faz+=d[0];fpitch=clamp(fpitch+d[1],-1.5,1.5)}
+   else if(cam===MONKEY||cam===EYES){mAz+=d[0];mPitch=clamp(mPitch+d[1],-1.3,1.3);lookAt=performance.now()}
+   else{az+=d[0];pitch=clamp(pitch+d[1],-1.5,1.5);track=false}
+  }
+ }
+ function keyUp(e){const k=e.key.toLowerCase();held.delete(k);keys.delete(k);if(k==='w')gallop=false}
+ const blur=()=>{halt();keys.clear();rmb=false;gallop=false;if(!ended&&phase==='count')reset()}
+ const resize=()=>{fitMenu();liftArc();$('.field').classList.toggle('short',innerHeight<=520);const o=innerWidth>innerHeight;if(o===orient)return;orient=o;stickId=null;stick=[0,0];pinch=null;touches.clear();drag=null;stickShow(false)}
+ const outside=e=>{if(menu&&!e.target.closest('.camWrap')){menu=false;controls()}}
+ window.addEventListener('resize',resize);document.addEventListener('pointerdown',outside)
+ window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',blur)
+ const locked=()=>document.pointerLockElement===canvas
+ const looks=()=>[...touches.keys()].filter(id=>id!==stickId)
+ const seed=(x,y,id)=>{drag=[x,y,az,pitch,chase,chasePitch,id,faz,fpitch,mAz,mPitch]}
+ const stickMode=()=>!walk&&(cam===FREE||possessed)
+ if(matchMedia('(pointer: coarse)').matches)$('.field').classList.add('touch')
+ $('.field').classList.toggle('short',innerHeight<=520)
+ canvas.onpointerdown=e=>{
+  if(e.pointerType==='touch'){
+   if(!$('.field').classList.contains('touch')){$('.field').classList.add('touch');hint()}
+   touches.set(e.pointerId,[e.clientX,e.clientY]);motion.cancelTurn();canvas.focus({preventScroll:true})
+   try{canvas.setPointerCapture(e.pointerId)}catch{}
+   const b=canvas.getBoundingClientRect()
+   if(stickMode()&&stickId===null&&e.clientX<b.left+b.width/2){stickId=e.pointerId;stickO=[e.clientX,e.clientY];stick=[0,0];stickShow(true,e.clientX,e.clientY);return}
+   const ids=looks()
+   if(ids.length>=2){drag=null;const [p,q]=ids.map(id=>touches.get(id));pinch={d:hypot(p[0]-q[0],p[1]-q[1])||1,zoom,arm:orbitArm};return}
+   seed(e.clientX,e.clientY,e.pointerId);return
+  }
+  if(e.button===2){rmb=true;try{canvas.setPointerCapture(e.pointerId)}catch{};return}
+  if(drag)return
+  motion.cancelTurn();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);seed(e.clientX,e.clientY,e.pointerId)
+  if(e.pointerType==='mouse'&&e.button===0&&cam>=FREE&&cam<=MONKEY)try{canvas.requestPointerLock?.()?.catch?.(()=>{})}catch{}
+ }
+ canvas.oncontextmenu=e=>e.preventDefault()
+ canvas.onpointermove=e=>{
+  if(e.pointerType==='touch'&&touches.has(e.pointerId)){
+   touches.set(e.pointerId,[e.clientX,e.clientY])
+   if(e.pointerId===stickId){
+    let dx=e.clientX-stickO[0],dy=e.clientY-stickO[1];const m=hypot(dx,dy)
+    if(m>STICK){dx*=STICK/m;dy*=STICK/m}
+    const live=m<8?0:1
+    stick=[dx/STICK*live,-dy/STICK*live];stickShow(true,stickO[0],stickO[1],dx,dy);return
+   }
+   if(pinch){
+    const ids=looks()
+    if(ids.length>=2){
+     const [p,q]=ids.map(id=>touches.get(id)),ratio=(hypot(p[0]-q[0],p[1]-q[1])||1)/pinch.d
+     if(cam===MONKEY)orbitArm=clamp(pinch.arm/ratio,.6,8);else zoom=clamp(pinch.zoom*ratio,.45,8)
+    }
+    return
+   }
+  }
+  if(e.pointerType==='mouse'&&locked()&&cam>=FREE&&cam<=MONKEY){lookBy(e.movementX*.0025,e.movementY*.0025);return}
+  if(!drag||drag[6]!==e.pointerId)return
+  const sens=e.pointerType==='touch'?.005:.004
+  const dx=(e.clientX-drag[0])*sens,dy=(e.clientY-drag[1])*sens
+  if(cam===FREE){faz=drag[7]+dx;fpitch=clamp(drag[8]-dy,-1.5,1.5)}
+  if(cam===MONKEY||cam===EYES){mAz=drag[9]+dx;mPitch=clamp(drag[10]-dy,-1.3,1.3);lookAt=performance.now()}
+  if(cam===CHASE){chase=drag[4]+dx;chasePitch=clamp(drag[5]+dy,-1.47,1.47)}
+  if(cam===GROUND){track=false;az=drag[2]+(walk?dx:-dx)/zoom;pitch=clamp(drag[3]+(walk?-dy:dy)/zoom,-1.54,1.54)}
+ }
+ canvas.onpointerup=canvas.onpointercancel=e=>{
+  if(e.pointerType==='touch'){
+   touches.delete(e.pointerId)
+   if(e.pointerId===stickId){stickId=null;stick=[0,0];stickShow(false);return}
+   const ids=looks()
+   if(pinch&&ids.length<2){pinch=null;if(ids.length===1){const q=touches.get(ids[0]);seed(q[0],q[1],ids[0])}}
+  }else if(e.button===2||e.type==='pointercancel'){rmb=false;if(e.button===2)return}
+  if(drag?.[6]===e.pointerId){drag=null;if(!walk)controls()}
+ }
+ canvas.onwheel=e=>{e.preventDefault();if(cam===MONKEY)orbitArm=clamp(orbitArm*Math.exp(e.deltaY*.001),.6,8);else zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.45,8)}
+ function tick(now){
+  if(ended)return
+  raf=requestAnimationFrame(tick)
+  const dt=last?clamp((now-last)/1000,0,.38):0
+  last=now;time=now/1000
+  if(!ready)return
+  const {k:scale,offset}=platform(r,s)
+  if(cam===FREE&&!walk){
+   const kb=k=>isDown(k,now)?1:0
+   const fast=kb('shift')||kb('fast')?4.5:1
+   const cp=cos(fpitch),fw=[sin(faz)*cp,cos(faz)*cp,sin(fpitch)],rg=[cos(faz),-sin(faz),0]
+   const mf=clamp(kb('w')-kb('s')+stick[1],-1,1),mr=clamp(kb('d')-kb('a')+stick[0],-1,1),mu=clamp(kb('e')+kb(' ')+kb('up')-kb('q')-kb('control')-kb('down'),-1,1)
+   const want=[0,1,2].map(i=>(fw[i]*mf+rg[i]*mr+(i===2?mu:0))*7*fast),kd=1-Math.exp(-dt*7)
+   fv=fv.map((v,i)=>v+(want[i]-v)*kd)
+   fp=plus(fp,fv,dt);fp[2]=clamp(fp[2],.15,135)
+  }
+  if(possessed)sendIntent(now,dt)
+  const pv=cam===MONKEY||cam===EYES?pet().view():null
+  if(pv){
+   if(lastPos&&dt>0){
+    const k=1-Math.exp(-dt*10),v=[0,1,2].map(i=>(pv.pos[i]-lastPos[i])/dt)
+    if(hypot(...v)>20)pvel=[0,0,0];else pvel=pvel.map((x,i)=>x+(v[i]-x)*k)
+    lastSpeed=hypot(pvel[0],pvel[1])
+   }
+   follow(pv,dt,now)
+   lastPos=[...pv.pos]
+  }
+  if(walk){
+   if($('dialog').open)halt()
+   const down=k=>held.has(k)||[...touchKeys.values()].includes(k)||(taps.get(k)||0)>now
+   const next=motion.update(eye,az,pitch,dt,down)
+   az=next.az;pitch=next.pitch
+   if(drag||next.moving)activeUntil=now+180
+   for(const b of document.querySelectorAll('.movePad button'))b.classList.toggle('pressed',down(b.dataset.a.split('|')[1]))
+  }
+  const moving=walk&&now<activeUntil
+  place=plus(eye,[sin(az)*3,cos(az)*3,-eye[2]])
+  valid=clear(place[0],place[1],true)
+  if(phase==='count'){
+   if($('dialog').open){reset();return}
+   elapsed=time-start
+   $('.cage').style.setProperty('--sweep',Math.min(360,120*elapsed)+'deg')
+   $('.countdown').textContent=Math.max(1,Math.ceil(3-elapsed))
+   if(elapsed>=3&&f)ignite()
+  }else if(phase==='flight'){
+   t=min(f.t,t+dt*speed)
+   if(t>=f.open&&lastAudio<0&&f.open>=0){
+    lastAudio=t;const d=cam===0?f.peak:0
+    play('line_snap',.6/(1+.012*d),.69,false,.21,d/343)
+   }
+   if(t>=f.t){phase='landed';touchdown=time;finish(f);controls()}
+  }
+  const a=sample(f,t),flying=phase==='flight'||phase==='landed'
+  let target=phase==='landed'?plus(plus(pad,a.p),[r.L*.44*scale,0,max(.055*scale,r.finSpan*scale)]):plus(plus(pad,a.p),[0,0,offset+r.L*.45*scale]),position=eye,fov=.78,vertical=new Vector3(0,0,1)
+  const settle=phase==='landed'?clamp((time-touchdown)/1.44):0
+  const recovery=a.chute?clamp((t-f.open)/1.2)*(1-settle):0
+  if(a.chute&&cam!==ONBOARD){
+   const axis=up(a.q)
+   const anchor=plus(plus(pad,a.p),[0,0,offset])
+   const focus=plus(plus(anchor,axis,r.L*scale*.41),minus(a.chute,a.p),.25)
+   const centre=plus(anchor,minus(a.chute,a.p),.54)
+   target=lerp(lerp(focus,centre,recovery),plus(plus(pad,a.p),[r.L*.44*scale,0,max(.055*scale,r.finSpan*scale)]),settle)
+  }
+  if(cam===GROUND){
+   const diff=minus(target,eye),range=hypot(...diff)
+   if(track&&!drag){
+    let A=atan2(diff[0],diff[1]),P=atan2(diff[2],hypot(diff[0],diff[1]))
+    const limit=dt*(phase==='count'?1.42:flying?32:4)
+    az+=clamp(atan2(sin(A-az),cos(A-az)),-limit,limit)
+    pitch+=clamp(P-pitch,-limit,limit)
+   }
+   const lens=track&&flying?clamp(max(4.5,r.L*scale*2.5)/max(2,range),.004,.72):walk?1.06:.853
+   fieldOfView+=clamp(lens-fieldOfView,-dt*2,dt*2)
+   fov=clamp(fieldOfView/zoom,.002,1.5)
+   target=plus(eye,[sin(az)*cos(pitch),cos(az)*cos(pitch),sin(pitch)])
+  }
+  if(cam===FREE){
+   position=[...fp];fov=clamp(.9/zoom,.04,1.5)
+   target=plus(fp,[sin(faz)*cos(fpitch),cos(faz)*cos(fpitch),sin(fpitch)])
+  }
+  if(cam===MONKEY&&pv){
+   const act=pv.activity||'',climbing=/climb|hang/.test(act),air=/air/.test(act),rf=roofAt(pv.pos[0],pv.pos[1])
+   const onRoof=rf>=0&&pv.pos[2]>rf-.4,lead=onRoof||air?.22:0
+   const want=[pv.pos[0]+clamp(pvel[0]*lead,-.7,.7),pv.pos[1]+clamp(pvel[1]*lead,-.7,.7),pv.pos[2]+.4+(climbing?.35:0)+(air?clamp(pvel[2]*.1,-.4,.4):0)]
+   if(!mFocus)mFocus=[...want]
+   const kxy=pendingMonkey?0:1-Math.exp(-dt*12),kz=pendingMonkey?0:1-Math.exp(-dt*3)
+   mFocus[0]+=(want[0]-mFocus[0])*kxy;mFocus[1]+=(want[1]-mFocus[1])*kxy;mFocus[2]+=(want[2]-mFocus[2])*kz
+   mAzS=turn(mAzS,mAz,1-Math.exp(-dt*22))
+   const cp=cos(mPitch),dir=[sin(mAzS)*cp,cos(mAzS)*cp,sin(mPitch)]
+   const at=l=>[mFocus[0]-dir[0]*l,mFocus[1]-dir[1]*l,mFocus[2]-dir[2]*l]
+   const ok=l=>!blocked(mFocus,at(l+.25))&&camFree(at(l))
+   const inside=blocked(mFocus,[mFocus[0],mFocus[1],mFocus[2]+.5])
+   const wantArm=orbitArm*(climbing?1.7:1)
+   let L=inside?min(wantArm,1.4):wantArm
+   if(!inside&&!ok(L)){
+    let lo=.25,hi=L
+    for(let i=0;i<8;i++){const m=(lo+hi)/2;if(ok(m))lo=m;else hi=m}
+    L=lo
+   }
+   arm=L<arm?L:arm+(L-arm)*(1-Math.exp(-dt*1.8))
+   position=at(arm);target=plus(mFocus,[0,0,.02]);fov=clamp(.95/zoom,.1,1.5)
+  }
+  if(cam===EYES&&pv){
+   // the eye itself, looking where the player looks; the view stays within 100 degrees of his body
+   const hd=pv.head||[pv.pos[0]+cos(pv.yaw)*.14,pv.pos[1]+sin(pv.yaw)*.14,pv.pos[2]+.32]
+   const body=PI/2-(pv.bodyYaw??pv.yaw??0),rel=clamp(wrap(mAz-body),-1.745,1.745)
+   if(!possessed)mAz=wrap(body+rel)
+   mPitch=clamp(mPitch,-1.22,1.22)
+   const still=reduced.matches||dt===0||/climb|hang/.test(pv.activity||'')||pv.riding
+   bobAmp+=((still?0:clamp(lastSpeed/3.5))-bobAmp)*(1-Math.exp(-dt*4))
+   bob+=dt*(4+lastSpeed*1.4)
+   const cp=cos(mPitch),side=sin(bob)*.004*bobAmp
+   position=[hd[0]+cos(mAz)*side,hd[1]-sin(mAz)*side,hd[2]+sin(bob*2)*.007*bobAmp]
+   target=plus(position,[sin(mAz)*cp,cos(mAz)*cp,sin(mPitch)]);fov=clamp(1/zoom,.1,1.5)
+  }
+  if(cam===CHASE){
+   const span=max(orbitDistance,3.8*r.L*scale+.85*r.chute*.001*scale,2.1*r.chute*.001*scale)
+   const normal=orbitDistance*max(1,r.L*scale*1.34)
+   const d=(normal+(span-normal)*recovery)/zoom
+   const slope=min(1.47,chasePitch+.31*recovery)
+   position=plus(target,[sin(chase)*d*cos(slope),-cos(chase)*d*cos(slope),d*sin(slope)])
+   position[2]=max(.087,position[2])
+  }
+  if(cam===ONBOARD){
+   const n=up(a.q)
+   position=plus(plus(target,n,r.L*.44*scale),[.064*scale,0,.018*scale])
+   target=plus(plus(position,n,-1),[.092,0,0])
+   vertical=new Vector3(-1,0,0);fov=1.36/zoom
+  }
+  const aspect=canvas.clientWidth/max(1,canvas.clientHeight)
+  if(cam>=FREE&&cam<=MONKEY&&aspect<1)fov=min(1.5,2*Math.atan(Math.tan(fov/2)*min(1.8,1/aspect)))
+  const origin=flying&&hypot(...a.p)>34?plus(pad,a.p):pad
+  const result=surface.busy?null:scene({dir:surface.all?[0,0,1]:minus(target,position),eye:position,pad,origin,time,phase,a,f,t,settle,walking:walk,quick:moving&&(gpu.software||gpu.cpu),place,elapsed,cam:cam<CHASE?0:cam-3,valid})
+  let held1=false
+  if(result&&pendingMonkey&&scene.pet?.started){
+   const m=pendingMonkey;pendingMonkey=null;held1=true
+   scene.pet.body.teleport(m.pos[0],m.pos[1],m.pos[2],Number.isFinite(m.heading)?m.heading:undefined)
+  }
+  if(result)lastMonkey=result.monkey
+  if(result&&!held1)surface.render({near:cam===EYES?.02:undefined,eye:minus(position,origin),target:minus(target,origin),origin,s,moving,list:result.list,monkey:result.monkeyState,fov,time,wind:a.wind?.[0]??s.wind,up:vertical})
+  if(canvas.dataset.ready&&$('.loading'))$('.loading').remove()
+  if(now-clock>=75||result&&gpu.software){
+   clock=now
+   ;[max(0,a.p[2]),phase==='landed'?0:a.speed,phase==='landed'?0:a.acc].forEach((v,i)=>$('#num'+i).textContent=v.toFixed(1))
+   $('.events').innerHTML=flying?f.events.filter(e=>e.t<=t).slice(-4).map(e=>`<div><span>T+${e.t.toFixed(2)}</span> ${e.label}</div>`).join(''):''
+   if(walk)$('[data-a=place]').disabled=!valid
+   if(possessed||cam===FREE)liftArc()
+   const meter=$('#where')
+   meter.textContent=a.chute&&phase==='flight'?'Descending · '+Math.max(0,-a.v[2]).toFixed(1)+' m/s ↓':walk?'Walking · '+hypot(...minus(eye,pad)).toFixed(1)+' m from pad':flying?'T+'+t.toFixed(2)+' s':s.wind.toFixed(1)+' m/s wind'
+   if(result){
+    canvas.dataset.descent=a.chute?'true':'false';canvas.dataset.size=scale;canvas.dataset.fuse=result.fuse;canvas.dataset.puff=result.puff;canvas.dataset.pose=result.pose
+    canvas.dataset.monkey=result.monkey.map(x=>x.toFixed(2)).join(',')
+   }
+   canvas.dataset.pad=pad.slice(0,2).map(v=>v.toFixed(2)).join(',');canvas.dataset.pitch=pitch.toFixed(5);canvas.dataset.yaw=az.toFixed(5);canvas.dataset.eye=eye.map(v=>v.toFixed(2)).join(',');canvas.dataset.camera=cams[cam];canvas.dataset.possessed=String(possessed)
+   canvas.dataset.view=position.map(v=>v.toFixed(3)).join(',')
+   canvas.dataset.look=(cam===FREE?[faz,fpitch]:cam===MONKEY||cam===EYES?[mAz,mPitch]:[az,pitch]).map(v=>v.toFixed(5)).join(',')
+   const pb=scene.pet?.body;if(pb)canvas.dataset.pet=[pb.x,pb.y,pb.z].map(v=>v.toFixed(3)).join(',')
+  }
+  if(!gpu.software)frames++
+  if(now-benchmark>=1300){
+   let n=gpu.software?+canvas.dataset.frames||0:frames
+   if(n>0&&benchmark)$('#fps').textContent=(n*1000/(now-benchmark)).toFixed(1)+' fps · '+((now-benchmark)/n).toFixed(1)+' ms'
+   frames=0;canvas.dataset.frames=0;benchmark=now
+  }
+ }
+ $('footer').innerHTML=`<div><i class="light"></i>Launch field</div><div id="where"></div><div class="footHint">${hints[0]}</div><div id="fps"></div>`
+ function snapshot(){
+  const b=scene.pet?.body
+  return {phase,cam,walk,track,sizing,conditions,eye:[...eye],az,pitch,zoom,fov:fieldOfView,fp:[...fp],faz,fpitch,mAz,mPitch,orbitArm,arm,mFocus:mFocus?[...mFocus]:null,chase,chasePitch,orbitDistance,possessed,monkey:b?{pos:[b.x,b.y,b.z],heading:b.heading}:null}
+ }
+ // a reload puts the camera exactly where it was; a flight in progress comes back at the pad, ready to launch
+ if(rs){
+  try{
+   const n=(v,d)=>Number.isFinite(v)?v:d,vec=(v,d)=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)?[...v]:d
+   eye=vec(rs.eye,eye)
+   setCam(Number.isInteger(rs.cam)?clamp(rs.cam,0,cams.length-1):0)
+   az=n(rs.az,az);pitch=n(rs.pitch,pitch);zoom=n(rs.zoom,1);fieldOfView=n(rs.fov,fieldOfView)
+   track=rs.track!==false;conditions=!!rs.conditions;sizing=!!rs.sizing;walk=!!rs.walk&&cam===GROUND
+   chase=n(rs.chase,chase);chasePitch=n(rs.chasePitch,chasePitch);orbitDistance=n(rs.orbitDistance,orbitDistance)
+   fp=vec(rs.fp,fp);fv=[0,0,0];faz=n(rs.faz,faz);fpitch=n(rs.fpitch,fpitch)
+   mAz=mAzS=n(rs.mAz,mAz);mPitch=n(rs.mPitch,mPitch);orbitArm=n(rs.orbitArm,orbitArm);arm=n(rs.arm,arm);mFocus=vec(rs.mFocus,null)
+   if(rs.monkey&&vec(rs.monkey.pos,null))pendingMonkey=rs.monkey
+  }catch(e){console.warn('camera resume skipped',e)}
+ }
+ controls()
+ surface.meadow().then(()=>{if(!ended){ready=true;controls();audio()}}).catch(e=>{if(!ended)toast(e.message)})
+ raf=requestAnimationFrame(tick)
+ return {pad:()=>[...pad],snapshot,action(a,k){
+  if(a==='day'&&phase==='safe'){
+   Object.assign(s,{hour:8+Math.round(Math.random()*10),day:1+Math.floor(Math.random()*364),wind:Math.round(Math.random()*65)/10,cloud:Math.round(Math.random()*90),temp:Math.round(9+Math.random()*21),haze:Math.round(Math.random()*45),rain:Math.random()>.8?30:0});ambient(s.wind);weather();remember();return
+  }
+  action(a,k)
+ },change,scalePreview,audio,key:command,close(){
+  ended=true;clearTimeout(ignitionTimer);cancelAnimationFrame(raf);if(possessed)pet().possess(false);if(fpState)setFirstPerson(false);surface.close();silence()
+  window.removeEventListener('resize',resize);document.removeEventListener('pointerdown',outside)
+  window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',blur)
+ }}
+}

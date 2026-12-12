@@ -1,0 +1,69 @@
+body[data-page=field]{overflow:hidden}.field{position:relative;height:calc(100dvh - var(--head) - var(--foot));overflow:hidden;background:#95bde2}.field canvas{position:absolute;inset:0}.fieldTop,.console,.telemetry,.weather,.walkUi,.loading,.countdown{position:absolute}.fieldTop{left:20px;right:20px;top:17px;display:flex;align-items:center;justify-content:space-between}.centerBtns{position:absolute;left:50%;transform:translateX(-50%)}.fieldBtn,.hardware{border:1px solid var(--line);background:var(--panel);border-radius:8px}.fieldBtn{font-size:13px;font-weight:650;min-height:39px}.fieldBtn.active{color:var(--accent);background:var(--panel)}kbd{font:500 11px var(--mono);border:1px solid var(--line);padding:1px 5px;color:var(--mid);border-radius:4px}.hardware{padding:15px 17px}.weather{top:66px;left:20px;z-index:3}.weatherPanel{width:286px;max-height:calc(100dvh - 185px);overflow:auto}.weatherPanel p{color:var(--mid);font-size:12px;margin-bottom:9px}.weatherPanel .range{grid-template-columns:74px 1fr 57px;min-height:34px}.weatherPanel .full{margin-top:12px}.console{bottom:20px;left:20px}.controller{width:242px;background:linear-gradient(155deg,var(--panel),var(--soft));padding-bottom:6px}.controller .bar{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:7px}.controller small{font-size:10px;color:var(--ink)}.controller .group button{font-size:11px;gap:4px;padding:4px 7px}.lamp{display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:radial-gradient(circle at 30% 23%,#f6fff6,#64dc83 24%,#208541 54%,#174b25);vertical-align:-1px;outline:1px solid #2226}.lamp.lit{background:radial-gradient(circle at 35% 20%,#fff,#ff775c 24%,#ef270c 55%,#a01513)}
+.switches{display:flex;align-items:center;justify-content:space-between;gap:7px;min-height:110px}.holdText{flex:1;text-align:center}.holdText strong{display:block;font-size:13px;font-weight:650}.holdText small{font-size:9px;color:var(--mid)}.cage{display:grid;place-items:center;width:92px;height:92px;border-radius:50%;background:conic-gradient(#ff681c var(--sweep,0deg),#303234 0);border:1px solid #222}.liveNote{padding:10px 0 15px;font-size:13px}.controller:has(.liveNote){display:none}
+.fire{position:relative;border-radius:50%;width:73px;height:73px;background:radial-gradient(ellipse at 42% 16%,#ffb595,#fe4329 27%,#db250f 63%,#8d110b 78%);border:3px solid #820d06;border-bottom-width:6px;color:white;font:600 12px var(--mono);letter-spacing:.03em}.fire:disabled{opacity:.82}.fire:hover{background:radial-gradient(ellipse at 42% 16%,#fff2dc,#ff3928 35%,#de2614 71%);border-color:#9c1b09}
+.fire{touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:pointer}.field[data-phase=count] .fire{transform:translateY(2px);border-bottom-width:3px;background:radial-gradient(ellipse at 42% 16%,#ffdec6,#ff5a37 35%,#d1210c 72%)}.field[data-phase=count] .holdText strong{font-size:12px}
+.ride{border-top:1px solid var(--line);margin-top:5px;display:flex;align-items:center;gap:6px;justify-content:space-between}.ride .switch{flex:1;font-size:12px;gap:4px}.ride select{max-width:96px;font-size:11px;padding:4px}
+.telemetry{bottom:20px;right:20px;width:278px}.seed{font:500 11px var(--mono);color:var(--mid)}.lcd{display:grid;grid-template-columns:1fr 1fr 1fr;border:2px solid #343735;border-top-width:4px;border-radius:5px;background:#182624;color:#bbf6d9;padding:10px 0;margin-top:12px;font-family:var(--mono)}.lcd>div{display:grid;gap:1px;text-align:center;border-right:1px solid #435d53}.lcd>div:last-child{border:0}.lcd label,.lcd em{font-size:10px;opacity:.78;font-style:normal}.lcd label{text-transform:uppercase;letter-spacing:.08em}.lcd b{font-size:19px;font-weight:500;letter-spacing:-.06em}.events{font:500 11px/1.6 var(--mono)}.events:not(:empty){margin-top:10px}.events span{color:var(--mid);display:inline-block;width:75px}
+.walkUi{bottom:20px;left:20px;display:flex;gap:10px;align-items:end}.walkControls .group{margin-top:12px}.movePad{display:grid;grid-template-columns:repeat(3,40px);gap:3px}.movePad button:first-child{grid-column:2}.movePad button:nth-child(2){grid-column:1}.walkControls button{font-size:12px;min-height:37px}.countdown,.loading{top:28%;left:50%;transform:translate(-50%,-50%);color:white;font-size:74px;font-weight:800;-webkit-text-stroke:1px #343434;pointer-events:none}.loading{top:50%;font:600 14px var(--mono);color:var(--ink);background:var(--panel);padding:14px 20px;white-space:nowrap;border-radius:8px;-webkit-text-stroke:0}
+@media(max-width:850px){.footHint{display:none}.fieldTop{left:9px;right:9px;top:9px}.fieldTop .group{gap:4px}.fieldBtn{font-size:12px;gap:5px;padding:7px}.centerBtns{position:static;transform:none}.fieldBtn kbd,.fieldBtn span{display:none}.console{left:9px;bottom:9px}.telemetry{right:9px;bottom:9px}.walk .telemetry{display:none}.walkUi{left:10px;bottom:10px}.weather{top:54px;left:9px}.fieldTop .group:first-child button:nth-child(2) svg:last-child{display:none}}
+@media(max-width:620px){.controller{width:208px;transform:scale(.8);transform-origin:bottom left;padding:10px}.controller .switches{height:114px}.telemetry{width:157px;padding:8px}.telemetry .bar small{display:none}.lcd{margin-top:5px;padding:6px 0}.lcd label,.lcd em{font-size:8px}.lcd b{font-size:13px}.events{font-size:9px}.events span{width:52px}.fieldBtn svg{width:16px}.fieldBtn{padding:6px;font-size:11px}.fieldBtn.ib{width:29px}.fieldTop{gap:3px}.walkUi{flex-direction:column;align-items:start}.walkControls{padding:9px}.walkControls .group{margin-top:7px}body[data-page=field] footer{font-size:9px;letter-spacing:0;padding:0 10px}.field[data-phase=flight] [data-a=weather],.field[data-phase=flight] [data-a=track]{display:none}}
+.sizePanel{position:absolute;right:20px;top:66px;z-index:4}.sizePanel .hardware{width:302px}.sizePanel .range{grid-template-columns:37px 1fr 40px;min-height:44px}.sizePanel .presets{justify-content:space-between;margin:1px 0 15px}.presets button{min-height:30px;font:600 12px var(--mono);padding:4px 11px}.sizePanel p{color:var(--mid);margin-top:7px;font-size:12px}.walkControls select{width:132px}.walkControls .row{font-size:12px}.field.walk .fieldTop [data-a=reset]{display:none}
+@media(max-width:850px){.sizePanel{right:10px;top:54px}.fieldTop button[data-a="size"] svg{display:none}.fieldTop button[data-a=walk] svg{display:none}}
+@media(max-width:580px){.fieldTop button[data-a="weather"]{font-size:0;gap:0;padding:9px}.fieldTop button[data-a="weather"] svg:first-child{width:20px}.fieldTop button[data-a="walk"]{padding:6px}.walkControls .group button{font-size:12px}.sizePanel .hardware{max-height:calc(100dvh - 220px);overflow:auto}}
+
+.movePad button{touch-action:none;user-select:none;-webkit-touch-callout:none;min-height:41px;font:600 14px var(--mono);padding:4px}
+.movePad button:first-child,.movePad button:nth-child(2){grid-column:auto}
+.movePad button:first-child,.movePad button:nth-child(3){font:600 22px/1 sans-serif}
+.movePad button.pressed{background:var(--hot);color:white;border-color:#ab370e}
+@media(max-width:850px){.movePad{grid-template-columns:repeat(3,46px)}.movePad button{min-height:46px}}
+/* camera modes, play as monkey, touch */
+html body[data-page=field]{--head:calc(60px + env(safe-area-inset-top,0px));--foot:calc(37px + env(safe-area-inset-bottom,0px))}
+html body[data-page=field] header{padding:env(safe-area-inset-top,0px) max(var(--gut),env(safe-area-inset-right,0px)) 0 max(var(--gut),env(safe-area-inset-left,0px))}
+html body[data-page=field] footer{padding:0 max(var(--gut),env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(var(--gut),env(safe-area-inset-left,0px))}
+.field{--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--strip:66px;overscroll-behavior:none;touch-action:manipulation}
+.field canvas{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.field .fieldTop{left:max(20px,var(--sl));right:max(20px,var(--sr))}
+.field .console,.field .walkUi,.field .weather{left:max(20px,var(--sl))}
+.field .telemetry,.field .sizePanel{right:max(20px,var(--sr))}
+.camWrap{position:relative;display:flex}
+.camMenu{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;gap:2px;padding:6px;min-width:176px;max-height:calc(100dvh - var(--head) - var(--foot) - 70px);overflow:auto}
+.camMenu button{justify-content:flex-start;width:100%;min-height:36px;font-size:13px;font-weight:650;border-color:transparent;background:transparent}
+.camMenu button:not(.active){padding-left:calc(13px + 27px)}
+.camMenu button:hover,.camMenu button:focus-visible{background:var(--soft)}
+.camMenu button.active{color:var(--accent)}
+.petUi{position:absolute;right:max(14px,var(--sr));bottom:14px;width:176px;height:142px;display:none;z-index:2}
+.field.touch .petUi{display:block}
+.petUi button{position:absolute;border-radius:50%;padding:0;min-height:0;width:56px;height:56px;font:600 13px 'Inter Variable',Arial,sans-serif;letter-spacing:-.02em;touch-action:none;user-select:none;-webkit-touch-callout:none}
+.petUi button.pressed{background:var(--hot);color:white;border-color:#ab370e}
+.pet_jump,.pet_up{right:0;bottom:0}
+.pet_grab,.pet_down{right:64px;bottom:6px}
+.pet_interact,.pet_fast{right:0;bottom:64px}
+.pet_run{right:60px;bottom:68px}
+.stickUi{position:absolute;inset:0;pointer-events:none;display:none;z-index:2}
+.stickUi.on{display:block}
+.stickUi i{position:absolute;left:0;top:0;border-radius:50%;border:1px solid var(--line);background:var(--panel)}
+.stickUi i:first-child{width:112px;height:112px;opacity:.55}
+.stickUi i:last-child{width:44px;height:44px}
+.field.touch .camMenu button{min-height:44px}
+.field.touch .fieldBtn{min-height:44px;min-width:44px}
+.field.touch .fieldBtn.ib{width:auto}
+.field.touch:has(.camMenu) .telemetry,.field.touch:has(.sizePanel .hardware) .telemetry,.field.touch:has(.weather .hardware) .telemetry{visibility:hidden}
+.field.touch.act .telemetry,.field.touch.short .telemetry{width:auto;padding:3px 4px}
+.field.touch.act .telemetry .bar,.field.touch.act .events,.field.touch.short .telemetry .bar,.field.touch.short .events{display:none}
+.field.touch.act .lcd,.field.touch.short .lcd{margin:0;padding:2px 0}
+.field.touch.act .lcd>div,.field.touch.short .lcd>div{padding:0 7px}
+.field.touch.act .lcd b,.field.touch.short .lcd b{font-size:14px}
+.field.touch:is(.act,.short) .controller{width:auto;padding:6px;transform:none}
+.field.touch:is(.act,.short) .controller .bar,.field.touch:is(.act,.short) .holdText,.field.touch:is(.act,.short) .ride span,.field.touch:is(.act,.short) .liveNote{display:none}
+.field.touch:is(.act,.short) .controller .switches{min-height:0;gap:0}
+.field.touch:is(.act,.short) .cage{width:84px;height:84px}
+.field.touch:is(.act,.short) .ride{margin-top:4px;padding-top:2px;justify-content:center}
+.field.touch:is(.act,.short) .ride .switch{flex:0 1 auto;font-size:11px;gap:6px;white-space:nowrap}
+.field.touch:is(.act,.short) .lcd label{display:none}
+.field.touch.short .petUi{transform:scale(.88);transform-origin:bottom right}
+@media(max-width:1100px){.centerBtns{position:static;transform:none}.field .fieldTop{flex-wrap:wrap;row-gap:6px}}
+@media(max-width:850px){.field .fieldTop{left:max(9px,var(--sl));right:max(9px,var(--sr))}.field .console{left:max(9px,var(--sl))}.field .walkUi{left:max(10px,var(--sl))}.field .weather{left:max(9px,var(--sl))}.field .telemetry,.field .sizePanel{right:max(9px,var(--sr))}.camMenu{left:0;transform:none}.petUi{right:max(10px,var(--sr));bottom:10px}}
+@media(max-width:620px){.camName{display:none}.fieldBtn kbd{display:none}.field.touch .telemetry .events{display:none}}
+.field.touch.act .petUi{right:max(10px,var(--sr))}
+.camMenu.cols{display:grid;grid-template-columns:1fr 1fr;width:max-content;max-width:calc(100vw - 18px)}
+.camMenu.cols button{white-space:nowrap}

@@ -10,3 +10,6 @@ tools/monkey/work/
 __pycache__/
 *.blend1
 .cm_shot.tmp.mjs
+work/test/
+public/cad-monkey.zip
+work/
