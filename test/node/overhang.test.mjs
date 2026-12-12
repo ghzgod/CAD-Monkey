@@ -16,6 +16,8 @@ await I.importFiles([], { inThread: true }).catch(() => null);
 let pass = 0, fail = 0;
 const ok = (name, cond, info = '') => { if (cond) { pass++; console.log('ok   ' + name + (info ? '  ' + info : '')); } else { fail++; console.log('FAIL ' + name + (info ? '  ' + info : '')); } };
 
+// every check here flies the Falcon preset: the STL is not in the repository (a fresh checkout skips this file)
+if (!fs.existsSync(root + '/samples/falcon9_crew_dragon.stl')) { console.log('falcon: sample file missing, skipped'); console.log('RESULT 0 0'); process.exit(0); }
 const bytes = new Uint8Array(fs.readFileSync(root + '/samples/falcon9_crew_dragon.stl'));
 const fm = await I.importFiles([{ name: 'falcon9_crew_dragon.stl', bytes }], { inThread: true });
 const spec = fm.spec, mount = spec.mount;

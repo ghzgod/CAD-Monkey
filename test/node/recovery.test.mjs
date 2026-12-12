@@ -242,7 +242,7 @@ for (const { wind, seed, r } of flights.filter((x) => x.seed === 1)) {
   const fs = await import('node:fs'), path = await import('node:path'), I = await import('../../src/import/index.js');
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
   await I.importFiles([], { inThread: true }).catch(() => null);
-  for (const [name, file, motorId, delay] of [['sample_rocket', 'public/samples/sample_rocket.stl', 'AeroTech_D15T_24', 5], ['falcon9', 'samples/falcon9_crew_dragon.stl', FALCON_MOTOR, FALCON_DELAY]]) {
+  for (const [name, file, motorId, delay] of [['sample_rocket', 'public/samples/sample_rocket.stl', 'AeroTech_D15T_24', 5], ['falcon9', 'samples/falcon9_crew_dragon.stl', FALCON_MOTOR, FALCON_DELAY]].filter(([n, f]) => fs.existsSync(path.join(root, f)) || (console.log(n + ': sample file missing, skipped'), false))) {
     const model = await I.importFiles([{ name: path.basename(file), bytes: new Uint8Array(fs.readFileSync(path.join(root, file))) }], { inThread: true, usePreset: false });
     const r = simulate(model.spec, launchOf({ motorId, delay, env: baseEnv({ windSpeed: 0, gustiness: 0 }), seed: 1 }), { nominal: true });
     ok(name + ': recovery track recorded', !!r.recovery);
@@ -295,9 +295,10 @@ export function snatchStats(r, n = 480) {
   for (let i = Math.min(N, i0 + 240); i < N; i++) lateMax = Math.max(lateMax, d[i * S + 17], d[i * S + 18]);
   return { flips, peaks, lateMax, jit, first };
 }
-{
+falconCord: {
   const fs = await import('node:fs'), path = await import('node:path'), I = await import('../../src/import/index.js');
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+  if (!fs.existsSync(path.join(root, 'samples/falcon9_crew_dragon.stl'))) { console.log('falcon: sample file missing, skipped'); break falconCord; }
   const bytes = new Uint8Array(fs.readFileSync(path.join(root, 'samples/falcon9_crew_dragon.stl')));
   const model = await I.importFiles([{ name: 'falcon9_crew_dragon.stl', bytes }], { inThread: true, usePreset: false });
   const cord = buildRecovery({ spec: model.spec, mat: material(model.spec), pp: { m: 0.4, cg: 0.4 * model.spec.length, It: 0.02, Ia: 0.0001 }, chute: { mass: 0.01 }, sChute: 0.35 * model.spec.length, finsLost: false }).info.cord;
