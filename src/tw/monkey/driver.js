@@ -26,7 +26,7 @@ import { Monkey, HANG_Y } from './Monkey.js';
 
 const CANOPY_DELAY = 1.5; // s from release to the canopy opening
 const RELEASE_TIME = 0.45; // s of jump-off before the tumble
-const CLIP = { sit: 'sit-look', groom: 'scratch', forage: 'forage', crouch: 'crouch-work', work: 'crouch-work', stand: 'stand-tall', look: 'stand-tall', hang: 'canopy-hang' };
+const CLIP = { sit: 'sit-look', groom: 'scratch', forage: 'forage', crouch: 'crouch-work', work: 'crouch-work', stand: 'stand-tall', look: 'sit-look', hang: 'canopy-hang' };
 const FAR = 90; // m from the camera: skin and fur are not worth drawing, and the pose is held
 const ease = ( u ) => { u = MathUtils.clamp( u, 0, 1 ); return u * u * ( 3 - 2 * u ); };
 const toWorld = ( p, out ) => out.set( p[ 0 ], p[ 2 ], - p[ 1 ] );
@@ -254,7 +254,7 @@ class MonkeyDriver {
 		// crouch-load before a leap, and the absorb after a landing: the root dips and the planted feet stay where they are
 		let dip = 0;
 		if ( state.load > 0 ) dip = 0.075 * ease( state.load );
-		else if ( state.landT !== undefined && state.landT < 0.22 && state.impact > 1.0 ) dip = Math.min( 0.1, 0.018 * state.impact ) * Math.sin( Math.PI * MathUtils.clamp( state.landT / 0.22, 0, 1 ) );
+		else if ( state.landT !== undefined && state.landT < 0.16 && state.impact > 1.0 ) dip = Math.min( 0.035, 0.007 * state.impact ) * Math.sin( Math.PI * MathUtils.clamp( state.landT / 0.16, 0, 1 ) );
 		mk.root.position.y -= dip;
 		if ( state.load > 0 ) { _q.setFromAxisAngle( _b.set( 1, 0, 0 ), 0.18 * ease( state.load ) ); mk.root.quaternion.multiply( _q ); }
 
@@ -281,7 +281,10 @@ class MonkeyDriver {
 		else if ( this.looking && state.nose ) mk.lookAt( toWorld( state.nose, gz ) );
 		else mk.lookAt( null );
 		if ( moving ) this.pose = pose;
-		mk.stance = ! moving && pose === 'idle' ? 1 : 0;
+		// at rest the front paws go to the ground: on four paws when idle, beside him when he sits or sits up to look
+		const seat = pose === 'sit' || pose === 'look';
+		mk.stance = ! moving && ( pose === 'idle' || seat ) ? 1 : 0;
+		mk.stanceKind = seat ? 'sit' : 'stand';
 
 	}
 

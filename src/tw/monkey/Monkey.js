@@ -56,6 +56,7 @@ export class Monkey {
 		this.furCost = 0;
 		this.stance = 0;
 		this._stanceW = 0;
+		this.stanceKind = 'stand'; // 'stand' ( on four paws ) or 'sit' ( the clip's seat, front paws down )
 		this._stanceOn = false;
 		this.helmet = false; // the fur's clearance for a worn helmet
 		this.firstPerson = false;
@@ -200,12 +201,20 @@ export class Monkey {
 
 		}
 
-		this._shiftNodes( m, STANCE_DROP * w, STANCE_PELVIS * w );
+		if ( this.stanceKind !== 'sit' ) this._shiftNodes( m, STANCE_DROP * w, STANCE_PELVIS * w );
 		ik._recomputeWorld();
+		const sit = this.stanceKind === 'sit';
 		for ( const k in ik.limbs ) {
 
 			const l = ik.limbs[ k ];
-			l.target.copy( this._tips[ k ] ); l.weight = l.goal = w; l.rate = 8; l.active = true;
+			l.target.copy( this._tips[ k ] ); l.weight = l.goal = w; l.rate = 8; l.active = true; l.flat = 0;
+			if ( k[ 0 ] !== 'h' ) continue;
+			// front paws rest flat on the ground: on four paws, under the clip's hand; sitting, just ahead of the shoulder
+			// and a little out ( the arm hangs as far as it reaches, never held up in the air )
+			const u = l.up;
+			if ( sit ) l.target.set( W[ u * 16 + 12 ] * 1.25, 0.05, W[ u * 16 + 14 ] + 0.05 );
+			else l.target.y = 0.05;
+			l.flat = 1;
 
 		}
 

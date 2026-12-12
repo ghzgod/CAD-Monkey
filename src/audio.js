@@ -46,3 +46,23 @@ export function play(name,v=1,rate=1,loop=false,duration,delay=0){
  if(duration){gain.gain.setValueAtTime(v,now+duration*.75);gain.gain.exponentialRampToValueAtTime(.0001,now+duration);o.stop(now+duration)}
  return o
 }
+// a two-note call whistle ( "whee-whoo" ), synthesized: a sine that glides up then falls, a little vibrato, a breath of noise
+export function whistle(v=.16){
+ if(!ctx||localStorage.muted==='1')return
+ const t=ctx.currentTime+.02,out=ctx.createGain(),o=ctx.createOscillator(),lfo=ctx.createOscillator(),depth=ctx.createGain()
+ out.gain.value=0;out.connect(ctx.destination)
+ o.type='sine';lfo.frequency.value=6.5;depth.gain.value=22;lfo.connect(depth).connect(o.frequency)
+ const f=o.frequency
+ f.setValueAtTime(1500,t);f.exponentialRampToValueAtTime(2550,t+.16);f.setValueAtTime(2550,t+.3)
+ f.exponentialRampToValueAtTime(2700,t+.38);f.exponentialRampToValueAtTime(1650,t+.72)
+ const g=out.gain
+ g.setValueAtTime(0,t);g.linearRampToValueAtTime(v,t+.04);g.setValueAtTime(v,t+.26);g.linearRampToValueAtTime(v*.15,t+.33)
+ g.linearRampToValueAtTime(v,t+.4);g.setValueAtTime(v*.9,t+.62);g.exponentialRampToValueAtTime(.0001,t+.78)
+ o.connect(out)
+ const n=ctx.createBufferSource(),b=ctx.createBuffer(1,ctx.sampleRate*.8,ctx.sampleRate),d=b.getChannelData(0)
+ for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1
+ const bp=ctx.createBiquadFilter(),ng=ctx.createGain();bp.type='bandpass';bp.frequency.value=2400;bp.Q.value=3;ng.gain.value=.08
+ n.buffer=b;n.connect(bp).connect(ng).connect(out)
+ for(const s of [o,lfo,n]){active.add(s);s.onended=()=>active.delete(s);s.start(t);s.stop(t+.8)}
+ o.addEventListener('ended',()=>out.disconnect())
+}

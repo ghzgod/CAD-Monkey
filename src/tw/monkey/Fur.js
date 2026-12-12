@@ -22,7 +22,7 @@ import { decodeImage } from '../engine/loaders/GLTF.js';
 // occlusion ramp, a lighter tip, and a soft rim. Gravity and wind bend the shells (quadratic in shell
 // height, so the roots stay put).
 
-export const FUR_MAX_LEN = 0.034; // m, a full-length (1.0) strand in fur_map
+export const FUR_MAX_LEN = 0.046; // m, a full-length (1.0) strand in fur_map
 
 const VERTEX = /* wgsl */`
 	let furH = f32( v.instance + 1u ) / mat.furShells;
@@ -31,7 +31,7 @@ const VERTEX = /* wgsl */`
 	let wp0 = ( v.model * vec4f( v.position, 1.0 ) ).xyz;
 	let vz = ( frame.view * vec4f( wp0, 1.0 ) ).z;
 	let ppm = abs( frame.proj[ 0 ][ 0 ] ) * frame.outputResolution.x * 0.5 * select( 1.0 / max( 0.05, - vz ), 1.0, frame.proj[ 3 ][ 3 ] > 0.5 );
-	let lodLen = min( 1.0, mix( 1.4 / ( ppm * mat.furMax ), 1.0, smoothstep( 350.0, 1300.0, ppm ) ) );
+	let lodLen = min( 1.0, mix( 1.4 / ( ppm * mat.furMax ), 1.0, smoothstep( 50.0, 160.0, ppm ) ) );
 	let furLen = v.aLen * mat.furMax * mat.furScale * lodLen;
 	let comb = normalize( v.aDir );
 	// space helmet: everything near the head is held inside the shell while it is worn
@@ -73,9 +73,10 @@ const SURFACE = /* wgsl */`
 	// smooth warp of the strand grid breaks the straight comb lines; density jitter follows the clump noise
 	let warp = vec2f( mix( c00, c11, cu.x ) - 0.5, mix( c10, c01, cu.y ) - 0.5 ) * 3.2;
 	let uv0 = in.uv * mat.furStrands + warp;
-	// below about 1000 px per metre a strand is under a pixel wide and the strand grid only aliases: the shell
-	// becomes a clean solid coat (no dither, no flyaways) of the same length and colour
-	let solid = f32( in.vs.vP < 1000.0 );
+	// far off a strand is under a pixel wide and the strand grid only aliases: the shell becomes a clean solid coat
+	// (no dither, no flyaways) of the same length and colour
+	// ( from about 140 px per metre up the coat is strands: a monkey a few metres off reads furry, not painted )
+	let solid = f32( in.vs.vP < 140.0 );
 	// per-strand tilt: the root cell picks a random lean, and the lookup cell is shifted back along it with shell height
 	let cell0 = floor( uv0 );
 	let t1 = fract( sin( dot( cell0, vec2f( 57.3, 141.7 ) ) ) * 43758.5453 );
@@ -96,7 +97,8 @@ const SURFACE = /* wgsl */`
 	let live = f32( h2 < fm.g * ( 0.72 + 0.5 * clump ) * ( 0.85 + 0.3 * h4 ) );
 	let local = fract( uvS ) - vec2f( 0.5, 0.5 ) - ( vec2f( h1, h4 ) - 0.5 ) * 0.5;
 	let rad = length( local ) * 2.0;
-	let thick = mix( 0.8, 0.08, pow( H, 0.7 ) ) * ( 0.8 + 0.4 * clump ) * mix( 1.0, 0.5, isWisp );
+	// strands far off are drawn a little thicker so each still covers a pixel and the coat does not shimmer
+	let thick = mix( 0.8, 0.08, pow( H, 0.7 ) ) * ( 0.8 + 0.4 * clump ) * mix( 1.0, 0.5, isWisp ) * mix( 1.7, 1.0, smoothstep( 200.0, 900.0, in.vs.vP ) );
 	// the shell shows the strand while its height fraction is within the strand's share of the fur_map length
 	let keepStrand = live * f32( H <= strandLen ) * f32( rad < thick ) * f32( fm.r > 0.01 );
 	let keepSolid = f32( H <= 0.8 * mix( 1.0, 0.4, wz ) ) * f32( fm.r > 0.01 ) * f32( fm.g > 0.25 );
@@ -255,7 +257,7 @@ export class Fur {
 	// distance (m) from the camera picks the shell count: 32 close, 16 far; beyond cullDistance the skin alone
 	setDistance( d ) {
 
-		const n = d < 0.8 ? 32 : d < 2 ? 28 : d < 5 ? 22 : d < 14 ? 16 : 10;
+		const n = d < 1 ? 32 : d < 3 ? 28 : d < 8 ? 24 : d < 20 ? 18 : 12;
 		this.shells = Math.min( n, this.maxShells );
 		this.mesh.count = this.enabled ? this.shells : 0;
 		this.material.set( 'furShells', this.shells );

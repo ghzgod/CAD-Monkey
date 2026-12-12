@@ -67,3 +67,4 @@ html body[data-page=field] footer{padding:0 max(var(--gut),env(safe-area-inset-r
 .field.touch.act .petUi{right:max(10px,var(--sr))}
 .camMenu.cols{display:grid;grid-template-columns:1fr 1fr;width:max-content;max-width:calc(100vw - 18px)}
 .camMenu.cols button{white-space:nowrap}
+.fieldBtn.armed{background:#c8261a;border-color:#a01513;color:#fff}.fieldBtn.armed svg{color:#fff}

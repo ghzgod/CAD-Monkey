@@ -52,6 +52,8 @@ const SURFACE = ( transparent ) => /* wgsl */`
 	if ( in.P.y < - 0.01 && kind != 3.0 && kind != 5.0 ) { discard; }
 
 	let uv = vec2f( select( Pz.x, Pz.y, abs( Nz.x ) > 0.7 ), - Pz.z );
+	// metres per pixel on the facade, for the brick joints and screen weave to fade out before they alias
+	let mpp = max( length( fwidth( uv ) ), 1e-4 );
 	var layer = 0;
 	var tuv = uv / vec2f( 1.73, 1.15 );
 	if ( kind == 7.0 ) {
@@ -71,15 +73,36 @@ const SURFACE = ( transparent ) => /* wgsl */`
 	var alpha = in.vs.vAlpha;
 	var lit = true;
 	if ( kind == 6.0 || kind == 16.0 ) {
-		let grey = dot( tex, vec3f( 0.33 ) );
-		let brick = mix( tex * vec3f( 1.31, 1.03, 1.0 ), vec3f( 0.71, 0.63, 0.54 ), 0.16 );
-		col = brick + 0.36 * smoothstep( 0.34, 0.59, grey );
-		if ( kind == 16.0 ) { col = mix( brick, vec3f( 0.91, 0.859, 0.791 ), smoothstep( 0.295, 0.534, grey ) * 0.85 ); }
-		col = col * 1.05;
+		// running-bond modular brick ( 203 x 68 mm with the joint ), each brick its own fired colour: the front blend is
+		// red-orange with about one cream brick in four, the garage and pillar blend is cream with red mixed in
+		let zc = - uv.y / 0.0677;
+		let row = floor( zc );
+		let su = uv.x / 0.2032 + 0.5 * ( row - 2.0 * floor( row * 0.5 ) );
+		// integer hash per brick ( a sin hash loses precision at these coordinates and paints diagonal streaks )
+		let ci = vec2i( i32( floor( su ) ), i32( row ) );
+		var hh = ( bitcast<u32>( ci.x ) * 2376512323u ) ^ ( bitcast<u32>( ci.y ) * 3625457729u );
+		hh = ( hh ^ ( hh >> 16u ) ) * 2146121005u;
+		hh = ( hh ^ ( hh >> 15u ) ) * 2221713035u;
+		hh = hh ^ ( hh >> 16u );
+		let h1 = f32( hh & 0xffffu ) / 65536.0;
+		let h2 = f32( ( hh >> 16u ) & 0xffu ) / 256.0;
+		let h3 = f32( hh >> 24u ) / 256.0;
+		let edge = min( min( fract( su ), 1.0 - fract( su ) ) * 0.2032, min( fract( zc ), 1.0 - fract( zc ) ) * 0.0677 );
+		// joints narrower than a pixel become their mortar share; the brick colours hold until the bricks themselves shrink
+		let joint = mix( 1.0 - smoothstep( 0.0048 - mpp * 0.5, 0.0048 + mpp * 0.5, edge ), 0.18, smoothstep( 0.004, 0.012, mpp ) );
+		let cream = select( 0.2, 0.78, kind == 16.0 );
+		let red = mix( vec3f( 0.56, 0.26, 0.18 ), vec3f( 0.70, 0.38, 0.26 ), h2 ) * mix( 0.8, 1.05, h3 );
+		let pale = mix( vec3f( 0.74, 0.67, 0.57 ), vec3f( 0.88, 0.83, 0.74 ), h2 );
+		// a pale brick is often only partly flashed: some red still shows through it
+		let face = mix( red, pale, select( 0.0, select( 0.5, 0.72, kind == 16.0 ) + ( 1.0 - select( 0.5, 0.72, kind == 16.0 ) ) * h3, h1 < cream ) ) * ( 0.93 + 0.08 * perlin3( Pz * 13.0 ) + 0.05 * perlin3( Pz * 41.0 ) );
+		let mortar = vec3f( 0.74, 0.72, 0.68 );
+		let mean = mix( mix( vec3f( 0.63, 0.32, 0.22 ), vec3f( 0.85, 0.80, 0.71 ), cream ), mortar, 0.15 );
+		col = mix( mix( face, mortar, joint ), mean, smoothstep( 0.04, 0.1, mpp ) );
 		rough = 0.88; spec = 0.35;
 	} else if ( kind == 7.0 ) {
-		col = tex * vec3f( 0.56, 0.57, 0.60 ) * 1.5;
-		rough = 0.8; spec = 0.5;
+		// heavy weathered shakes: dark charcoal, the lighter grey wear only on the exposed butts
+		col = pow( tex * 1.15, vec3f( 1.35 ) ) * vec3f( 0.44, 0.44, 0.45 );
+		rough = 0.9; spec = 0.3;
 	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 ) {
 		let ratio = select( 1.21, select( 3.75, 2.0, kind == 14.0 ), kind != 10.0 );
 		let texL = vec3f( dot( tex, vec3f( 0.3, 0.59, 0.11 ) ) );
@@ -98,6 +121,10 @@ const SURFACE = ( transparent ) => /* wgsl */`
 			col = mix( vec3f( 0.05 ), vec3f( 0.42, 0.41, 0.38 ) * 0.7, shade * 0.67 );
 			rough = mix( 0.08, 0.6, shade * 0.67 ); spec = mix( 3.0, 0.5, shade );
 		}
+	} else if ( kind == 19.0 ) {
+		// dark solar screen over the glass: matte charcoal mesh, a fine vertical weave up close, a soft sheen at grazing angles
+		col = vec3f( 0.13, 0.132, 0.135 ) * ( 1.0 + 0.12 * sin( uv.x * 900.0 ) * ( 1.0 - smoothstep( 0.0008, 0.002, mpp ) ) );
+		rough = 0.5; spec = 0.7;
 	} else if ( kind == 9.0 ) {
 		let leaf = perlin3( Pz * 8.0 ) + perlin3( Pz * 2.0 ) * 0.57;
 		col = paintD * clamp( 0.61 + leaf * 0.5 + L.z * 0.19, 0.2, 1.4 );
@@ -133,6 +160,7 @@ const SURFACE = ( transparent ) => /* wgsl */`
 		rough = 1.0; spec = 0.0;
 	}
 	// shaded masonry and paint pick up the sky and lawn bounce; warm them back toward the colour they are painted
+	if ( kind == 6.0 || kind == 16.0 || kind == 11.0 ) { col = col * mix( vec3f( 1.0 ), vec3f( 1.18, 1.0, 0.84 ), 1.0 - smoothstep( 0.0, 0.35, diff ) ); }
 	if ( kind == 10.0 || kind == 17.0 ) { col = col * mix( vec3f( 1.0 ), select( vec3f( 1.3, 1.02, 0.86 ), vec3f( 1.15, 1.0, 0.9 ), kind == 17.0 ), 1.0 - smoothstep( 0.0, 0.35, diff ) ) * mix( vec3f( 1.0 ), vec3f( 1.4, 0.85, 0.85 ), smoothstep( 0.2, 0.8, - Nw.y ) ); }
 	col = col + vec3f( grain * 0.02 ) * select( 0.0, 1.0, kind >= 6.0 && kind != 9.0 );
 

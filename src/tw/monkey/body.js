@@ -8,8 +8,8 @@
 //   move: [ fwd, right ]  -1..1 in the frame of `yaw` ( the length scales the speed )
 //   yaw:  radians, atan2( dy, dx ), the frame of `move`
 //   run:  0 walk 1.2 m/s, 1 run 3.5, 2 gallop 5     ( true counts as 1 )
-//   jump: held. On the ground a held jump charges a leap that goes at release ( tap = a hop; full charge about 3 m across,
-//         1.5 m up ). In a climb or a hang it leaps off, away from the surface.
+//   jump: held. On the ground the press leaps at once with the run's speed ( a tap is a 0.6 m hop, held about 1.1 m up and
+//         3 m across at a run ). In a climb or a hang it leaps off, away from the surface.
 //   grab: held. Near a trunk, post or eave it takes hold. Released, he lets go.
 //   crouch: held ( slows him, lets go of a hang )
 //   face: true holds the heading at `yaw` ( first person, watching ) instead of turning to the way he moves
@@ -28,7 +28,6 @@ const G = 9.81;
 const STEP = 0.22; // m of ledge he steps up without a jump
 const RADIUS = 0.18; // body half-width with the reach of the paws, so no paw ends inside a wall
 const SPEED = [ 1.2, 3.5, 5.0 ];
-const CHARGE_MAX = 0.6; // s of held jump for the longest leap
 const ROLL_FALL = 2.0; // m of fall that ends in a roll
 const clamp = ( x, a, b ) => max( a, min( b, x ) );
 const wrap = ( a ) => atan2( sin( a ), cos( a ) );
@@ -147,8 +146,9 @@ export class MonkeyBody {
 		const W = this.W;
 		// a planned leap leaves at once
 		if ( I.launch ) { this.launch( I.launch.dir, I.launch.vh, I.launch.vz ); return; }
-		// a held jump charges, the release flies
-		if ( I.jump ) { this.charge = min( CHARGE_MAX, this.charge + dt ); if ( this.charge >= CHARGE_MAX ) this.leapCharged( I ); } else if ( this.charge > 0 ) this.leapCharged( I );
+		// a jump leaves on the press, carrying the run; holding it stretches the arc in the air ( inAir )
+		if ( I.jump && ! this.jumpHeld ) { this.jumpHeld = true; this.leapCharged( I ); }
+		if ( ! I.jump ) this.jumpHeld = false;
 		if ( this.state !== 'ground' ) return;
 		if ( I.grab && this.tryGrab( I ) ) return;
 		const [ dx, dy ] = this.dirOf( I ), mag = min( 1, hypot( dx, dy ) );
@@ -177,7 +177,7 @@ export class MonkeyBody {
 		this.turn( I, sp, dt );
 		// the support under him
 		const f = this.support( this.x, this.y, this.z );
-		if ( this.z - f.z > 0.14 ) { this.state = 'air'; this.fallFrom = this.z; this.vz = 0; this.left = true; this.airT = 0; return; }
+		if ( this.z - f.z > 0.14 ) { this.state = 'air'; this.fallFrom = this.z; this.vz = 0; this.airCap = max( 1.5, sp ); this.left = true; this.airT = 0; return; }
 		this.z = f.z; this.on = f.on; this.tree = f.tree;
 
 	}
@@ -216,21 +216,23 @@ export class MonkeyBody {
 
 	leapCharged( I ) {
 
-		const c = clamp( ( this.charge - 0.05 ) / ( CHARGE_MAX - 0.05 ), 0, 1 );
 		this.charge = 0;
 		let [ dx, dy ] = this.dirOf( I );
-		const m = hypot( dx, dy );
-		const dir = m > 0.1 ? atan2( dy, dx ) : this.heading;
-		// a tap is a hop; a full charge is 3 m across and, straight up the loft, 1.5 m high
-		const vz = 2.5 + 2.9 * c, vh = ( 1.2 + 1.5 * c ) * ( m > 0.1 ? 1 : 0.3 );
+		const m = hypot( dx, dy ), sp = hypot( this.vx, this.vy );
+		const dir = m > 0.1 ? atan2( dy, dx ) : sp > 0.3 ? atan2( this.vy, this.vx ) : this.heading;
+		// a running jump keeps its speed and adds a push along the way he is going; a standing one is a hop that goes up.
+		// Holding the key ( inAir ) lifts the arc to about 1.1 m and 3 m across at a run.
+		const vh = m > 0.1 ? max( sp, 1.2 * min( 1, m ) ) + 0.5 : sp * 0.8;
+		const vz = 3.3 + 0.25 * min( 1, sp / SPEED[ 1 ] );
 		this.launch( dir, vh, vz );
+		this.boost = 0.28; // s of held-key lift left
 
 	}
 
 	launch( dir, vh, vz ) {
 
-		this.state = 'air'; this.fallFrom = this.z; this.left = true; this.airT = 0; this.load = 0;
-		this.vx = cos( dir ) * vh; this.vy = sin( dir ) * vh; this.vz = vz;
+		this.state = 'air'; this.fallFrom = this.z; this.left = true; this.airT = 0; this.load = 0; this.boost = 0;
+		this.vx = cos( dir ) * vh; this.vy = sin( dir ) * vh; this.vz = vz; this.airCap = max( vh, 1.5 );
 		this.heading = dir; this.charge = 0; this.pole = null; this.hang = null;
 
 	}
@@ -240,17 +242,21 @@ export class MonkeyBody {
 	inAir( I, dt ) {
 
 		const W = this.W;
+		if ( ! I.jump ) this.jumpHeld = false; // a press just before touchdown still counts as a new jump
 		// a little air control
 		const [ dx, dy ] = this.dirOf( I );
 		this.vx += dx * 1.6 * dt; this.vy += dy * 1.6 * dt;
 		const sp = hypot( this.vx, this.vy );
-		if ( sp > 6 ) { this.vx *= 6 / sp; this.vy *= 6 / sp; }
+		const cap = max( 1.5, this.airCap || 6 ); if ( sp > cap ) { this.vx *= cap / sp; this.vy *= cap / sp; } // steering, never a mid-air speed-up
 		const z0 = this.z;
 		this.airT += dt;
 		const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
 		if ( W.solidAt( nx, ny, this.z + 0.12, RADIUS ) < 0 || W.solidAt( nx, ny, this.z + 0.12, RADIUS ) - this.z <= 0 ) { this.x = nx; this.y = ny; } else { this.vx *= - 0.1; this.vy *= - 0.1; }
-		this.z = z0 + this.vz * dt - 0.5 * G * dt * dt;
-		this.vz -= G * dt;
+		// a held jump on the way up feels lighter ( the arc grows with the hold, nothing waits on the ground )
+		let g = G;
+		if ( this.boost > 0 ) { if ( I.jump && this.vz > 0 ) { g = G * 0.45; this.boost -= dt; } else this.boost = 0; }
+		this.z = z0 + this.vz * dt - 0.5 * g * dt * dt;
+		this.vz -= g * dt;
 		this.moving = hypot( this.vx, this.vy );
 		if ( this.moving > 0.3 ) this.heading += clamp( wrap( atan2( this.vy, this.vx ) - this.heading ), - 8 * dt, 8 * dt );
 		if ( I.grab && this.tryGrab( I ) ) return;
@@ -336,7 +342,7 @@ export class MonkeyBody {
 		const fwd = ( I.move && I.move[ 0 ] ) || 0, side = ( I.move && I.move[ 1 ] ) || 0;
 		if ( I.jump && ! this._jumpHeld ) { this._jumpHeld = true; this.leapOff( I ); return; }
 		this._jumpHeld = !! I.jump;
-		if ( ! I.grab ) { this.state = 'air'; this.fallFrom = this.z; this.vx = cos( this.phi ) * 0.8; this.vy = sin( this.phi ) * 0.8; this.vz = 0; this.pole = null; this.left = true; return; }
+		if ( ! I.grab ) { this.state = 'air'; this.fallFrom = this.z; this.vx = cos( this.phi ) * 0.8; this.vy = sin( this.phi ) * 0.8; this.vz = 0; this.airCap = 1.5; this.pole = null; this.left = true; return; }
 		const R = p.r + RADIUS;
 		this.climbV = fwd > 0 ? 0.8 * fwd : 1.0 * fwd;
 		this.z += this.climbV * dt;
@@ -390,7 +396,7 @@ export class MonkeyBody {
 		this.moving = 0;
 		if ( I.jump && ! this._jumpHeld ) { this._jumpHeld = true; this.hang = null; this.launch( atan2( e.ny, e.nx ), 2.4, 3.2 ); return; }
 		this._jumpHeld = !! I.jump;
-		if ( ! I.grab || I.crouch || fwd < - 0.3 ) { this.hang = null; this.state = 'air'; this.fallFrom = this.z; this.vz = 0; this.vx = e.nx * 0.5; this.vy = e.ny * 0.5; this.left = true; return; }
+		if ( ! I.grab || I.crouch || fwd < - 0.3 ) { this.hang = null; this.state = 'air'; this.fallFrom = this.z; this.vz = 0; this.vx = e.nx * 0.5; this.vy = e.ny * 0.5; this.airCap = 1.5; this.left = true; return; }
 		if ( fwd > 0.3 ) {
 
 			this.pullT = ( this.pullT || 0 ) + dt;

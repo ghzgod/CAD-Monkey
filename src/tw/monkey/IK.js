@@ -38,6 +38,17 @@ export class LimbIK {
 
 		}
 
+		// rest-pose model-space rotation of each paw: the rig's bind pose is a quadruped stance with the paws flat on the
+		// ground, so a limb with `flat` > 0 turns its end bone toward that orientation ( a planted paw, not a bent wrist )
+		const ibm = model.skin.inverseBindMatrices;
+		for ( const k in this.limbs ) {
+
+			const l = this.limbs[ k ], j = model.skin.joints.indexOf( l.end );
+			l.flat = 0; l.restQ = new Quaternion();
+			if ( j >= 0 ) new Matrix4().fromArray( ibm, j * 16 ).invert().decompose( new Vector3(), l.restQ, new Vector3() );
+
+		}
+
 		this.enabled = true;
 		// plant: ( modelX, modelZ ) => dy or null. While set, a limb that no caller is driving follows the clip but its stance
 		// foot is lifted or lowered by dy (the terrain height under it relative to the root), so planted feet and
@@ -82,7 +93,7 @@ export class LimbIK {
 	release( limb, rate = 5 ) {
 
 		const l = this.limbs[ limb ];
-		l.goal = 0;
+		l.goal = 0; l.flat = 0;
 		l.rate = rate;
 
 	}
@@ -229,6 +240,16 @@ export class LimbIK {
 		const loNew = qb.clone().multiply( qa ).multiply( loW );
 		const loLocal = upNew.clone().invert().multiply( loNew );
 		m.local[ l.lo ].r.set( [ loLocal.x, loLocal.y, loLocal.z, loLocal.w ] );
+		// a planted paw lies flat the way the rest pose holds it, whatever the clip did to the wrist
+		if ( l.flat > 0 ) {
+
+			const endLocal = loNew.clone().invert().multiply( l.restQ );
+			const cur = new Quaternion( ...m.local[ l.end ].r );
+			cur.slerp( endLocal, Math.min( 1, l.flat * l.weight ) );
+			m.local[ l.end ].r.set( [ cur.x, cur.y, cur.z, cur.w ] );
+
+		}
+
 		// the lower bone's translation relative to the upper keeps its length; children follow through the hierarchy
 		this._recomputeChain( l );
 

@@ -115,13 +115,36 @@ export function outdoors(state){
     }
    }
   }
-  if(flying&&t<burn+5){
-   for(let j=0;j<f.log.length&&f.log[j].t<min(t,burn);j+=2){
-    let h=f.log[j],age=t-h.t
-    if(age>5)continue
-    const radius=.07*k+age*.25*Math.sqrt(k)
-    const p=plus(plus(o,h.p),h.wind,age);p[2]+=max(.23*stand,.20*stand+age*.14)
-    draw(lowBall,T(...p).multiply(S(radius,radius,radius*1.35)),'#f3ede7',5,.59*(1-age/5))
+  // the delay grain keeps smoking after burnout until the ejection charge: that is most of the visible trail
+  const smokeEnd=f&&f.open>=0?f.open:burn+5
+  if(flying&&t<smokeEnd+8){
+   // a black-powder motor lays a thick white trail: puffs sampled along the flown path so they overlap into one column,
+   // each growing and drifting with the wind as it ages, and a billow that rolls out over the grass at ignition
+   const life=8,at=(h,age)=>{const p=plus(plus(o,h.p),h.wind,age);p[2]+=max(.23*stand,.20*stand+age*.14);return p}
+   let n=0
+   let last=1;while(last<f.log.length&&f.log[last-1].t<min(t,smokeEnd))last++
+   for(let j=last-1;j>=1&&n<300;j--){ // newest first, so the cap thins the oldest smoke, never the column at the rocket
+    const h0=f.log[j-1],h1=f.log[j],a0=t-h0.t
+    if(a0>life)continue
+    const d=hypot(h1.p[0]-h0.p[0],h1.p[1]-h0.p[1],h1.p[2]-h0.p[2])
+    const r0=.06*k+a0*.3*Math.sqrt(k),steps=min(16,max(1,Math.ceil(d/max(.06*k,r0*.75))))
+    for(let i=0;i<steps&&n<300;i++,n++){
+     const u=i/steps,tt=h0.t+(h1.t-h0.t)*u
+     if(tt>min(t,smokeEnd))break
+     const age=t-tt,thin=tt>burn?.6:1,radius=(.06*k+age*.3*Math.sqrt(k))*thin,q=lerp(at(h0,age),at(h1,age),u)
+     const wob=sin(tt*53.1)*cos(tt*17.3)*radius*.12
+     draw(lowBall,T(q[0]+wob,q[1]-wob,q[2]).multiply(S(radius,radius,radius*1.25)),age<.4?'#f6f1ea':'#e8e5e0',5,.5*thin*(1-age/life)*min(1,age*6+.3))
+    }
+   }
+   if(t<min(burn,1.2)+life){
+    const g=min(t,1.2)
+    for(let i=0;i<14;i++){
+     const ang=i*2.399,age=t-(i%7)*.08,spread=min(1,age/1.5)
+     if(age<0)continue
+     const dist=(.25+.9*spread)*k*(.6+.4*sin(i*1.7)**2),radius=(.12+.35*spread)*Math.sqrt(k)
+     const p=plus(plus(o,[cos(ang)*dist,sin(ang)*dist,radius*.55+.05*age]),f.log[0]?.wind||[0,0,0],age*.4)
+     draw(lowBall,T(...p).multiply(S(radius,radius,radius*.7)),'#ebe8e3',5,.5*min(1,g*4)*max(0,1-age/life))
+    }
    }
   }
   if(flying&&f.open>=0&&t>=f.open&&t<f.open+2){

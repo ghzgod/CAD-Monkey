@@ -57,6 +57,25 @@ setInterval(saveResume,1000)
 addEventListener('pagehide',saveResume)
 addEventListener('beforeunload',saveResume)
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveResume()})
+// A newer deployed build: offer a button that saves her place and reloads into the new version
+let updateShown=false
+async function checkUpdate(){
+ if(updateShown||!navigator.onLine)return
+ try{
+  const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'})
+  if(!r.ok)return
+  const {build}=await r.json()
+  if(!build||build===__BUILD__)return
+  updateShown=true
+  const bar=document.createElement('div')
+  bar.className='update';bar.setAttribute('role','status')
+  bar.innerHTML='<span>A new version is ready.</span><button type="button">Load new version</button>'
+  bar.querySelector('button').onclick=()=>{saveResume();resuming=true;location.reload()}
+  document.body.append(bar)
+ }catch{}
+}
+setInterval(checkUpdate,120000)
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()})
 function start(){screen('home');home(state.model)}
 const editable=['x','y','z','a','role','color','ignored','manual','removed','angle','hinged','axis','pivot','name','ballast']
 function snapshot(){

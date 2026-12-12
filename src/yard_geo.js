@@ -6,9 +6,10 @@ export const yard=[-16,-14,0]
 // 'shade' (broad dark evergreen shade tree). crown and trunk are radii in metres, crownBase the height where
 // the canopy starts. The orchards are separate: see orchardBlocks and orchardAt.
 export const trees=[
- {x:-3.5,y:-26.5,kind:'conifer',h:13,crown:2.2,trunk:.28,crownBase:1.6},
- {x:6,y:-23.5,kind:'conifer',h:13,crown:2.2,trunk:.28,crownBase:1.6},
- {x:15,y:-28.5,kind:'conifer',h:12,crown:2,trunk:.26,crownBase:1.5},
+ // the three big dark evergreens in the drive-loop island ( crowns about 7 to 8 m across on the aerial, long shadows )
+ {x:-4.6,y:-24.5,kind:'conifer',h:14,crown:3.4,trunk:.45,crownBase:1.2},
+ {x:9.9,y:-20.5,kind:'conifer',h:14,crown:3.6,trunk:.45,crownBase:1.2},
+ {x:17.9,y:-26.2,kind:'conifer',h:13,crown:3.2,trunk:.42,crownBase:1.2},
  {x:26.5,y:37.5,kind:'conifer',h:12,crown:2,trunk:.26,crownBase:1.5},
  // west edge of the yard
  {x:-30,y:38,kind:'shade',h:11,crown:5,trunk:.5,crownBase:3},
@@ -27,13 +28,8 @@ export const trees=[
  {x:4.5,y:30,kind:'shade',h:9,crown:3.8,trunk:.4,crownBase:2.6},
  {x:5,y:23.5,kind:'shade',h:8,crown:3.4,trunk:.35,crownBase:2.4},
  {x:16,y:23,kind:'shade',h:7,crown:3,trunk:.3,crownBase:2},
- // south lawn, island and road frontage
- {x:6,y:-4.5,kind:'shade',h:5,crown:3.5,trunk:.2,crownBase:1},
- {x:-9,y:-33,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
- {x:0,y:-34,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
- {x:10,y:-33.5,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
- {x:20,y:-27,kind:'shade',h:6,crown:2.6,trunk:.25,crownBase:1.2},
- {x:-25,y:-37,kind:'shade',h:5,crown:1.8,trunk:.15,crownBase:1}]
+ // the one tree in the lawn bed beside the house, east of the front walk ( the road frontage is open lawn )
+ {x:8.8,y:-5.2,kind:'shade',h:6.5,crown:2.8,trunk:.32,crownBase:1.3}]
 export const firs=trees.filter(t=>t.kind==='conifer').map(t=>[t.x,t.y])
 // Orchard blocks (rows run north to south in every block, lattice x = x0 + sx*i, y = y0 + sy*j).
 // west: tall dense dark rows (walnut type); east and south: small crowns over grass alleys (stone fruit type).
@@ -98,18 +94,19 @@ export const solids=[
  {kind:'box',name:'veranda stem wall',walk:true,x0:1.65,x1:16.33,y0:16.93,y1:19.6,top:.675},
  ...[-3.61,4.52,10.87,15.87].map(x=>({kind:'box',name:'pillar',x0:x-.225,x1:x+.225,y0:19.18,y1:19.63,top:3.2})),
  ...[0,1,2,3].map(i=>({kind:'box',name:'veranda stair',walk:true,x0:2.48,x1:4.26,y0:19.57+i*.29,y1:19.89+i*.29,top:.675-.154*i})),
- ...[0,1,2,3].map(i=>({kind:'box',name:'front stair',walk:true,x0:-1.8,x1:1.8,y0:-.815-i*.56,y1:.015-i*.56,top:.65-.16*i})),
- {kind:'box',name:'front porch slab',walk:true,x0:-1.8,x1:1.8,y0:-.4,y1:.4,top:.654},
- {kind:'circle',name:'porch pot',x:-1.56,y:-.95,r:.27,top:.8},
- {kind:'circle',name:'porch pot',x:1.56,y:-.95,r:.27,top:.8},
- {kind:'circle',name:'birdhouse post',x:1.37,y:-.67,r:.05,top:1.75},
+ {kind:'box',name:'front landing',walk:true,x0:-1.59,x1:.78,y0:-.4,y1:.62,top:.63},
+ {kind:'box',name:'front middle step',walk:true,x0:-2.3,x1:2.9,y0:-1.15,y1:-.05,top:.42},
+ {kind:'box',name:'front bottom step',walk:true,x0:-.8,x1:3.2,y0:-1.75,y1:-1.0,top:.21},
+ {kind:'circle',name:'porch pot',x:-.3,y:-.62,r:.25,top:.78},
+ {kind:'circle',name:'porch pot',x:2.45,y:-.35,r:.24,top:.78},
+ {kind:'circle',name:'birdbath',x:-2.0,y:-.6,r:.29,top:.94},
+ {kind:'circle',name:'birdhouse post',x:.62,y:-.28,r:.05,top:1.85},
  ...[[16.77,11.66],[17.038,12.181],[16.82,13.239],[17.002,14.92],[16.62,15.44]].map(([x,y])=>({kind:'circle',name:'bed pot',x,y,r:.22,top:.5})),
  {kind:'box',name:'hedge',x0:3.3,x1:8.0,y0:-.9,y1:-.2,top:.9,soft:true},
  {kind:'box',name:'bush clump',x0:13.8,x1:16.4,y0:17.4,y1:18.1,top:1,soft:true},
  {kind:'box',name:'bbq grill',x0:6.35,x1:7.05,y0:18.25,y1:18.85,top:1.2},
  {kind:'circle',name:'propane tank',x:7.4,y:18.3,r:.16,top:1.15},
  {kind:'circle',name:'lamp',x:17,y:22,r:.12,top:2.9},
- {kind:'circle',name:'table',x:-6,y:24,r:1.5,top:.9},
  {kind:'box',name:'arbor',x0:4.5,x1:7.2,y0:34.3,y1:35.3,top:2.6,pad:true},
  ...trees.map(t=>({kind:'circle',name:t.kind+' trunk',x:t.x,y:t.y,r:t.trunk,top:t.h,tree:true}))]
 const hit=(s,x,y)=>s.kind==='box'?x>s.x0&&x<s.x1&&y>s.y0&&y<s.y1:hypot(x-s.x,y-s.y)<s.r
@@ -138,4 +135,4 @@ export function clear(x,y,pad=false){
 
 // Paved or bare ground added by the yard build (veranda walk and deck, front porch and steps, small array bed): signed distance, negative inside
 const pbox=(X,Y,x0,x1,y0,y1)=>Math.max(x0-X,X-x1,y0-Y,Y-y1)
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,-2.2,2.2,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8))
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8))
