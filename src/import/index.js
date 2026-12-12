@@ -202,14 +202,15 @@ export { problemKey } from './problems.js';
 export function configOf( model ) {
 
 	return {
-		version: 1,
+		version: 2,
 		fileHash: model.fileHash,
 		ignored: model.ignored.slice(),
 		fixes: JSON.parse( JSON.stringify( model.fixes || [] ) ),
 		dismissed: ( model.dismissed || [] ).slice(),
 		parts: model.parts.map( p => ( {
 			id: p.id, manual: !! p.meta.manual, placed: !! p.meta.placed, confidence: p.confidence,
-			assembled: plain( p.assembled ), stack: p.meta.stack || null, flight: JSON.parse( JSON.stringify( p.flight ) ), flightManual: !! p.meta.flightManual
+			assembled: plain( p.assembled ), stack: p.meta.stack || null, flight: JSON.parse( JSON.stringify( p.flight ) ), flightManual: !! p.meta.flightManual,
+			...( p.meta.paint ? { paint: p.meta.paint } : {} )
 		} ) )
 	};
 
@@ -257,6 +258,7 @@ export function applyConfig( model, c, print = DEFAULT_PRINT ) {
 		if ( ! p ) continue;
 		if ( s.manual ) { p.assembled = Float32Array.from( s.assembled ); p.confidence = s.confidence; p.meta.manual = true; p.meta.placed = s.placed; p.meta.stack = s.stack; p.meta.placeKind = 'manual'; }
 		if ( s.flightManual ) { p.flight = s.flight; p.meta.flightManual = true; }
+		if ( s.paint ) p.meta.paint = s.paint; // the model's own paint job ( '#rrggbb' ), the finished colour unless she recolours the part
 
 	}
 

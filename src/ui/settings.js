@@ -2,7 +2,7 @@
 // on window with { key, value } so the parts that care ( the buddy, the field ) can follow it live.
 
 const PREFIX = 'cadmonkey.';
-const DEFAULTS = { monkey: false };
+const DEFAULTS = { monkey: false, ride: false };
 
 export function getSetting( key ) {
 

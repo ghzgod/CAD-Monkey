@@ -65,7 +65,7 @@ export async function createPhysics(o = {}) {
   return {
     index, filaments, prepare,
     motorsFor: (mount) => motorsFor(mount),
-    stability: (spec, motorId) => stability(spec, motorId),
+    stability: (spec, motorId, count) => stability(spec, motorId, count),
     rate: (spec, launch) => rate(spec, launch),
     async simulate(spec, launch) {
       await prepare(launch.motorId);

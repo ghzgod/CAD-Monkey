@@ -1,12 +1,17 @@
-// UI sounds: real recordings (CC0, see public/sounds/CREDITS.md), decoded once and played through one shared
-// AudioContext. The context starts on the first user gesture; until then every call is a no-op. A mute toggle is
-// remembered. flight.js plays its own samples through the same context and master gain (bus, sample, play).
+// Interface sounds: almost none. Tabs, toggles, selects, steppers and picks are silent ( click, tick, keyTurn and
+// coverFlip stay exported because App.js and fieldscreen.js call them, and do nothing ). Two moments sound: the Launch
+// press ( thunk ) and the countdown voice ( countdown( n ), liftoff() ). All are real CC0 recordings ( see
+// public/sounds/CREDITS.md ) on one shared AudioContext. The context starts on the first user gesture; until then
+// every call is a no-op. A mute toggle is remembered. flight.js plays its samples on the same bus ( bus, sample, play ).
+//
+// Master bus: samples -> master gain -> gentle compressor -> fast limiter -> soft ceiling at -1 dBFS -> speakers.
 
 const BASE = ( import.meta.env && import.meta.env.BASE_URL || '/' ) + 'sounds/';
 const MASTER = 0.8;
 
 let ctx = null;
 let master = null;
+let out = null; // the last node before the speakers, where the tests listen
 let muted = false;
 try { muted = localStorage.getItem( 'cadmonkey.muted' ) === '1'; } catch ( _ ) { /* no storage */ }
 const listeners = new Set();
@@ -23,8 +28,23 @@ function ensure() {
 	ctx = new AC();
 	master = ctx.createGain();
 	master.gain.value = muted ? 0 : MASTER;
+	// gentle glue compression, then a fast limiter, then a soft clipper whose ceiling is -1 dBFS: nothing clips or jumps out
 	const comp = ctx.createDynamicsCompressor();
-	master.connect( comp ); comp.connect( ctx.destination );
+	comp.threshold.value = - 22; comp.knee.value = 18; comp.ratio.value = 2.5; comp.attack.value = 0.012; comp.release.value = 0.25;
+	const lim = ctx.createDynamicsCompressor();
+	lim.threshold.value = - 4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
+	const clip = ctx.createWaveShaper();
+	const CEIL = 10 ** ( - 1.6 / 20 ), KNEE = 0.62, N = 4097, curve = new Float32Array( N );
+	for ( let i = 0; i < N; i ++ ) {
+
+		const x = ( i / ( N - 1 ) ) * 4 - 2, a = Math.abs( x );
+		curve[ i ] = Math.sign( x ) * ( a <= KNEE ? a : KNEE + ( CEIL - KNEE ) * Math.tanh( ( a - KNEE ) / ( CEIL - KNEE ) ) );
+
+	}
+
+	clip.curve = curve; clip.oversample = '4x';
+	master.connect( comp ); comp.connect( lim ); lim.connect( clip ); clip.connect( ctx.destination );
+	out = clip;
 	try { ext = new Audio().canPlayType( 'audio/ogg; codecs=opus' ) ? 'ogg' : 'm4a'; } catch ( _ ) { ext = 'm4a'; }
 	loading = loadAll();
 	return ctx;
@@ -129,40 +149,38 @@ export function play( name, o = {} ) {
 }
 
 const jitter = ( s = 0.04 ) => 1 + ( Math.random() * 2 - 1 ) * s;
+const COMMS = { three: 'ui/three', two: 'ui/two', one: 'ui/one' };
 
-/** toggle click: two different real switch sounds, one for on and one for off */
-export function click( on = true ) {
+/** routine interface sounds are gone: these keep the old call sites working and make no sound */
+export function click() {}
+export function tick() {}
+export function keyTurn() {}
+export function coverFlip() {}
 
-	play( on ? 'ui/click_on' : 'ui/click_off', { gain: 0.8, rate: jitter( 0.03 ) } );
-
-}
-
-/** a light detent for buttons and list rows */
-export function tick() {
-
-	play( 'ui/tick', { gain: 0.6, rate: jitter( 0.05 ) } );
-
-}
-
-/** the arming key in its lock; armed and disarmed are separate recordings */
-export function keyTurn( armed = true ) {
-
-	play( armed ? 'ui/key_armed' : 'ui/key_disarmed', { gain: armed ? 0.9 : 0.8 } );
-
-}
-
-/** the flip cover: a plastic lid snapping open or shut */
-export function coverFlip( open = true ) {
-
-	play( open ? 'ui/cover_open' : 'ui/cover_close', { gain: 0.9 } );
-
-}
-
-/** the launch button: a heavy industrial switch body under a chunky arcade button click */
+/**
+ * the Launch press: one soft physical button. App.js also calls thunk() for other buttons; the press only sounds
+ * while the field screen is counting down ( fieldscreen sets body[data-fphase=countdown] just before it calls this ).
+ */
 export function thunk() {
 
-	play( 'ui/thunk', { gain: 0.85 } );
-	play( 'ui/launch_button', { gain: 0.7 } );
+	if ( typeof document !== 'undefined' && document.body && document.body.dataset.fphase !== 'countdown' ) return;
+	play( 'ui/launch_press', { gain: 0.117, rate: jitter( 0.02 ) } );
+
+}
+
+/** the countdown voice: n = 3, 2 or 1, a calm radio-band voice ( 300 Hz to 3.4 kHz ) */
+export function countdown( n ) {
+
+	const name = n === 3 ? COMMS.three : n === 2 ? COMMS.two : n === 1 ? COMMS.one : null;
+	if ( ! name ) return null;
+	return play( name, { gain: n === 3 ? 0.06 : 0.07 } );
+
+}
+
+/** liftoff: the radio key-up double click that ends a transmission, same comms band as the voice */
+export function liftoff() {
+
+	return play( 'ui/liftoff', { gain: 0.075 } );
 
 }
 
@@ -170,7 +188,7 @@ export function thunk() {
 export function bus() {
 
 	const c = ensure();
-	return c ? { ctx: c, master, live: live() } : null;
+	return c ? { ctx: c, master, out, live: live() } : null;
 
 }
 

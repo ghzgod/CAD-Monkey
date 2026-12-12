@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 OUT = os.path.join(ROOT, "public", "models", "monkey", "capuchin.glb")
 FPS = 30
+UP = 2  # gait clips are keyed at FPS * UP so the 30 fps-style linear joint interpolation keeps planted feet planted; the scene runs at FPS * UP and every other action is stretched to match
 arm = bpy.data.objects["CapuchinRig"]
 body = bpy.data.objects["Capuchin"]
 bpy.context.scene.render.fps = FPS
@@ -185,6 +186,7 @@ GAITS = {}
 
 
 def cyc_gait(name, n, params):
+    n *= UP
     act = new_action(name)
     dump = []
     for f in range(n + 1):
@@ -214,33 +216,65 @@ def run_extra(ph, pose):
     return out
 
 
-WALK_TD = {"foot_L": 0.0, "hand_R": 0.10, "foot_R": 0.5, "hand_L": 0.60}
+# Real capuchin ground gaits (Wallace and Demes 2008; Demes and O'Neill 2013). Speed = stride / cycle (cycle = frames / 30):
+#   walk   0.70 m/s  diagonal-sequence walk, duty 0.65, limb phase 0.7
+#   run    1.80 m/s  amble, duty 0.45, limb phase 0.7, no aerial phase
+#   gallop 3.20 m/s  transverse gallop, duty 0.30, aerial phase, spine flexion and extension
+# All three share phase 0 = left hind touchdown so a cross-fade between them stays in step.
+def gallop_extra(ph, pose):
+    out = {}
+    out.update(tail_carry(ph, 1, 7.0, 4.0, lift=12.0, curl=0.7, phase=2.6))
+    return out
+
+
+WALK_TD = {"foot_L": 0.0, "hand_R": 0.20, "foot_R": 0.5, "hand_L": 0.70}
 WALK = {
-    "stride": 0.28,
+    "stride": 0.42,
     "dip": -0.030,
-    "limbs": gait.make_limbs(WALK_TD, 0.70, 0.030, 0.034),
-    "bob": lambda ph: 0.004 * math.cos(4 * math.pi * (ph - 0.05)),
-    "pelvis": lambda ph: (1.0 * sw(2 * ph), 1.2 * sw(ph), 1.5 * sw(ph + 0.25)),
-    "spine1": lambda ph: (0.8 * sw(2 * ph + 0.2), 0, -1.5 * sw(ph + 0.25)),
-    "spine2": lambda ph: (0.0, 0, -1.0 * sw(ph + 0.25)),
-    "clavicle": lambda ph: (0, 0.0, 0),
+    "limbs": gait.make_limbs(WALK_TD, 0.65, 0.032, 0.036),
+    "bob": lambda ph: 0.005 * math.cos(4 * math.pi * (ph - 0.05)),
+    "pelvis": lambda ph: (1.0 * sw(2 * ph), 0.6 * sw(ph), 0.6 * sw(ph + 0.25)),
+    "spine1": lambda ph: (0.8 * sw(2 * ph + 0.2), 0, -0.6 * sw(ph + 0.25)),
+    "spine2": lambda ph: (0.0, 0, -0.4 * sw(ph + 0.25)),
+    "clavicle": lambda ph: (0, 0.3 * sw(ph + 0.5), 0),
     "extra": walk_extra,
 }
-cyc_gait("walk", 20, WALK)
+cyc_gait("walk", 18, WALK)
 
-RUN_TD = {"foot_R": 0.0, "foot_L": 0.08, "hand_L": 0.50, "hand_R": 0.58}
+RUN_TD = {"foot_L": 0.0, "hand_R": 0.20, "foot_R": 0.5, "hand_L": 0.70}
 RUN = {
-    "stride": 0.46,
-    "dip": -0.040,
-    "limbs": gait.make_limbs(RUN_TD, 0.36, 0.050, 0.055, yc_h=-0.155, yc_f=0.100),
-    "bob": lambda ph: 0.014 * (0.5 + 0.5 * math.cos(4 * math.pi * (ph - 0.47))),
-    "pelvis": lambda ph: (-7.0 * sw(2 * ph - 0.5), 0, 1.5 * sw(ph)),
-    "spine1": lambda ph: (9.0 * sw(2 * ph - 0.55), 0, 0),
-    "spine2": lambda ph: (8.0 * sw(2 * ph - 0.55), 0, 0),
-    "clavicle": lambda ph: (0, 0, 0),
+    "stride": 0.60,
+    "dip": -0.035,
+    "limbs": gait.make_limbs(RUN_TD, 0.45, 0.045, 0.050, yc_h=-0.150, yc_f=0.105),
+    "bob": lambda ph: 0.012 * (0.5 + 0.5 * math.cos(4 * math.pi * (ph - 0.47))),
+    "pelvis": lambda ph: (-3.0 * sw(2 * ph - 0.5), 0.6 * sw(ph), 0.6 * sw(ph)),
+    "spine1": lambda ph: (4.0 * sw(2 * ph - 0.55), 0, -0.5 * sw(ph + 0.25)),
+    "spine2": lambda ph: (3.5 * sw(2 * ph - 0.55), 0, -0.4 * sw(ph + 0.25)),
+    "clavicle": lambda ph: (0, 0.3 * sw(ph + 0.5), 0),
     "extra": run_extra,
 }
-cyc_gait("run", 12, RUN)
+cyc_gait("run", 10, RUN)
+
+
+def gallop_bob(ph):
+    # the body rises through the aerial phase (0.78 to 1.0) and is down on the ground while a limb carries it
+    k = (ph - 0.78) % 1.0
+    return 0.034 * math.sin(math.pi * k / 0.22) if k < 0.22 else 0.0
+
+
+GALLOP_TD = {"foot_L": 0.0, "foot_R": 0.10, "hand_L": 0.38, "hand_R": 0.48}
+GALLOP = {
+    "stride": 0.96,
+    "dip": -0.030,
+    "limbs": gait.make_limbs(GALLOP_TD, 0.30, 0.055, 0.060, yc_h=-0.140, yc_f=0.110),
+    "bob": gallop_bob,
+    "pelvis": lambda ph: (-6.0 * sw(ph - 0.20), 0.4 * sw(ph), 0.5 * sw(ph)),
+    "spine1": lambda ph: (12.0 * sw(ph - 0.20), 0, -0.5 * sw(ph + 0.25)),
+    "spine2": lambda ph: (10.0 * sw(ph - 0.20), 0, -0.3 * sw(ph + 0.25)),
+    "clavicle": lambda ph: (0, 0, 0),
+    "extra": gallop_extra,
+}
+cyc_gait("gallop", 9, GALLOP)
 
 
 # 4 crouch-work: sat up on the haunches, hands busy in front, small working motion
@@ -743,7 +777,7 @@ def measure_gait():
     for name, G in GAITS.items():
         arm.animation_data.action = G["act"]
         n = G["n"]
-        T = n / FPS
+        T = n / (FPS * UP)
         frames = []
         for f in range(n):
             scn.frame_set(f + 1)
@@ -779,7 +813,7 @@ def measure_gait():
                 fr[ln][4] for fr in frames
             ]  # head x; the tail x is nearly the same for these bones
             ys = [tipy[i] for i in run]
-            ts = [k / FPS for k in range(len(run))]
+            ts = [k / (FPS * UP) for k in range(len(run))]
             if len(run) >= 3:
                 # least squares line y = y0 + v t over the stance
                 mt, my = sum(ts) / len(ts), sum(ys) / len(ys)
@@ -814,7 +848,7 @@ def measure_gait():
         report[name] = {
             "cycle_s": round(T, 4),
             "frames": n,
-            "fps": FPS,
+            "fps": FPS * UP,
             "stride_m": round(stride, 4),
             "speed_mps": round(v_mean, 4),
             "limbs": limbs,
@@ -891,6 +925,31 @@ def measure_gait():
 
 
 GAIT_REPORT = measure_gait()
+
+
+# the scene now runs at FPS * UP: stretch every non-gait action by UP so its duration in seconds is unchanged
+def _fcurves(act):
+    if hasattr(act, "fcurves"):
+        return list(act.fcurves)
+    out = []
+    for layer in act.layers:
+        for strip in layer.strips:
+            for cb in strip.channelbags:
+                out.extend(cb.fcurves)
+    return out
+
+
+for _act in bpy.data.actions:
+    if _act.name in GAITS:
+        continue
+    for _fc in _fcurves(_act):
+        for _kp in _fc.keyframe_points:
+            for _pt in (_kp.co, _kp.handle_left, _kp.handle_right):
+                _pt.x = (_pt.x - 1) * UP + 1
+        _fc.update()
+    _lo, _hi = _act.frame_range
+    _act.frame_range = (1, (_hi - 1) * UP + 1)
+bpy.context.scene.render.fps = FPS * UP
 
 # ---- check and export --------------------------------------------------------------------------------
 bpy.ops.object.mode_set(mode="OBJECT")

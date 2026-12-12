@@ -43,7 +43,8 @@ export function buildLaunch( u ) {
 		rail: { length: u.railLen, angle: u.railAngle, heading: u.railHeading || 0 },
 		env: u.env || defaultEnv(),
 		monkey: { ride: !! u.ride, canopy: u.canopy },
-		seed: u.seed >>> 0
+		seed: u.seed >>> 0,
+		...( u.motorCount > 1 ? { motorCount: u.motorCount | 0 } : {} )
 	};
 
 }
@@ -65,7 +66,8 @@ export function validateLaunch( l ) {
 	need( e && e.sun && num( e.sun.latitude ) && num( e.sun.dayOfYear ) && num( e.sun.hour ), 'env.sun' );
 	need( l.monkey && typeof l.monkey.ride === 'boolean' && ( l.monkey.canopy === 'umbrella' || l.monkey.canopy === 'parachute' ), 'monkey' );
 	need( Number.isInteger( l.seed ) && l.seed >= 0 && l.seed <= 0xFFFFFFFF, 'seed' );
-	const allowed = [ 'motorId', 'delay', 'deploy', 'parachute', 'rail', 'env', 'monkey', 'seed' ];
+	need( l.motorCount === undefined || ( Number.isInteger( l.motorCount ) && l.motorCount >= 1 ), 'motorCount' );
+	const allowed = [ 'motorId', 'delay', 'deploy', 'parachute', 'rail', 'env', 'monkey', 'seed', 'motorCount' ];
 	for ( const k of Object.keys( l ) ) if ( ! allowed.includes( k ) ) bad.push( 'extra key ' + k );
 	return bad;
 

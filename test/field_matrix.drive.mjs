@@ -116,7 +116,9 @@ export default async function ( page, { root } ) {
 					if ( ! b.q.every( Number.isFinite ) || ! b.pos.every( Number.isFinite ) ) { check( tag + ': finite pose', false, 'frame ' + i ); continue; }
 					const rate = qang( a.q, b.q ) * 60, lim = RATE[ b.cam ];
 					// the 0.4 s blend between two cameras may turn at up to (angle to cover)/0.4 s x 1.6, never a pop
-					const blending = frames.slice( Math.max( 0, i - 26 ), i ).some( ( f ) => f.act === 'C' );
+					// (the cell's own first switch to the chase camera, at frame 0, is one too)
+					const blending = i < 26 || frames.slice( Math.max( 0, i - 26 ), i ).some( ( f ) => f.act === 'C' );
+					if ( b.act === 'C' && b.cam === 'walk' ) continue; // the walking camera is a hard cut by design: a person on foot, history reset
 					if ( b.act === 'C' ) { const p = qang( a.q, b.q ); if ( p > pop ) { pop = p; popWhere = 'frame ' + i; } continue; }
 					if ( blending ) continue;
 					if ( rate / lim > worst && lim < 1e8 ) { worst = rate / lim; worstWhere = `${ b.cam } t=${ b.t.toFixed( 2 ) } rate ${ rate.toFixed( 2 ) }`; }

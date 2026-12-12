@@ -4,11 +4,17 @@ import { apply, applyDir } from './mat.js';
 import { fitTrapezoid } from './analyze.js';
 import { flightMatrix } from './flight.js';
 import { copyGroups } from './assemble.js';
+import { clusterMount, clusterMass } from './cluster.js';
 
 export const ROUGHNESS_FACTOR = 0.3; // starting value: k = 0.3 x layer height (printed layer steps are not sand grain)
 const MISALIGN = 0.0044; // 0.25 deg, 1-sigma per fin, a printed-and-glued fin
 
-const flightParts = model => model.parts.filter( p => p.meta.placed && ! p.flight.removed );
+// model.mountChoice = 'single' flies the file's own mount even while a cluster fix is applied (the field screen offers both)
+const clusterFix = model => model.mountChoice === 'single' ? undefined : ( model.fixes || [] ).find( f => f.kind === 'cluster' );
+// a chosen cluster mount replaces the single mount tube and its rings
+// a bigger single mount ( params.replaces ) swaps the file's own tube the same way
+const swapMount = model => ( model.fixes || [] ).find( f => f.kind === 'mount' && f.params.replaces );
+const flightParts = model => model.parts.filter( p => p.meta.placed && ! p.flight.removed && ! ( ( clusterFix( model ) || swapMount( model ) ) && ( p.role === 'mount' || p.meta.placeKind === 'mount-ring' ) ) );
 
 // ------------------------------------------------------------------------------------------ outer profile
 
@@ -238,7 +244,8 @@ function finSetFromLegs( parts, bodyRadiusOf, length ) {
 	// Normal force follows the planform (the leg's outline in that plane, as a trapezoid); drag follows the frontal area
 	// seen along the body axis, which is carried as thickness = frontal area / span.
 	const sets = [];
-	const legs = parts.filter( p => p.role === 'leg' && p.flight.hinge );
+	// legs folded against the body (deployed = stowed) are not aero surfaces
+	const legs = parts.filter( p => p.role === 'leg' && p.flight.hinge && Math.abs( p.flight.hinge.deployed - p.flight.hinge.stowed ) > 1e-6 );
 	for ( const g of copyGroups( legs ) ) {
 
 		const p = g.members[ 0 ], M = flightMatrix( p );
@@ -322,7 +329,12 @@ export function deriveSpec( model, print = DEFAULT_PRINT, densities = LOCAL_DENS
 
 		} else if ( fx.kind === 'noseWeight' ) extra.push( { mass: fx.params.mass, c: [ 0, length - fx.params.s, 0 ] } );
 		else if ( fx.kind === 'lug' ) extra.push( { mass: 0.0005, c: [ refRadius, length - fx.params.s, 0 ] } );
-		else if ( fx.kind === 'mount' ) {
+		else if ( fx.kind === 'cluster' ) {
+
+			const cm = clusterMass( fx.params, rho );
+			extra.push( { mass: cm.mass, c: [ 0, length - fx.params.sAft + cm.cy, 0 ] } );
+
+		} else if ( fx.kind === 'mount' && ! clusterFix( model ) ) {
 
 			const q = fx.params, v = Math.PI * ( ( q.outerDiameter / 2 ) ** 2 - ( q.innerDiameter / 2 ) ** 2 ) * q.length;
 			extra.push( { mass: v * rho, c: [ 0, length - q.sAft + q.length / 2 - q.length, 0 ] } );
@@ -339,7 +351,11 @@ export function deriveSpec( model, print = DEFAULT_PRINT, densities = LOCAL_DENS
 	// mount
 	let mount = null;
 	const mp0 = parts.find( p => p.role === 'mount' );
-	if ( mp0 ) {
+	const cfx = clusterFix( model );
+	const sfx = swapMount( model );
+	if ( cfx ) mount = clusterMount( cfx.params );
+	else if ( sfx ) mount = { sAft: sfx.params.sAft, innerDiameter: sfx.params.innerDiameter, length: sfx.params.length, wall: ( sfx.params.outerDiameter - sfx.params.innerDiameter ) / 2 };
+	else if ( mp0 ) {
 
 		const y = mp0.assembled[ 13 ], f = mp0.meta.feat;
 		mount = { sAft: length - y, innerDiameter: 2 * f.bore, length: mp0.meta.L, wall: f.rMax - f.bore };
@@ -379,8 +395,21 @@ export function deriveSpec( model, print = DEFAULT_PRINT, densities = LOCAL_DENS
 
 	}
 
+	// the nose cone as its own body for the recovery model: mass, cg station from the tip and inertia from the same part
+	// mass model the airframe uses (axial Ia, transverse It about its own cg)
+	let noseCone = null;
+	const noseParts = parts.filter( p => p.role === 'nose' );
+	if ( noseParts.length ) {
+
+		const np = noseParts.reduce( ( a, b ) => ( b.assembled && a.assembled && b.assembled[ 13 ] > a.assembled[ 13 ] ? b : a ) );
+		const nm = partMassModel( np, print, densities );
+		const Rm = nm.R, I = [ 0, 1, 2 ].map( i => [ 0, 1, 2 ].map( j => { let v = 0; for ( let a = 0; a < 3; a ++ ) for ( let b = 0; b < 3; b ++ ) v += Rm[ i ][ a ] * nm.I0[ a ][ b ] * Rm[ j ][ b ]; return v; } ) );
+		if ( nm.mass > 0 ) noseCone = { mass: nm.mass, cg: length - nm.c[ 1 ], Ia: I[ 1 ][ 1 ], It: ( I[ 0 ][ 0 ] + I[ 2 ][ 2 ] ) / 2, partId: np.id };
+
+	}
+
 	return {
-		length, refRadius, body, finSets, protuberances,
+		length, refRadius, body, finSets, protuberances, noseCone,
 		dry: { mass: mp.mass, cg, Ixx, Iyy },
 		mount, roughness: ROUGHNESS_FACTOR * print.layerHeight, recoveryBay, print: { ...print },
 		// printed parts stacked along the axis, aft first (the joints a hard landing can break): id, role, aft and forward end in model y

@@ -2,6 +2,7 @@
 import { stability, getMotorLibrary } from '../physics/simulate.js';
 import { DEFAULT_PRINT, LOCAL_DENSITIES } from './mass.js';
 import { motorsFor } from '../physics/motor.js';
+import { clusterFix as makeClusterFix, clusterMount } from './cluster.js';
 
 export const MOTOR_DIAMETERS = [ 13, 18, 24, 29, 38, 54, 75, 98 ]; // mm
 export const LOOSE_NOTE_OVER = 0.6e-3; // more clearance than this earns the masking tape note
@@ -148,9 +149,10 @@ export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LO
 	if ( ! nose ) out.push( { code: 'no-nose', severity: 'block', message: 'No nose cone: nothing closes the top of the airframe.', partIds: [], fix: null } );
 
 	// motor mount: a motor fits when bore >= diameter and the bore is at most 3.5 mm over it
-	const mountPart = flight.find( p => p.role === 'mount' );
-	const fixedMount = ( model.fixes || [] ).find( f => f.kind === 'mount' );
-	const aftBody = flight.filter( p => p.meta.stack ).sort( ( a, b ) => a.meta.stack.y0 - b.meta.stack.y0 )[ 0 ];
+	const fixedCluster = ( model.fixes || [] ).find( f => f.kind === 'cluster' );
+	const mountPart = fixedCluster ? null : flight.find( p => p.role === 'mount' );
+	const fixedMount = fixedCluster || ( model.fixes || [] ).find( f => f.kind === 'mount' );
+	const aftBody = flight.filter( p => p.meta.stack && p.role !== 'engine' ).sort( ( a, b ) => a.meta.stack.y0 - b.meta.stack.y0 )[ 0 ];
 	let mountSpec = spec.mount, motors = [];
 	if ( mountPart && spec.mount ) {
 
@@ -196,8 +198,43 @@ export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LO
 	if ( fixedMount ) {
 
 		const q = fixedMount.params;
-		mountSpec = { sAft: q.sAft, innerDiameter: q.innerDiameter, length: q.length, wall: ( q.outerDiameter - q.innerDiameter ) / 2 };
+		mountSpec = fixedCluster ? clusterMount( q ) : { sAft: q.sAft, innerDiameter: q.innerDiameter, length: q.length, wall: ( q.outerDiameter - q.innerDiameter ) / 2 };
 		motors = fittingMotors( lib && lib.index, mountSpec );
+
+	}
+
+	// cluster mount: offered whenever a balanced cluster of standard motors fits the aft bore
+	if ( ! fixedCluster && aftBody ) {
+
+		const inner = 2 * aftBody.meta.feat.bore; // the airframe bore the printed bundle fills
+		const cf = lib ? makeClusterFix( inner, spec.length, lib.index ) : null;
+		if ( cf ) {
+
+			const existing = out.find( pr => pr.code === 'no-mount' );
+			if ( existing ) existing.alternatives = [ ...( existing.alternatives || [] ), cf ];
+			else out.push( { code: 'cluster-option', severity: 'info', partIds: [], message: 'A cluster of ' + cf.params.count + ' x ' + cf.params.motor + ' mm motors fits the aft bore, for rockets that need more thrust than one motor gives.', fix: cf } );
+
+		}
+
+	}
+
+	// a bigger single mount: the standard sizes that fit the aft bore, when the file's own tube takes only smaller motors
+	{
+
+		const own = flight.find( p => p.role === 'mount' );
+		if ( lib && own && aftBody && ! ( model.fixes || [] ).some( f => f.kind === 'mount' ) ) {
+
+			const ownBore = 2 * own.meta.feat.bore, innerBody = 2 * aftBody.meta.feat.bore;
+			const sizes = MOTOR_DIAMETERS.filter( d => ( d + 0.3 + 2.4 + 0.4 ) / 1000 <= innerBody && ( d + 0.3 ) / 1000 > ownBore + 1e-4 );
+			if ( sizes.length ) {
+
+				const mk = d => ( { kind: 'mount', params: { motor: d, innerDiameter: ( d + 0.3 ) / 1000, outerDiameter: ( d + 0.3 + 2.4 ) / 1000, length: own.meta.L, sAft: spec.length, rings: { n: 2, thickness: 0.004 }, replaces: true } } );
+				const top = sizes[ sizes.length - 1 ];
+				out.push( { code: 'bigger-mount', severity: 'info', partIds: [ own.id ], message: 'A ' + top + ' mm motor mount fits the aft bore; the file\'s own tube takes ' + ( ownBore * 1000 ).toFixed( 1 ) + ' mm bore motors only. A bigger motor means more thrust.', fix: mk( top ), alternatives: sizes.slice( 0, -1 ).reverse().map( mk ) } );
+
+			}
+
+		}
 
 	}
 
@@ -267,7 +304,7 @@ export function findProblems( model, spec, print = DEFAULT_PRINT, densities = LO
 
 			}
 
-			case 'no-mount': case 'loose-fit': span = ( pr.partIds.length ? byIds( pr.partIds ) : null ) || ( isFinite( fixP.sAft ) ? [ fixP.sAft - fixP.length, fixP.sAft ] : null ) || mountSpan() || [ L - 1.5 * d, L ]; break;
+			case 'no-mount': case 'loose-fit': case 'cluster-option': case 'bigger-mount': span = ( pr.partIds.length ? byIds( pr.partIds ) : null ) || ( isFinite( fixP.sAft ) ? [ fixP.sAft - fixP.length, fixP.sAft ] : null ) || mountSpan() || [ L - 1.5 * d, L ]; break;
 			case 'no-launch-guide': span = [ spec.dry.cg - d / 2, spec.dry.cg + d / 2 ]; break;
 			case 'no-recovery-bay': {
 

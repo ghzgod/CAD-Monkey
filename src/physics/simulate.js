@@ -5,7 +5,8 @@
 import { Rng } from './rng.js';
 import { makeAtmosphere, SEA_LEVEL_P } from './atmosphere.js';
 import { makeWind } from './wind.js';
-import { makeMotor, motorsFor as filterMotors } from './motor.js';
+import { makeMotor, motorsFor as filterMotors, overhangOf } from './motor.js';
+import { makeCluster, clusterMeta } from './cluster.js';
 import { makeAero } from './aero.js';
 import { flyRocket, makeMassModel } from './sixdof.js';
 import { makeChute } from './recovery.js';
@@ -21,7 +22,7 @@ export const setFilaments = (f) => { FIL = f; };
 export const motorsFor = (mount) => (LIB ? filterMotors(LIB.index, mount) : []);
 export const getMotorLibrary = () => LIB;
 
-function material(spec) {
+export function material(spec) {
   const m = FIL.materials[spec.print.filament] || FIL.materials.PLA;
   return m;
 }
@@ -30,11 +31,26 @@ function needData() {
   if (!LIB || !FIL) throw new Error('physics data not loaded: call setMotorLibrary and setFilaments first');
 }
 
+/** the motor case hanging out behind the body base: { radius, length } in metres, or null when the motor sits inside the mount */
+export function protrusionOf(spec, meta) {
+  const length = overhangOf(meta, spec.mount);
+  return length > 0 ? { radius: meta.diameter / 2, length } : null;
+}
+
+/** one motor, or the cluster of them when the mount has ports; the launch's motorCount picks how many (default: every port) */
+function buildMotor(spec, meta, curve, rng, launch) {
+  const ports = spec.mount && spec.mount.ports;
+  if (!ports || !ports.length) return { motor: makeMotor(meta, curve, rng, launch.delay), pmeta: meta };
+  const want = launch.motorCount > 0 ? launch.motorCount : ports.length;
+  const motor = makeCluster(meta, curve, ports, want, rng, launch.delay);
+  return { motor, pmeta: clusterMeta(meta, spec, motor.count) };
+}
+
 /** CP, CG and margin in calibers at Mach 0.3 and 0 deg angle of attack with the named motor loaded. */
-export function stability(spec, motorId) {
+export function stability(spec, motorId, count = 1) {
   needData();
-  const meta = LIB.meta(motorId);
-  const aero = makeAero(spec, { rng: null });
+  const meta = clusterMeta(LIB.meta(motorId), spec, count);
+  const aero = makeAero(spec, { rng: null, protrusion: protrusionOf(spec, meta) });
   const props = makeMassModel(spec, meta, 0);
   const pp = props(meta.totalMass - 0 - 0 > 0 ? meta.totalMass : 0, false);
   const cp = aero.slopes(0.3).cp;
@@ -162,11 +178,11 @@ export function rate(spec, launch) {
   const mat = material(spec);
   const meta = LIB.meta(launch.motorId);
   const curve = LIB.curve(launch.motorId);
-  const motor = makeMotor(meta, curve, null, launch.delay);
-  const aero = makeAero(spec, { rng: null });
-  const props = makeMassModel(spec, meta, launch.parachute.mass || 0);
+  const { motor, pmeta } = buildMotor(spec, meta, curve, null, launch);
+  const aero = makeAero(spec, { rng: null, protrusion: protrusionOf(spec, pmeta) });
+  const props = makeMassModel(spec, pmeta, launch.parachute.mass || 0);
   const atm = makeAtmosphere(launch.env);
-  const stab = stability(spec, launch.motorId);
+  const stab = stability(spec, launch.motorId, motor.count || 1);
   const asc = quickAscent(spec, motor, aero, props, launch.env, atm);
   const pp0 = props(motor.totalMass, true);
   const a0 = atm.at(Math.max(asc.apogee * 0.4, 0));
@@ -180,12 +196,12 @@ export function rate(spec, launch) {
   const cap = tubeCapacity(spec, mat, 1).capacity;
   const mm = motor.totalMass - 0;
   const load = Math.max(0, (pp0.m - mm) * (motor.peakThrust / pp0.m));
-  const vDesc = chuteDescent(launch, pp0.m - (meta.propMass || 0));
+  const vDesc = chuteDescent(launch, pp0.m - (pmeta.propMass || 0));
   const qShock = 0.5 * 1.2 * Math.pow(Math.max(asc.apogee > 0 ? (launch.deploy === 'ejection' ? Math.max(0, 9.81 * (motor.ejectionTime - asc.tApogee)) : 0) : 0, 1), 2);
   const shock = 1.6 * qShock * launch.parachute.cd * Math.PI * launch.parachute.diameter * launch.parachute.diameter / 4;
   const coup = couplerCapacity(spec, mat, 1);
   // thermal, nominal
-  const th = runThermal({ spec, motor, material: mat, tEnd: motor.burnTime + 25, rng: new Rng(1), Tamb: launch.env.temperature });
+  const th = runThermal({ spec, motor: motor.single || motor, material: mat, tEnd: motor.burnTime + 25, rng: new Rng(1), Tamb: launch.env.temperature });
   const tEjectOffset = motor.ejectionTime - asc.tApogee;
   const hasCharge = meta.delays.length > 0 && !meta.plugged;
   const failures = [];
@@ -217,14 +233,14 @@ export function simulate(spec, launch, opts = {}) {
   const meta = LIB.meta(launch.motorId);
   if (!meta) throw new Error('unknown motor ' + launch.motorId);
   const nominal = !!opts.nominal;
-  const motor = makeMotor(meta, LIB.curve(launch.motorId), nominal ? null : rMotor, launch.delay);
-  const aero = makeAero(spec, { rng: nominal ? null : rAero });
-  const props = makeMassModel(spec, meta, launch.parachute.mass || 0);
+  const { motor, pmeta } = buildMotor(spec, meta, LIB.curve(launch.motorId), nominal ? null : rMotor, launch);
+  const aero = makeAero(spec, { rng: nominal ? null : rAero, protrusion: protrusionOf(spec, pmeta) });
+  const props = makeMassModel(spec, pmeta, launch.parachute.mass || 0);
   const chute = makeChute(launch, nominal ? null : rChute);
   const atm = makeAtmosphere(launch.env);
   const wind = makeWind(launch.env, seed);
 
-  const therm = runThermal({ spec, motor, material: mat, tEnd: motor.burnTime + 40, rng: rTherm, Tamb: launch.env.temperature });
+  const therm = runThermal({ spec, motor: motor.single || motor, material: mat, tEnd: motor.burnTime + 40, rng: rTherm, Tamb: launch.env.temperature });
   const fly = flyRocket({ spec, launch, motor, chute, atm, wind, rng: rFlight, thermal: therm, mat, props, aero, nominal, ideal: !!opts.ideal, light: !!opts.light });
 
   const failures = fly.failures.slice();
@@ -244,20 +260,20 @@ export function simulate(spec, launch, opts = {}) {
     const a = samples[i * SAMPLE_STRIDE + S.alpha];
     if (a > maxAlpha && samples[i * SAMPLE_STRIDE + S.t] > (fly.railExitT || 0)) maxAlpha = a;
   }
-  const iL = n - 1;
+  const iL = Math.min(n - 1, fly.landIdx ?? n - 1); // first touchdown; the samples after it are the settling
   const lx = samples[iL * SAMPLE_STRIDE + S.x], lz = samples[iL * SAMPLE_STRIDE + S.z];
   const i5 = Math.max(0, iL - Math.round(5 / dt));
   const descentRate = Math.max(0, (samples[i5 * SAMPLE_STRIDE + S.y] - samples[iL * SAMPLE_STRIDE + S.y]) / Math.max((iL - i5) * dt, 1e-6));
   const stab = (() => { const pp = props(motor.totalMass, true); const cp = aero.slopes(0.3).cp; return (cp - pp.cg) / aero.dRef; })();
   const summary = {
     apogee: fly.apogeeY, maxSpeed: fly.speedMax, maxMach: fly.machMax, maxAccel: fly.accMax, railExitSpeed: fly.railExitSpeed,
-    timeToApogee: fly.apogeeT ?? 0, flightTime: (n - 1) * dt, landing: [lx, 0, lz], landingDistance: Math.hypot(lx, lz),
+    timeToApogee: fly.apogeeT ?? 0, flightTime: iL * dt, landing: [lx, 0, lz], landingDistance: Math.hypot(lx, lz),
     descentRate, staticMargin: stab,
   };
 
   let monkey = null;
   if (!opts.light) {
-    monkey = flyMonkey({ samples, events, failures, spec, plan: launch.monkey, wind, atm });
+    monkey = flyMonkey({ samples: iL < n - 1 ? samples.subarray(0, (iL + 1) * SAMPLE_STRIDE) : samples, events, failures, spec, plan: launch.monkey, wind, atm });
     if (monkey) events.push({ type: 'monkeyRelease', t: monkey.tRelease, detail: monkey.reason });
   }
   events.sort((a, b) => a.t - b.t);
@@ -278,9 +294,9 @@ export function simulate(spec, launch, opts = {}) {
   if (!fly.deployed && !failures.some((f) => f.type === 'noDeploy' || f.type === 'motorKickout' || f.type === 'couplerShear')) rating.notes.push('No parachute deployed');
 
   return {
-    dt, samples, events, failures, breakup: fly.breakup,
+    dt, samples, events, failures, breakup: fly.breakup, recovery: fly.recovery,
     thermal: therm.thermal, monkey, rating, summary,
-    detail: { hotSpot: therm.hotSpot, peakMountK: therm.peakMount, caseOuterPeakK: therm.caseOuterPeak, shockN: fly.shock, motor: { totalImpulse: motor.totalImpulse, burnTime: motor.burnTime, delay: motor.delay } },
+    detail: { hotSpot: therm.hotSpot, peakMountK: therm.peakMount, caseOuterPeakK: therm.caseOuterPeak, shockN: fly.shock, motor: { totalImpulse: motor.totalImpulse, burnTime: motor.burnTime, delay: motor.delay }, cluster: motor.describe ? { dt: 0.01, motors: motor.describe(0.01) } : undefined },
   };
 }
 

@@ -64,7 +64,7 @@ export default async function drive( page, { root } ) {
 					const fs = window.cadMonkey.fieldScreen, f = fs.field;
 					f.step( 1 / 60 );
 					const F = f.flight;
-					const res = { t: F ? F.t : -1, phase: fs.phase, dep: !! ( F && F.t >= F.ejectedAt ), sm: ( () => { const r = fs.result, i = Math.min( Math.round( ( F ? F.t : 0 ) * 120 ), Math.floor( r.samples.length / 22 ) - 1 ), b = i * 22; return [ r.samples[ b + 14 ], r.samples[ b + 17 ], r.samples[ b + 20 ], r.samples[ b + 9 ], r.samples[ b + 19 ] ]; } )(),
+					const res = { t: F ? F.t : -1, land: F ? F.landedAt : 1e9, phase: fs.phase, dep: !! ( F && F.t >= F.ejectedAt ), sm: ( () => { const r = fs.result, i = Math.min( Math.round( ( F ? F.t : 0 ) * 120 ), Math.floor( r.samples.length / 22 ) - 1 ), b = i * 22; return [ r.samples[ b + 14 ], r.samples[ b + 17 ], r.samples[ b + 20 ], r.samples[ b + 9 ], r.samples[ b + 19 ] ]; } )(),
 						evs: ( fs.result.events || [] ).map( ( e ) => e.type + '@' + e.t.toFixed( 2 ) + ( e.note ? ' ' + e.note : '' ) ), fails: ( fs.result && fs.result.failures || [] ).map( ( x ) => x.type ) };
 					const grp = f.scene.children.find( ( c ) => c.name === 'Chute' );
 					const can = grp && grp.children.find( ( c ) => ( c.name || '' ).startsWith( 'Canopy' ) );
@@ -149,14 +149,15 @@ export default async function drive( page, { root } ) {
 			writeFileSync( `${ dir }.json`, JSON.stringify( rows ) );
 			const full = rows.length ? rows[ 0 ].full : 1;
 			const tFill = 1.0;
-			const tEnd = rows.length ? rows[ rows.length - 1 ].t : 0; // the last 0.6 s is the touchdown and the cloth collapsing on the ground
-			const late = rows.filter( ( r ) => r.t - tDeploy > 2.0 && r.t < tEnd - 0.6 );
+			// the descent ends at touchdown: after it the cloth collapses on the grass while the simulated rig settles to rest
+			const tEnd = rows.length ? Math.min( rows[ rows.length - 1 ].t - 0.6, rows[ rows.length - 1 ].land ) : 0;
+			const late = rows.filter( ( r ) => r.t - tDeploy > 2.0 && r.t < tEnd );
 			const minLate = Math.min( ...late.map( ( r ) => r.diam / r.full ) ), meanLate = late.reduce( ( a, r ) => a + r.diam / r.full, 0 ) / Math.max( 1, late.length );
 			const maxAll = Math.max( ...rows.map( ( r ) => r.diam / r.full ) );
 			check( cm + ' cm canopy: projected diameter reaches 95% of full open', maxAll >= 0.95, 'max ' + ( maxAll * 100 ).toFixed( 1 ) + '% of ' + ( full * 100 ).toFixed( 1 ) + ' cm' );
 			check( cm + ' cm canopy: holds 90% or more on average and never drops under 80% while descending', meanLate >= 0.9 && minLate >= 0.8, 'min ' + ( minLate * 100 ).toFixed( 1 ) + '%, mean ' + ( meanLate * 100 ).toFixed( 1 ) + '%' );
 			// breathing is the true rim diameter in the canopy's own frame (the projected size also carries the swing's tilt)
-			const calm = late.filter( ( r ) => r.ss > 0.12 && r.t - tDeploy > 3.0 ); // after the opening overshoot has settled (a big canopy takes about 3 s)
+			const calm = late.filter( ( r ) => r.ss > 0.12 && r.t - tDeploy > 3.0 * Math.max( 1, cm / 75 ) ); // after the opening overshoot has settled: about 3 s, longer for a bigger canopy (fill time grows with diameter, Knacke t_f = n D0 / V)
 			const rl = calm.map( ( r ) => r.rim / r.full ), ml = rl.reduce( ( a, b ) => a + b, 0 ) / Math.max( 1, rl.length );
 			const pp = rl.length ? ( Math.max( ...rl ) - Math.min( ...rl ) ) / ml : 1;
 			check( cm + ' cm canopy: breathing (true rim diameter, own frame) no more than 3% peak to peak while descending', pp <= 0.03, ( pp * 100 ).toFixed( 1 ) + '% over ' + rl.length + ' frames, mean ' + ( ml * 100 ).toFixed( 1 ) + '% of full' );

@@ -83,8 +83,22 @@ export function makeMotor(meta, curve, rng, delay) {
   };
 }
 
-/** Motors whose diameter and length fit a mount. Sizes in metres; 1 mm of diameter slop each way. */
+// A motor longer than its mount is seated with its forward end on the mount's forward stop and the extra length hangs out
+// behind the mount's aft end, as a real long H or I motor does in a short tube. A motor that fits stays aft-flush as before.
+// The cap: at most half of the motor's own length may hang out. Past that the motor is held by less than half of its case,
+// its thrust and the ejection pressure bend it out of the tube, and no flier would seat it. 1 mm of length is slop.
+export const MAX_OVERHANG_FRAC = 0.5;
+const LENGTH_SLOP = 0.001;
+
+/** metres of the motor case that stick out behind the mount's aft end; 0 when it fits or there is no mount */
+export function overhangOf(meta, mount) {
+  if (!mount || !meta) return 0;
+  const o = meta.length - mount.length;
+  return o > LENGTH_SLOP ? o : 0;
+}
+
+/** Motors whose diameter fits a mount and whose overhang is within the cap. Sizes in metres; 1 mm of diameter slop each way. */
 export function motorsFor(index, mount) {
   if (!mount) return [];
-  return index.filter((m) => m.diameter <= mount.innerDiameter + 0.001 && m.diameter >= mount.innerDiameter - 0.0035 && m.length <= mount.length + 0.001);
+  return index.filter((m) => m.diameter <= mount.innerDiameter + 0.001 && m.diameter >= mount.innerDiameter - 0.0035 && overhangOf(m, mount) <= m.length * MAX_OVERHANG_FRAC);
 }

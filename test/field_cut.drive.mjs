@@ -1,7 +1,7 @@
 // Camera cuts: a real C press at T+0.5 s and at the ejection (frames saved), and a frame-stepped check that the frame after a cut
 // carries nothing of the previous view: it is compared with a render whose temporal history was cleared (under 1% of the
 // pixels may differ by more than 10%), with a control run in which the reset is suppressed to prove the check can fail.
-// Run: node test/run.mjs field_cut
+// Run: node test/run.mjs field_cut   (and RIDE=1 node test/run.mjs field_cut for the monkey riding)
 import { resolve } from 'node:path';
 import { mkdirSync } from 'node:fs';
 
@@ -20,7 +20,8 @@ export default async function drive( page, { root } ) {
 	page.on( 'pageerror', ( e ) => console.log( 'PAGEERR', String( e ).slice( 0, 300 ) ) );
 	// two frames with the smoke, two without: the difference is the smoke's own alpha; returns the two shots and the measures
 
-	try {
+	// boots the app to a launched flight (the loop stopped at the first flight frame), with the monkey ride on or off
+	const boot = async ( ride ) => {
 
 		await page.setViewportSize( { width: 1280, height: 720 } );
 		await page.evaluate( () => window.__booted );
@@ -32,7 +33,7 @@ export default async function drive( page, { root } ) {
 		await phase( 'ready', 240000 );
 		await page.evaluate( () => window.cadMonkey.fieldScreen.setMotor( 'AeroTech_D15T_24' ) );
 		await page.evaluate( ( s ) => { const fs = window.cadMonkey.fieldScreen; fs.launch.seed = s; fs.app.L.seed = s; }, Number( process.env.SEED || 1234 ) );
-		await toggle( 'f-ride', false );
+		await toggle( 'f-ride', ride );
 		await setTs( 8 );
 		await phase( 'ready', 240000 );
 		await setTs( 1 );
@@ -46,24 +47,105 @@ export default async function drive( page, { root } ) {
 			const off = f.addUpdate( () => { if ( fs.phase === 'flight' ) { off(); f.stopLoop(); res(); } } );
 
 		} ) );
-		await page.evaluate( () => { window.cadMonkey.field.setTimeScale( 1 ); window.cadMonkey.field.start(); } );
-		const fsm = await import( 'node:fs' );
-		const frames = async ( tag, n = 4 ) => { for ( let i = 0; i < n; i ++ ) fsm.writeFileSync( `${ out }/${ tag }_${ i }.png`, await page.screenshot( { type: 'png' } ) ); };
-		const cuts = () => page.evaluate( () => window.cadMonkey.field.cuts || 0 );
-		// the loop runs in real time: a real C press 0.5 s after liftoff, and another at the ejection
-		await page.waitForFunction( () => window.cadMonkey.field.flight && window.cadMonkey.field.flight.t > 0.5, null, { timeout: 60000, polling: 10 } );
-		let c0 = await cuts();
-		await page.keyboard.press( 'c' );
-		await frames( 'cpress_t0_5' );
-		check( 'a C press at T+0.5 s is a camera cut', ( await cuts() ) > c0, `cuts ${ c0 } -> ${ await cuts() }` );
-		await page.keyboard.press( 'c' ); await page.keyboard.press( 'c' );
-		await page.waitForFunction( () => { const F = window.cadMonkey.field.flight; const e = F && F.events.find( ( x ) => x.type === 'ejection' || x.type === 'deploy' ); return e && F.t > e.t - 0.05; }, null, { timeout: 120000, polling: 10 } );
-		c0 = await cuts();
-		await page.keyboard.press( 'c' );
-		await frames( 'cpress_ejection' );
-		check( 'a C press at the ejection is a camera cut', ( await cuts() ) > c0, `cuts ${ c0 } -> ${ await cuts() }` );
-		await page.keyboard.press( 'c' ); await page.keyboard.press( 'c' );
-		await page.keyboard.press( 't' ); await sleep( 100 ); await page.keyboard.press( 't' );
+		await page.evaluate( () => { window.cadMonkey.field.setTimeScale( 1 ); } );
+
+	};
+
+	const fsm = await import( 'node:fs' );
+	const cuts = () => page.evaluate( () => window.cadMonkey.field.cuts || 0 );
+
+	// the frames after a real C press (a key event; the loop is stopped and stepped at 1/60 so every frame is measured): the rocket
+	// is projected inside the frame and no flight body (rocket, monkey, canopy) is within the near plane plus 0.25 m of the lens
+	const probe = async ( tag, ride ) => {
+
+		const press = async ( n ) => { for ( let i = 0; i < n; i ++ ) await page.keyboard.press( 'c' ); };
+		const toTime = ( when ) => page.evaluate( ( when ) => {
+
+			const f = window.cadMonkey.field, F = f.flight;
+			const e = F.events.find( ( x ) => x.type === 'ejection' || x.type === 'deploy' );
+			const t = when === 'liftoff' ? 0.5 : e.t + Number( when ) ; // 'liftoff', or seconds relative to the ejection
+			let n = 0; while ( F.t < t && n ++ < 9000 ) f.step( 1 / 60 );
+			return { t: F.t, name: f.cameras.name };
+
+		}, when );
+		const run = ( n ) => page.evaluate( async ( n ) => {
+
+			const f = window.cadMonkey.field, cam = f.camera, C = f.cameras, w = window;
+			if ( ! w.__Box3 ) w.__Box3 = ( await import( '/src/engine/math/index.js' ) ).Box3;
+			const B = w.__Box3, bx = new B(), V = cam.position.constructor;
+			const rows = [];
+			for ( let i = 0; i < n; i ++ ) {
+
+				f.step( 1 / 60 );
+				cam.updateMatrixWorld( true ); cam.matrixWorldInverse.copy( cam.matrixWorld ).invert();
+				const m = C._mid( new V() ).clone();
+				const a = m.clone().project( cam );
+				let clear = 1e9, hit = '';
+				f.scene.traverse( ( o ) => {
+
+					if ( ! o.isMesh ) return;
+					let p = o; while ( p ) { if ( p.visible === false ) return; p = p.parent; }
+					let r = o, root = ''; while ( r ) { if ( r.name ) root = r.name; r = r.parent; if ( r === f.scene ) break; }
+					if ( /^(Terrain|Vegetation|PlumeFlame|PlumeSparks|Smoke|Rain|Sky|Cloud|Water)/.test( root ) ) return;
+					bx.setFromObject( o ); if ( bx.isEmpty() ) return;
+					const d = bx.distanceToPoint( cam.position );
+					if ( d < clear ) { clear = d; hit = root + '/' + ( o.name || '' ); }
+
+				} );
+				rows.push( { name: C.name, ndc: [ a.x, a.y, a.z ], inFrame: Math.abs( a.x ) < 1 && Math.abs( a.y ) < 1 && a.z < 1, clear, hit, near: cam.near, t: f.flight.t } );
+
+			}
+
+			return rows;
+
+		}, n );
+		const frameOf = async ( file ) => { fsm.writeFileSync( `${ out }/${ file }.png`, await page.screenshot( { type: 'png' } ) ); };
+		const report = ( when, rows ) => {
+
+			rows.forEach( ( r, i ) => { r.i = i; } );
+			const bad = rows.filter( ( r ) => ! r.inFrame ), close = rows.filter( ( r ) => r.clear < r.near + 0.25 );
+			const wc = rows.reduce( ( a, r ) => ( r.clear < a.clear ? r : a ), rows[ 0 ] );
+			check( `${ tag } ride ${ ride }, C at ${ when === 'liftoff' ? 'T+0.5 s' : 'ejection ' + when + ' s' }: the rocket is inside the frame on every frame after the press`, bad.length === 0, bad.length ? `${ bad.length } of ${ rows.length } frames outside, first at frame ${ bad[ 0 ].i } ndc ${ bad[ 0 ].ndc.map( ( v ) => v.toFixed( 2 ) ).join( ',' ) } cam ${ bad[ 0 ].name } [cams ${ rows.map( ( r ) => r.name[ 0 ] ).join( '' ).replace( /(.)\1+/g, ( m, c ) => c + m.length ) }]` : `${ rows.length } frames [cams ${ rows.map( ( r ) => r.name[ 0 ] ).join( '' ).replace( /(.)\1+/g, ( m, c ) => c + m.length ) }]` );
+			check( `${ tag } ride ${ ride }, C at ${ when === 'liftoff' ? 'T+0.5 s' : 'ejection ' + when + ' s' }: no flight body within the near plane plus 0.25 m`, close.length === 0, `closest ${ wc.clear.toFixed( 3 ) } m (${ wc.hit }) at frame ${ wc.i }, near ${ wc.near }; ${ close.length } frames too close` );
+
+		};
+		await page.evaluate( () => window.cadMonkey.field.stopLoop() );
+		for ( const when of [ 'liftoff', '-0.05', '0.15', '0.4', '0.8', '1.5' ] ) {
+
+			const st = await toTime( when );
+			// the cycle is ground, onboard, chase (a flight starts on the rocketcam): get to the rocketcam, then press once for the chase
+			await press( ( 5 - [ 'ground', 'onboard', 'chase', 'walk' ].indexOf( st.name ) ) % 4 );
+			await toTime( when );
+			const c0 = await cuts();
+			await press( 1 );
+			const rows = [];
+			for ( const n of ( when === 'liftoff' || when === '-0.05' ? [ 1, 1, 3, 15, 40, 60 ] : [ 1, 1, 3, 15 ] ) ) { rows.push( ...( await run( n ) ) ); await frameOf( `${ tag }_${ when }_r${ ride }_f${ rows.length }` ); }
+			check( `${ tag } ride ${ ride }, C at ${ when === 'liftoff' ? 'T+0.5 s' : 'ejection ' + when + ' s' }: counts as a camera cut`, ( await cuts() ) > c0, `cuts ${ c0 } -> ${ await cuts() }` );
+			report( when, rows );
+			if ( when === '-0.05' ) {
+
+				// the lens forced onto the bodies (a chase distance of 0.02, far inside the wheel limit): the standoff still holds the lens off the bodies
+				await page.evaluate( () => { window.cadMonkey.field.cameras.chase.dist = 0.02; } );
+				const zr = await run( 60 );
+				await frameOf( `${ tag }_zoomin_r${ ride }` );
+				await page.evaluate( () => { window.cadMonkey.field.cameras.chase.dist = 1; } );
+				const zc = zr.reduce( ( q, r ) => ( r.clear < q.clear ? r : q ), zr[ 0 ] );
+				check( `${ tag } ride ${ ride }, lens forced onto the bodies at the ejection: no flight body within the near plane plus 0.25 m`, zc.clear >= zc.near + 0.25, `closest ${ zc.clear.toFixed( 3 ) } m (${ zc.hit })` );
+
+			}
+
+
+		}
+
+	};
+
+	try {
+
+		// RIDE=1 runs the chase checks with the monkey riding the rocket and nothing else (the app boots once per run)
+		if ( process.env.RIDE === '1' ) { await boot( true ); await probe( 'chase', true ); await page.evaluate( ( c ) => { window.__result = { checks: c }; }, checks ); return checks; }
+		await boot( false );
+		await probe( 'chase', false );
+
 		// frame-stepped: the canopy is open, the camera cuts from close on it to the far side with another lens
 		await page.evaluate( () => window.cadMonkey.field.stopLoop() );
 		await page.addStyleTag( { content: '#app { visibility: hidden !important; }' } );
@@ -115,7 +197,7 @@ export default async function drive( page, { root } ) {
 		check( 'the frame after a camera cut has no ghost of the previous view', fixed < 0.01, `${ ( fixed * 100 ).toFixed( 3 ) }% of the pixels differ by more than 10% from a render with the history cleared (limit 1%)` );
 		const ctl = await ghost( 'control', true );
 		check( 'control: with the history reset suppressed the same cut does ghost', ctl >= 0.01, `${ ( ctl * 100 ).toFixed( 3 ) }% differ` );
-		const probe = await page.evaluate( () => {
+		const kinds = await page.evaluate( () => {
 
 			const f = window.cadMonkey.field, C = f.cameras, out = {};
 			const n = () => f.cuts || 0;
@@ -126,7 +208,7 @@ export default async function drive( page, { root } ) {
 			return out;
 
 		} );
-		check( 'C, T and a time-scale change each cut the history', probe.cycle >= 1 && probe.track >= 1 && probe.timescale >= 1, JSON.stringify( probe ) );
+		check( 'C, T and a time-scale change each cut the history', kinds.cycle >= 1 && kinds.track >= 1 && kinds.timescale >= 1, JSON.stringify( probe ) );
 
 		// the ground camera on the crash framing: a 1 m debris box 25 m away, held at 24% of the frame height, zoomed in at
 		// up to 2.0 log units per second, with the pointing rate inside the ground limit

@@ -10,7 +10,12 @@ import { getMotorLibrary } from '../physics/simulate.js';
 import * as sound from '../audio/ui.js';
 import { SPRITE, icon } from './icons.js';
 import { $, $$, esc, clamp, fmtInt, DEG } from './util.js';
+import { thrustToWeight } from './motorlist.js';
+import { overhangOf } from '../physics/motor.js';
+import { motorCasePart } from '../import/motorcase.js';
+import { loadPrefs, savePrefs } from './launchPrefs.js';
 import { buildLaunch, validateLaunch, defaultEnv, randomSeed, motorName, chuteFor, FILAMENT_COLOURS, GUIDES } from './launch.js';
+import { clusterLabel, clusterMesh, binaryStl } from '../import/cluster.js';
 import { aftY, isStackPart, nudged, snapPoints, snapTo, rotationStep, rotated, flipped } from './assembly.js';
 
 const ROLE = { nose: 'Nose cone', body: 'Body tube', transition: 'Transition', coupler: 'Coupler', ring: 'Centering ring', mount: 'Motor mount', fin: 'Fin', fincan: 'Fin can', lug: 'Launch lug', leg: 'Landing leg', gridfin: 'Grid fin', engine: 'Engine section', cover: 'Cover', decor: 'Decoration', unknown: 'Unknown part' };
@@ -47,7 +52,7 @@ export class App {
 		this.motors = []; this.curves = new Map();
 		this.undo = []; this.redo = []; this.placing = false; this.initialConfig = null;
 		this.progress = new Map(); this.currentStage = null;
-		this.L = { motorId: null, delay: 5, deploy: 'ejection', chuteD: 0.45, chuteCd: 0.75, chuteTouched: false, guide: 'rod', railLen: GUIDES.rod.length, railAngle: 0.05, railHeading: 0, ride: true, canopy: 'umbrella', seed: randomSeed(), env: defaultEnv() };
+		this.L = { motorId: null, delay: 5, deploy: 'ejection', chuteD: 0.45, chuteCd: 0.75, chuteTouched: false, guide: 'rod', railLen: GUIDES.rod.length, railAngle: 0.05, railHeading: 0, ride: !! getSetting( 'ride' ), canopy: 'umbrella', seed: randomSeed(), env: defaultEnv() };
 		this.theme = ( () => { try { return localStorage.getItem( 'cadmonkey.theme' ) || 'dark'; } catch ( _ ) { return 'dark'; } } )();
 		document.documentElement.dataset.theme = this.theme;
 		this.build();
@@ -115,7 +120,7 @@ export class App {
 		this.root.innerHTML = `${ SPRITE }
 <div class="world hangar"></div>
 <div class="top">
-	<div class="brand"><img src="${ import.meta.env.BASE_URL }logo.svg" alt="" width="26" height="26"><b>CAD Monkey</b><span id="fname"></span></div>
+	<a class="brand" id="b-home" href="${ import.meta.env.BASE_URL }" title="Back to the start page"><img src="${ import.meta.env.BASE_URL }logo.svg" alt="" width="26" height="26"><b>CAD Monkey</b><span id="fname"></span></a>
 	<div class="tools">
 		<button class="ibtn wide" id="b-open" aria-label="Open rocket" title="Open another rocket file">${ icon( 'i-open' ) }<span>Open rocket</span></button>
 		<button class="ibtn" id="b-settings" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings">${ icon( 'i-gear' ) }</button>
@@ -146,7 +151,7 @@ export class App {
 		${ icon( 'i-box' ).replace( '<svg', '<svg class="big"' ) }
 		<h1>Drop a rocket here</h1>
 		<p>STL, 3MF or OBJ. Drop every part at once, or one file with all of them.</p>
-		<div class="drop-actions"><button class="btn primary" id="choose">Choose files</button><button class="btn" id="sample">Try a sample rocket</button></div>
+		<div class="drop-actions"><button class="btn primary" id="choose">Choose files</button><button class="btn" id="sample">Try a sample rocket</button><button class="btn" id="resume" hidden></button></div>
 		<input type="file" id="file" multiple accept=".stl,.3mf,.obj,model/stl" hidden>
 	</div></div>
 </section>
@@ -208,7 +213,7 @@ export class App {
 			</section>
 			<section>
 				<h3>Monkey</h3>
-				<div class="field-row"><span class="lbl">Ride on the rocket</span>${ toggle( 'ride', true ) }</div>
+				<div class="field-row"><span class="lbl">Ride on the rocket</span>${ toggle( 'ride', !! getSetting( 'ride' ) ) }</div>
 				<div class="field-row"><span class="lbl">Comes down with</span><div class="seg-ctl" id="s-canopy">${ radio( 'cn', 'umbrella', 'Umbrella', true ) }${ radio( 'cn', 'parachute', 'Parachute', false ) }</div></div>
 			</section>
 			<section>
@@ -258,6 +263,19 @@ export class App {
 		q( 'sample' ).addEventListener( 'click', () => { sound.tick(); this.openSample(); } );
 		q( 'err-again' ).addEventListener( 'click', () => { sound.tick(); q( 'file' ).click(); } );
 		q( 'b-open' ).addEventListener( 'click', () => { sound.tick(); q( 'file' ).click(); } );
+		// the brand is the way home: back to the drop page from any screen (the field stops), with a way back to the open rocket
+		q( 'b-home' ).addEventListener( 'click', ( e ) => {
+
+			e.preventDefault();
+			if ( this.screen === 'drop' || this.screen === 'parse' ) return; // a file mid-read finishes first
+			sound.tick();
+			const r = q( 'resume' );
+			r.hidden = ! this.model;
+			if ( this.model ) r.textContent = 'Back to ' + ( q( 'fname' ).textContent || 'the rocket' );
+			this.setScreen( 'drop' );
+
+		} );
+		q( 'resume' ).addEventListener( 'click', () => { sound.tick(); this.setScreen( 'hangar' ); } );
 		q( 'file' ).addEventListener( 'change', ( e ) => { const f = Array.from( e.target.files ); e.target.value = ''; if ( f.length ) this.open( f ); } );
 		const zone = q( 'zone' );
 		window.addEventListener( 'dragover', ( e ) => { e.preventDefault(); zone.classList.add( 'over' ); } );
@@ -294,14 +312,14 @@ export class App {
 		q( 'infill' ).addEventListener( 'input', ( e ) => { this.print.infill = + e.target.value / 100; q( 'infill-v' ).textContent = e.target.value + '%'; this.onPrint(); } );
 
 		// launch panel
-		this.on( 's-deploy', 'change', ( e ) => { sound.click( true ); this.L.deploy = e.target.value; this.syncLaunch(); this.scheduleRate(); } );
-		q( 'delay' ).addEventListener( 'change', ( e ) => { this.L.delay = + e.target.value; this.scheduleRate(); } );
-		q( 'chuted' ).addEventListener( 'input', ( e ) => { this.L.chuteD = + e.target.value / 100; this.L.chuteTouched = true; q( 'chuted-v' ).textContent = e.target.value + ' cm'; this.scheduleRate(); } );
-		q( 'chutecd' ).addEventListener( 'input', ( e ) => { this.L.chuteCd = + e.target.value; this.L.chuteTouched = true; q( 'chutecd-v' ).textContent = ( + e.target.value ).toFixed( 2 ); this.scheduleRate(); } );
+		this.on( 's-deploy', 'change', ( e ) => { sound.click( true ); this.L.deploy = e.target.value; this.remember( { deploy: this.L.deploy } ); this.syncLaunch(); this.scheduleRate(); } );
+		q( 'delay' ).addEventListener( 'change', ( e ) => { this.L.delay = + e.target.value; this.remember( { delay: this.L.delay } ); this.scheduleRate(); } );
+		q( 'chuted' ).addEventListener( 'input', ( e ) => { this.L.chuteD = + e.target.value / 100; this.L.chuteTouched = true; this.remember( { chuteD: this.L.chuteD, chuteCd: this.L.chuteCd } ); q( 'chuted-v' ).textContent = e.target.value + ' cm'; this.scheduleRate(); } );
+		q( 'chutecd' ).addEventListener( 'input', ( e ) => { this.L.chuteCd = + e.target.value; this.L.chuteTouched = true; this.remember( { chuteD: this.L.chuteD, chuteCd: this.L.chuteCd } ); q( 'chutecd-v' ).textContent = ( + e.target.value ).toFixed( 2 ); this.scheduleRate(); } );
 		this.on( 's-guide', 'change', ( e ) => { sound.click( true ); this.L.guide = e.target.value; this.L.railLen = GUIDES[ e.target.value ].length; q( 'raillen' ).value = this.L.railLen; } );
 		q( 'raillen' ).addEventListener( 'change', ( e ) => { this.L.railLen = clamp( + e.target.value || 0.91, 0.3, 6 ); e.target.value = this.L.railLen; } );
 		q( 'railangle' ).addEventListener( 'input', ( e ) => { this.L.railAngle = + e.target.value * DEG; q( 'railangle-v' ).textContent = e.target.value + '°'; } );
-		q( 'ride' ).addEventListener( 'change', ( e ) => { sound.click( e.target.checked ); this.L.ride = e.target.checked; } );
+		q( 'ride' ).addEventListener( 'change', ( e ) => { sound.click( e.target.checked ); this.L.ride = e.target.checked; setSetting( 'ride', e.target.checked ); } );
 		this.on( 's-canopy', 'change', ( e ) => { sound.click( true ); this.L.canopy = e.target.value; } );
 		q( 'seed' ).addEventListener( 'change', ( e ) => { this.L.seed = clamp( Math.floor( + e.target.value || 0 ), 0, 0xFFFFFFFF ) >>> 0; e.target.value = this.L.seed; } );
 		q( 'reroll' ).addEventListener( 'click', () => { sound.tick(); this.L.seed = randomSeed(); q( 'seed' ).value = this.L.seed; } );
@@ -337,7 +355,7 @@ export class App {
 			if ( Math.hypot( e.clientX - down.x, e.clientY - down.y ) > 4 ) return;
 			const r = this.canvas.getBoundingClientRect();
 			const id = this.hangar.pick( e.clientX - r.left, e.clientY - r.top );
-			if ( id ) this.select( id, true );
+			if ( id && id !== 'motor-case' ) this.select( id, true );
 
 		} );
 
@@ -521,6 +539,7 @@ export class App {
 	async loadModel( model ) {
 
 		this.model = model;
+		this.restoreLaunch( model );
 		this.print = { ...DEFAULT_PRINT };
 		this.edited.clear(); this.undo = []; this.redo = []; this.selected = null; this.isolated = null; this.selectedProblem = -1; this.placing = false;
 		this.initialConfig = configOf( model );
@@ -541,6 +560,26 @@ export class App {
 		this.leftTab = model.problems.some( ( p ) => p.severity === 'block' ) ? 'problems' : 'parts';
 		this.afterSpec( true );
 		await this.runRate();
+
+	}
+
+	/** write the user's launch choices for the open model; only what the user touched is stored */
+	remember( patch ) { if ( this.model ) savePrefs( this.model.fileHash, patch ); }
+
+	/**
+	 * Launch choices belong to one model: start from the automatic ones, then lay the saved choices for this file over them.
+	 * The chute stays automatic (sized for this model and motor) until the user picks one.
+	 */
+	restoreLaunch( model ) {
+
+		const L = this.L, p = loadPrefs( model.fileHash );
+		Object.assign( L, { motorId: null, delay: 5, deploy: 'ejection', chuteD: 0.45, chuteCd: 0.75, chuteTouched: false } );
+		delete L.motorCount;
+		if ( typeof p.motorId === 'string' ) L.motorId = p.motorId; // afterSpec keeps it only when it still fits the mount
+		if ( p.deploy === 'ejection' || p.deploy === 'apogee' ) L.deploy = p.deploy;
+		if ( Number.isFinite( p.delay ) ) L.delay = p.delay;
+		if ( Number.isFinite( p.chuteD ) && p.chuteD > 0 ) { L.chuteD = p.chuteD; L.chuteTouched = true; }
+		if ( Number.isFinite( p.chuteCd ) && p.chuteCd > 0 ) L.chuteCd = p.chuteCd;
 
 	}
 
@@ -585,13 +624,45 @@ export class App {
 		this.motors = lib.slice().sort( ( a, b ) => a.totalMass - b.totalMass || a.id.localeCompare( b.id ) );
 		if ( ! this.motors.some( ( m ) => m.id === this.L.motorId ) ) {
 
-			const pick = this.motors.find( ( m ) => m.id.startsWith( 'Estes_C6' ) ) || this.motors.find( ( m ) => m.impulseClass === 'C' ) || this.motors[ Math.floor( this.motors.length / 2 ) ] || null;
+			// the first motor offered is a sane first flight: of the motors that leave the rod safely (thrust to weight 5 or more), the
+			// five nearest 80 N s per kg of rocket (100 to 250 m up) are rated as flown and the best rating wins; a C6 wins a tie
+			const dry = spec.dry && spec.dry.mass, safe = ( m ) => ! ( dry > 0 ) || ( m.avgThrust > 0 && thrustToWeight( m, dry ) >= 5 );
+			const target = dry > 0 ? 80 * dry : 10, off = ( m ) => Math.abs( Math.log( m.totalImpulse / target ) );
+			const near = this.motors.filter( safe ).sort( ( a, b ) => off( a ) - off( b ) || a.id.localeCompare( b.id ) ).slice( 0, 5 );
+			near.sort( ( a, b ) => ( b.id.startsWith( 'Estes_C6' ) ? 1 : 0 ) - ( a.id.startsWith( 'Estes_C6' ) ? 1 : 0 ) );
+			let pick = near[ 0 ] || this.motors.find( ( m ) => m.impulseClass === 'C' ) || this.motors[ Math.floor( this.motors.length / 2 ) ] || null;
+			if ( near.length > 1 && this.physics ) {
+
+				let best = - 1;
+				const dep0 = this.L.deploy, del0 = this.L.delay;
+				for ( const m of near ) {
+
+					this.L.motorId = m.id; this.L.deploy = dep0; this.L.delay = del0; this.pickDelay(); // each rated with the delay it would fly
+					let score = - 1;
+					try { score = this.physics.rate( spec, this.launch() ).overall; } catch ( e ) { /* unrated: never picked over a rated one */ }
+					if ( score > best ) { best = score; pick = m; }
+
+				}
+
+				this.L.deploy = dep0; this.L.delay = del0;
+
+			}
 			this.L.motorId = pick ? pick.id : null;
 			this.pickDelay();
 
 		}
 
 		this.renderLeft(); this.renderMotors(); this.renderFlight(); this.renderSelected(); this.syncLaunch();
+		this.syncMotorCase();
+
+	}
+
+	/** the hangar draws the motor case that sticks out behind a short mount */
+	syncMotorCase() {
+
+		if ( ! this.hangar || ! this.model ) return;
+		const meta = this.motors.find( ( m ) => m.id === this.L.motorId );
+		this.hangar.setExtraPart( meta ? motorCasePart( meta, this.model.spec ) : null ).catch( ( e ) => console.warn( 'motor case:', e.message ) );
 
 	}
 
@@ -624,7 +695,7 @@ export class App {
 
 	setMotor( id ) {
 
-		this.L.motorId = id; this.pickDelay(); this.syncLaunch();
+		this.L.motorId = id; this.pickDelay(); this.syncLaunch(); this.remember( { motorId: id } ); this.syncMotorCase();
 		$$( '.motor', this.q( 'motors' ) ).forEach( ( el ) => el.classList.toggle( 'on', el.dataset.id === id ) );
 		this.scheduleRate();
 
@@ -885,6 +956,7 @@ export class App {
 		const p = fx.params || {};
 		if ( fx.kind === 'fins' ) return `Add ${ p.n || '' } clear fins`.replace( '  ', ' ' );
 		if ( fx.kind === 'mount' ) return `Add ${ p.innerDiameter ? Math.round( p.innerDiameter * 1000 ) + ' mm ' : '' }mount`.replace( '  ', ' ' );
+		if ( fx.kind === 'cluster' ) return clusterLabel( p );
 		if ( fx.kind === 'lug' ) return 'Add a launch lug';
 		if ( fx.kind === 'noseWeight' ) return `Add ${ p.mass ? Math.round( p.mass * 1000 ) + ' g of ' : '' }nose weight`;
 		return 'Fix it';
@@ -908,9 +980,9 @@ export class App {
 		} );
 		if ( ! probs.length ) h = '<div class="allgood">Nothing missing. The rocket has a nose, a mount, fins and a way to leave the rail.</div>';
 		const fixes = this.model.fixes || [];
-		if ( fixes.length ) h += '<div class="grp">Added by you</div>' + fixes.map( ( fx, i ) => `<div class="prow"><span></span><div class="nm">${ esc( this.fixLabel( fx ).replace( /^Add /, '' ) ) }</div><button class="btn rb" data-act="unfix" data-i="${ i }">Remove</button></div>` ).join( '' );
+		if ( fixes.length ) h += '<div class="grp">Added by you</div>' + fixes.map( ( fx, i ) => `<div class="prow"><span></span><div class="nm">${ esc( this.fixLabel( fx ).replace( /^Add /, '' ) ) }</div><span class="pbtns">${ fx.kind === 'cluster' ? `<button class="btn rb" data-act="stl" data-i="${ i }">STL</button>` : '' }<button class="btn rb" data-act="unfix" data-i="${ i }">Remove</button></span></div>` ).join( '' );
 		this.q( 'left-body' ).innerHTML = h;
-		this.q( 'left-foot' ).innerHTML = `<button class="btn sm" data-act="anyway">Launch anyway</button>`;
+		this.q( 'left-foot' ).innerHTML = ''; // the big go button is the one way to the pad
 
 	}
 
@@ -936,7 +1008,6 @@ export class App {
 		if ( act === 'select' ) { sound.tick(); this.select( id ); return; }
 		if ( act === 'place' ) { const pr = Number.isInteger( i ) ? this.model.problems[ i ] : null; this.startPlacing( pr && pr.partIds[ 0 ], pr ); return; }
 		if ( act === 'origin' ) { sound.click( true ); await this.originalLayout(); return; }
-		if ( act === 'anyway' ) { sound.thunk(); this.goToPad(); return; }
 		if ( act === 'problem' ) {
 
 			sound.tick();
@@ -949,15 +1020,34 @@ export class App {
 		}
 
 		if ( act === 'fix' ) { e.stopPropagation(); sound.click( true ); const pr = this.model.problems[ i ]; const fx = [ pr.fix, ...( pr.alternatives || [] ) ].filter( Boolean )[ + t.dataset.k ]; await this.applyFix( fx ); return; }
+		if ( act === 'stl' ) { sound.click( true ); this.downloadFixStl( this.model.fixes[ i ] ); return; }
 		if ( act === 'unfix' ) { sound.click( false ); this.model.fixes.splice( i, 1 ); await this.commitEdit(); }
+
+	}
+
+	/** the printable cluster mount as a binary STL, in millimetres, aft end at y = 0 */
+	downloadFixStl( fx ) {
+
+		if ( ! fx || fx.kind !== 'cluster' ) return;
+		const mesh = clusterMesh( fx.params, this.model.spec.length );
+		const y0 = this.model.spec.length - fx.params.sAft;
+		for ( let i = 1; i < mesh.positions.length; i += 3 ) mesh.positions[ i ] -= y0;
+		const bytes = binaryStl( mesh, 'cluster_mount_' + fx.params.count + 'x' + fx.params.motor );
+		const url = URL.createObjectURL( new Blob( [ bytes ], { type: 'model/stl' } ) );
+		const a = document.createElement( 'a' );
+		a.href = url; a.download = 'cluster_mount_' + fx.params.count + 'x' + fx.params.motor + 'mm.stl';
+		a.click();
+		setTimeout( () => URL.revokeObjectURL( url ), 2000 );
 
 	}
 
 	async applyFix( fx ) {
 
 		if ( ! fx ) return;
-		this.model.fixes = ( this.model.fixes || [] ).filter( ( f ) => f.kind !== fx.kind );
+		const same = ( f ) => f.kind === fx.kind; // a cluster mount and a single mount can both be applied, the field screen lets the user pick
+		this.model.fixes = ( this.model.fixes || [] ).filter( ( f ) => ! same( f ) );
 		this.model.fixes.push( JSON.parse( JSON.stringify( fx ) ) );
+		if ( fx.kind === 'cluster' ) this.model.mountChoice = 'cluster'; else if ( fx.kind === 'mount' ) this.model.mountChoice = 'single'; // the mount applied last is the one flown
 		if ( this.hangar ) this.hangar.highlight( [] );
 		await this.commitEdit();
 
@@ -1107,7 +1197,7 @@ export class App {
 
 		const box = this.q( 'motors' );
 		if ( ! this.motors.length ) { box.innerHTML = '<div class="empty">No motor fits. Add a mount in the problems list, then pick one here.</div>'; return; }
-		box.innerHTML = this.motors.map( ( m ) => `<div class="motor${ m.id === this.L.motorId ? ' on' : '' }" data-id="${ esc( m.id ) }" role="button" tabindex="0"><div><b>${ esc( motorName( m ) ) }</b><small>${ esc( m.delays.length ? 'Delays ' + m.delays.join( ', ' ) + ' s' : 'No ejection charge' ) }</small></div><svg class="curve" viewBox="0 0 64 24" preserveAspectRatio="none" data-curve="${ esc( m.id ) }"></svg><span class="d">${ m.totalImpulse.toFixed( 1 ) } Ns</span></div>` ).join( '' );
+		box.innerHTML = this.motors.map( ( m ) => `<div class="motor${ m.id === this.L.motorId ? ' on' : '' }" data-id="${ esc( m.id ) }" role="button" tabindex="0"><div><b>${ esc( motorName( m ) ) }</b><small>${ esc( m.delays.length ? 'Delays ' + m.delays.join( ', ' ) + ' s' : 'No ejection charge' ) }${ overhangOf( m, this.model && this.model.spec.mount ) > 0 ? esc( ', sticks out ' + Math.round( overhangOf( m, this.model.spec.mount ) * 1000 ) + ' mm' ) : '' }</small></div><svg class="curve" viewBox="0 0 64 24" preserveAspectRatio="none" data-curve="${ esc( m.id ) }"></svg><span class="d">${ m.totalImpulse.toFixed( 1 ) } Ns</span></div>` ).join( '' );
 		this.observeCurves();
 
 	}

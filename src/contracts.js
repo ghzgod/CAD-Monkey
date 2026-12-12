@@ -74,6 +74,8 @@
  * @property {{ sAft: number, innerDiameter: number, length: number, wall: number } | null} mount
  * @property {number} roughness                            equivalent sand-grain roughness, m (from layer height)
  * @property {{ bayLength: number, bayDiameter: number, sBay: number } | null} recoveryBay
+ * @property {{ mass: number, cg: number, Ia: number, It: number, partId: string } | null} [noseCone]   the nose cone as its own body: mass, cg station from the tip, axial and transverse inertia about its cg
+ * @property {{ cordLength?: number, cordDiameter?: number, chuteFromNose?: number }} [recovery]   shock cord: length (default 3 x the airframe length), nylon diameter (default 3 mm), canopy attachment as a fraction of the cord measured from the nose (default 0.25)
  * @property {Print} print
  */
 

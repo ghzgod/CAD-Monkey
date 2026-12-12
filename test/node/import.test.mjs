@@ -317,7 +317,9 @@ if ( fs.existsSync( falcon ) ) {
 	// the shipped preset opens the Falcon assembled
 	const pm = await I.importFiles( [ { name: 'falcon9_crew_dragon.stl', bytes } ], { inThread: true } );
 	const pstack = pm.parts.filter( p => p.meta.stack && p.meta.placed ).sort( ( a, b ) => b.meta.stack.y0 + b.meta.L - ( a.meta.stack.y0 + a.meta.L ) ).map( p => p.id ).join();
-	check( 'falcon preset: opens assembled with the engine removed, legs hinged and the same stack', pstack === 'p24,p1,p22,p23,p16,p0,p2' && pm.parts.find( p => p.id === 'p2' ).flight.removed && pm.parts.filter( p => p.role === 'leg' && p.flight.hinge && p.meta.placed ).length === 4 );
+	check( 'falcon preset: opens assembled with the engine on, legs folded and the same stack', pstack === 'p24,p1,p22,p23,p16,p0,p2' && ! pm.parts.find( p => p.id === 'p2' ).flight.removed && pm.parts.filter( p => p.role === 'leg' && p.flight.hinge && p.flight.hinge.deployed === p.flight.hinge.stowed && p.meta.placed ).length === 4 && pm.spec.finSets.length === 1 && pm.spec.finSets[ 0 ].n === 4 );
+	const pfins = pm.parts.filter( p => p.role === 'fin' );
+	check( 'falcon preset: the four fins carry the video\'s light-blue paint', pfins.length === 4 && pfins.every( p => p.meta.paint === '#a9c4e0' ), pfins.map( p => p.id + ' ' + p.role + ' ' + p.meta.paint ).join( ', ' ) );
 } else console.log( 'falcon: sample file missing, skipped' );
 
 console.log( 'RESULT ' + pass + ' ' + fail );

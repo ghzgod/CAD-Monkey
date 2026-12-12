@@ -241,12 +241,17 @@ async function main() {
 
 
 	// ---- strip scenes: a low ground camera, one behaviour, frames pulled by __tick( seconds ) from the node runner
-	const reset = () => { monkey.stopLife(); monkey.letGo(); monkey.riding = null; monkey._flying = null; monkey.cancelMove(); monkey.lookAt( null ); monkey._watching = false; monkey._scene ++; monkey._look.w = 0; field.timeScale = 1; bgCamera = null; sr.camera = camera; field.camera = camera; ground.visible = true; sr.clearColor = [ 0.42, 0.62, 0.95, 1 ]; };
+	let follow = null; // a side camera that keeps pace with the monkey: { off, aim, fov }
+	field.addUpdate( () => { if ( follow ) { const p = monkey.root.position; cam( V( p.x + follow.off.x, p.y + follow.off.y, p.z + follow.off.z ), V( p.x + follow.aim.x, p.y + follow.aim.y, p.z + follow.aim.z ), follow.fov ); } } );
+	const reset = () => { follow = null; monkey.model.group.rotation.z = 0; monkey._loco.lean = 0; monkey.stopLife(); monkey.letGo(); monkey.riding = null; monkey._flying = null; monkey.cancelMove(); monkey.lookAt( null ); monkey._watching = false; monkey._scene ++; monkey._look.w = 0; field.timeScale = 1; bgCamera = null; sr.camera = camera; field.camera = camera; ground.visible = true; sr.clearColor = [ 0.42, 0.62, 0.95, 1 ]; };
 	const rocketAt = ( t ) => V( 0, 0.5 + 0.5 * 9 * t * t, 0 );
 	let sceneT = 0;
 	const SCENES = {
-		walk: { n: 10, step: 0.07, warm: 0.7, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 3 ) ); cam( V( 1.5, 0.22, 0.25 ), V( 0, 0.17, 0.25 ), 34 ); } },
-		run: { n: 10, step: 0.05, warm: 0.7, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 4 ), { run: true } ); cam( V( 1.5, 0.22, 0.45 ), V( 0, 0.17, 0.45 ), 36 ); } },
+		walk: { n: 10, step: 0.06, warm: 1.6, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 40 ), { speed: 0.7 } ); follow = { off: V( 1.3, 0.2, 0 ), aim: V( 0, 0.15, 0 ), fov: 30 }; } },
+		run: { n: 10, step: 0.04, warm: 1.6, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 40 ), { speed: 1.8 } ); follow = { off: V( 1.3, 0.2, 0 ), aim: V( 0, 0.15, 0 ), fov: 30 }; } },
+		gallop: { n: 10, step: 0.03, warm: 1.6, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 40 ), { speed: 3.2 } ); follow = { off: V( 1.3, 0.2, 0 ), aim: V( 0, 0.15, 0 ), fov: 30 }; } },
+		ramp: { n: 10, step: 0.16, warm: 0.0, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 40 ), { speed: 3.2 } ); follow = { off: V( 1.6, 0.25, 0 ), aim: V( 0, 0.15, 0 ), fov: 34 }; } },
+		turn: { n: 10, step: 0.1, warm: 1.6, go: () => { monkey.placeAt( 0, - 0.3, 0 ); monkey.moveTo( V( 0, 0, 40 ), { speed: 3.2 } ); const u = field.addUpdate( () => { if ( sceneT > 1.5 ) { u(); monkey.moveTo( V( 12, 0, 6 ), { speed: 3.2 } ); } } ); follow = { off: V( - 0.2, 0.7, - 1.5 ), aim: V( 0, 0.1, 0.3 ), fov: 40 }; } },
 		forage: { n: 10, step: 0.45, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'forage', { fade: 0.01 } ); cam( V( 0, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
 		sit: { n: 10, step: 0.6, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'sit-look', { fade: 0.01 } ); cam( V( 0, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
 		scratch: { n: 10, step: 0.1, warm: 0.2, go: () => { monkey.placeAt( 0, 0, Math.PI / 2 ); monkey.play( 'scratch', { fade: 0.01 } ); cam( V( 0, 0.24, 1.6 ), V( 0, 0.22, 0 ), 30 ); } },
@@ -255,6 +260,8 @@ async function main() {
 		startle: { n: 10, step: 0.2, warm: 0.2, go: () => { monkey.placeAt( 0, 2.6, Math.PI ); monkey.play( 'idle', { fade: 0.01 } ); monkey.notify( 'ignition', { position: V( 0, 0.3, 0 ) } ); cam( V( 2.6, 0.45, 3.4 ), V( 0, 0.2, 3.4 ), 40 ); } },
 		liftoff: { n: 10, step: 0.35, warm: 0.2, go: () => { monkey.placeAt( 0, 2.6, Math.PI ); monkey.notify( 'liftoff', { target: () => rocketAt( sceneT ) } ); cam( V( 3.0, 0.4, 3.6 ), V( 0, 1.6, 0.8 ), 50 ); } },
 		landing: { n: 10, step: 0.45, warm: 0.2, go: () => { monkey.placeAt( 0, 2.6, Math.PI ); monkey.notify( 'landing', { position: V( 2.6, 0, 5.0 ) } ); cam( V( 4.2, 0.6, 3.0 ), V( 1.2, 0.2, 3.6 ), 45 ); } },
+		armed: { n: 10, step: 0.3, warm: 0.2, go: () => { monkey.placeAt( 0, 3.2, Math.PI ); monkey.notify( 'armed', { target: () => V( 0, 1.2, 0 ), pad: V( 0, 0, 0 ), avoid: [ V( 0, 0, 0 ) ] } ); cam( V( 3.2, 0.35, 3.2 ), V( 0, 0.5, 2.2 ), 55 ); } },
+		chase: { n: 10, step: 0.7, warm: 0.2, go: () => { monkey.placeAt( 0, 2.0, 0 ); const R = ( t ) => V( 2 * Math.min( 1, t / 6 ), Math.max( 0.3, 14 * ( 1 - Math.min( 1, t / 6 ) ) ), 10 * Math.min( 1, t / 6 ) + 0.5 ); monkey.notify( 'apogee', { target: () => R( sceneT ), descent: { landing: V( 2, 0, 10.5 ), tLand: 6, now: () => sceneT, broke: false } } ); cam( V( 4.2, 0.6, 5.2 ), V( 0.3, 0.7, 5.2 ), 85 ); } },
 	};
 	window.__scene = async ( name ) => {
 
@@ -535,44 +542,55 @@ async function main() {
 
 	// ---- field locomotion: foot-locked walk and run (planted tip drift) on flat ground and on a slope, turn rate
 	const tipIdx = { footL: model.gltf.nodes.findIndex( ( n ) => n.name === 'toes_L' ), footR: model.gltf.nodes.findIndex( ( n ) => n.name === 'toes_R' ), handL: model.gltf.nodes.findIndex( ( n ) => n.name === 'fingers_L' ), handR: model.gltf.nodes.findIndex( ( n ) => n.name === 'fingers_R' ) };
-	const tipWorld = ( k ) => { const W = model.world, i = tipIdx[ k ] * 16; return monkey.root.localToWorld( V( W[ i + 12 ], W[ i + 13 ], W[ i + 14 ] ) ); };
+	const tipWorld = ( k ) => { const W = model.world, i = tipIdx[ k ] * 16; monkey.root.updateMatrixWorld( true ); return model.group.localToWorld( V( W[ i + 12 ], W[ i + 13 ], W[ i + 14 ] ) ); };
 	field.timeScale = 1;
-	const gaitDrift = async ( run_, target, label ) => {
+	const gaitDrift = async ( run_, target, label, speed = 0, duty = null ) => {
 
 		monkey.placeAt( 0, 0, 0, Math.atan2( target.x, target.z ) ); monkey.play( 'idle', { fade: 0.01 } ); await run( 0.2 );
-		const done = { v: false }; monkey.moveTo( target, { run: run_ } ).then( () => { done.v = true; } );
+		const done = { v: false }; monkey.moveTo( target, speed ? { speed } : { run: run_ } ).then( () => { done.v = true; } );
 		const rec = { footL: [], footR: [], handL: [], handR: [] };
-		const t0 = monkey.t, dist = Math.hypot( target.x, target.z );
-		for ( let i = 0; i < 1200 && ! done.v; i ++ ) {
+		const t0 = monkey.t, dist = Math.hypot( target.x, target.z ), want = speed || ( run_ ? 3.0 : 0.7 );
+		let sT = 0, sD0 = - 1, sD1 = 0, sN = 0;
+		for ( let i = 0; i < 2400 && ! done.v; i ++ ) {
 
 			frame( 1 / 60 );
-			const g = monkey.gaits[ run_ ? 'run' : 'walk' ], spd = g.speed * ( run_ ? 1 : 1.3 );
 			const trav = Math.hypot( monkey.root.position.x, monkey.root.position.z );
 			// steady part: after the ramp, before the braking
-			const steady = monkey.t - t0 > 0.5 && dist - trav > spd * 0.35;
+			const steady = monkey.t - t0 > 1.6 && dist - trav > want * 0.6;
+			if ( steady ) { if ( sD0 < 0 ) sD0 = trav; sD1 = trav; sT += 1 / 60; sN ++; }
 			for ( const k in rec ) { const p = tipWorld( k ), gy = monkey.groundAt( p.x, p.z ); rec[ k ].push( { p, h: p.y - gy, steady } ); }
 			if ( i % 8 === 7 ) await GPUdone();
 
 		}
 
-		let worst = 0, stances = 0;
+		let worst = 0, stances = 0, down = 0, wH = 0, wV = 0;
 		for ( const k in rec ) {
 
 			let seg = [];
-			const flush = () => { if ( seg.length >= 4 ) { stances ++; const m = seg.slice( 1, - 1 ); let d = 0; for ( const a of m ) for ( const b of m ) d = Math.max( d, a.distanceTo( b ) ); worst = Math.max( worst, d ); } seg = []; };
-			for ( const r of rec[ k ] ) { if ( r.steady && r.h < 0.0165 ) seg.push( r.p ); else flush(); }
+			const flush = () => { if ( seg.length >= 4 ) { stances ++; const m = seg.slice( 1, - 1 ); let d = 0; for ( const a of m ) for ( const b of m ) d = Math.max( d, a.distanceTo( b ) ); worst = Math.max( worst, d ); for ( const a of m ) for ( const b of m ) { wH = Math.max( wH, Math.hypot( a.x - b.x, a.z - b.z ) ); wV = Math.max( wV, Math.abs( a.y - b.y ) ); } } seg = []; };
+			for ( const r of rec[ k ] ) { if ( r.steady && r.h < 0.0165 ) { seg.push( r.p ); down ++; } else flush(); }
 			flush();
 
 		}
 
-		check( `${ label }: planted foot or hand drift under 1 cm`, done.v && stances >= 4 && worst < 0.01, `${ stances } stances, worst drift ${ ( worst * 1000 ).toFixed( 1 ) } mm` );
+		const v = sT > 0 ? ( sD1 - sD0 ) / sT : 0, df = sN ? down / ( 4 * sN ) : 0;
+		check( `${ label }: planted foot or hand drift under 1 cm`, done.v && stances >= 4 && worst < 0.01, `${ stances } stances, worst drift ${ ( worst * 1000 ).toFixed( 1 ) } mm (horizontal ${ ( wH * 1000 ).toFixed( 1 ) }, vertical ${ ( wV * 1000 ).toFixed( 1 ) })` );
+		if ( speed ) {
+
+			check( `${ label }: ground speed within 10% of ${ speed } m/s`, Math.abs( v - speed ) < 0.1 * speed, `${ v.toFixed( 2 ) } m/s` );
+			check( `${ label }: duty factor ${ duty[ 0 ] } to ${ duty[ 1 ] }`, df >= duty[ 0 ] && df <= duty[ 1 ], `${ df.toFixed( 3 ) }` );
+
+		}
 
 	};
 
-	await gaitDrift( false, V( 0, 0, 3 ), 'field walk, flat' );
-	await gaitDrift( true, V( 0, 0, 4 ), 'field run, flat' );
+	await gaitDrift( false, V( 0, 0, 6 ), 'field walk, flat', 0.7, [ 0.55, 0.78 ] );
+	await gaitDrift( true, V( 0, 0, 12 ), 'field amble, flat', 1.8, [ 0.3, 0.5 ] );
+	await gaitDrift( true, V( 0, 0, 22 ), 'field gallop, flat', 3.2, [ 0.15, 0.42 ] );
 	field.terrainData.heightAt = ( x, z ) => 0.04 * z;
-	await gaitDrift( false, V( 0, 0, 3 ), 'field walk, slope' );
+	await gaitDrift( false, V( 0, 0, 6 ), 'field walk, slope' );
+	await gaitDrift( true, V( 0, 0, 12 ), 'field amble, slope', 1.8, [ 0.3, 0.5 ] );
+	await gaitDrift( true, V( 0, 0, 22 ), 'field gallop, slope', 3.2, [ 0.15, 0.45 ] );
 	field.terrainData.heightAt = () => 0;
 	{
 
@@ -581,7 +599,16 @@ async function main() {
 		const pr = monkey.moveTo( V( 2, 0, - 2 ), { run: false } ); let fin = false; pr.then( () => { fin = true; } );
 		for ( let i = 0; i < 1200 && ! fin; i ++ ) { frame( 1 / 60 ); maxStep = Math.max( maxStep, Math.abs( monkey.heading - last ) ); last = monkey.heading; if ( i % 8 === 7 ) await GPUdone(); }
 		check( 'field turn: heading changes at a bounded angular rate, no snap', fin && maxStep <= 5.2 / 60 + 1e-6, `${ ( maxStep * 60 ).toFixed( 2 ) } rad/s max` );
-		check( 'field gait: clip speed measured from the glTF extras', Math.abs( monkey.gaits.walk.speed - 0.4154 ) < 0.01 && Math.abs( monkey.gaits.run.speed - 1.144 ) < 0.02, `walk ${ monkey.gaits.walk.speed.toFixed( 3 ) } run ${ monkey.gaits.run.speed.toFixed( 3 ) } m/s` );
+		const G = monkey.gaits;
+		check( 'field gait: clip speeds measured from the glTF extras (walk 0.7, amble 1.8, gallop 3.2 m/s)', Math.abs( G.walk.speed - 0.7 ) < 0.05 && Math.abs( G.run.speed - 1.8 ) < 0.1 && Math.abs( G.gallop.speed - 3.2 ) < 0.15, `walk ${ G.walk.speed.toFixed( 3 ) } amble ${ G.run.speed.toFixed( 3 ) } gallop ${ G.gallop.speed.toFixed( 3 ) } m/s` );
+		// a gallop turns at a bounded rate, leans into the turn and does not snap
+		monkey.placeAt( 0, 0, 0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); await run( 0.2 );
+		fin = false; monkey.moveTo( V( 0, 0, 30 ), { speed: 3.2 } ); await run( 2.5 );
+		const lq = monkey.moveTo( V( 20, 0, 6 ), { speed: 3.2 } ); lq.then( () => { fin = true; } ); last = monkey.heading; maxStep = 0; let maxLean = 0, leanSign = 0;
+		for ( let i = 0; i < 90; i ++ ) { frame( 1 / 60 ); maxStep = Math.max( maxStep, Math.abs( monkey.heading - last ) ); last = monkey.heading; if ( Math.abs( monkey.model.group.rotation.z ) > maxLean ) { maxLean = Math.abs( monkey.model.group.rotation.z ); leanSign = Math.sign( - monkey.model.group.rotation.z ); } if ( i % 8 === 7 ) await GPUdone(); }
+		check( 'field gallop turn: rate under the limit, no instant turn', maxStep <= 5.0 / 60 + 1e-6 && maxStep > 0.2 / 60, `${ ( maxStep * 60 ).toFixed( 2 ) } rad/s max` );
+		check( 'field gallop turn: leans into the turn (toward +x here)', maxLean > 0.03 && maxLean <= 0.2001 && leanSign > 0, `${ maxLean.toFixed( 3 ) } rad` );
+		monkey.cancelMove();
 
 	}
 
@@ -629,6 +656,29 @@ async function main() {
 		upd2();
 		check( 'liftoff: head tracks the climbing rocket', worstAng < 18 && model.current === 'stand-tall', `worst angle ${ worstAng.toFixed( 1 ) } deg at frame ${ worstAt }, clip ${ model.current }, yaw ${ monkey._look.yaw.toFixed( 2 ) } pitch ${ monkey._look.pitch.toFixed( 2 ) } w ${ monkey._look.w.toFixed( 2 ) }` );
 		monkey._resumeLife(); monkey.stopLife();
+
+	}
+	// ---- armed hops and the descent chase
+	{
+
+		field.timeScale = 1; monkey.stopLife(); monkey.cancelMove(); monkey._scene ++;
+		monkey.placeAt( 0, 3.2, Math.PI ); monkey.play( 'idle', { fade: 0.01 } );
+		monkey.notify( 'armed', { target: () => V( 0, 1.2, 0 ), pad: V( 0, 0, 0 ) } );
+		let hop = 0;
+		for ( let i = 0; i < 420; i ++ ) { frame( 1 / 60 ); hop = Math.max( hop, monkey.root.position.y ); if ( i % 8 === 7 ) await GPUdone(); }
+		check( 'armed: he hops (root rises 8 to 30 cm)', hop > 0.08 && hop < 0.3, hop.toFixed( 3 ) + ' m' );
+		monkey.notify( 'disarmed' ); for ( let i = 0; i < 20; i ++ ) frame( 1 / 60 );
+		check( 'disarmed: back on the ground', monkey.root.position.y < 0.01, monkey.root.position.y.toFixed( 3 ) );
+		monkey.stopLife(); monkey.cancelMove(); monkey._scene ++;
+		monkey.placeAt( 0, 2.0, 0 ); monkey.play( 'idle', { fade: 0.01 } ); field.timeScale = 4;
+		let ct = 0; const updc = field.addUpdate( ( dt ) => { ct += dt * field.timeScale; } );
+		const land = V( 2, 0, 10.5 );
+		monkey.notify( 'apogee', { target: () => V( 2, 3, 10.5 ), descent: { landing: land, tLand: 6, now: () => ct, broke: false } } );
+		const d0 = Math.hypot( monkey.root.position.x - land.x, monkey.root.position.z - land.z ); let dmin = 99, dEnd = 0;
+		for ( let i = 0; i < 480 && ct < 6.2; i ++ ) { frame( 1 / 60 ); const p = monkey.root.position; dEnd = Math.hypot( p.x - land.x, p.z - land.z ); dmin = Math.min( dmin, dEnd ); if ( i % 8 === 7 ) await GPUdone(); }
+		updc();
+		check( 'chase: he closes on the landing point and stops at least 1.5 m short', dEnd < d0 - 3 && dmin >= 1.5, `start ${ d0.toFixed( 2 ) } m, end ${ dEnd.toFixed( 2 ) } m, closest ${ dmin.toFixed( 2 ) } m` );
+		monkey.calm(); field.timeScale = 1;
 
 	}
 	cyl.visible = false;

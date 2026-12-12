@@ -28,13 +28,13 @@ function assertCam( tag, cam, frames, check ) {
 
 	}
 
-	// the rocket itself must move continuously: its world position step per frame is at most |v| dt x 1.5 + 1 mm
+	// the rocket itself must move continuously: its world position step per frame is at most |v| dt x 1.5 + 1 mm (v the faster end of the step)
 	if ( cam === 'ground' ) {
 
 		let worstStep = 0, wt = 0, wv = 0;
 		for ( let i = 1; i < fl.length; i ++ ) {
 
-			const a = fl[ i - 1 ].P, b = fl[ i ].P, v = fl[ i ].V;
+			const a = fl[ i - 1 ].P, b = fl[ i ].P, v0 = fl[ i - 1 ].V, v1 = fl[ i ].V, v = Math.hypot( ...v0 ) > Math.hypot( ...v1 ) ? v0 : v1; // the faster of the two ends: a touchdown changes the speed inside the step
 			const st = Math.hypot( b[ 0 ] - a[ 0 ], b[ 1 ] - a[ 1 ], b[ 2 ] - a[ 2 ] ), lim = Math.hypot( v[ 0 ], v[ 1 ], v[ 2 ] ) / 60 * 1.5 + 0.001;
 			if ( st - lim > worstStep ) { worstStep = st - lim; wt = fl[ i ].t; wv = st; }
 
@@ -103,7 +103,7 @@ function assertCam( tag, cam, frames, check ) {
 	if ( cam === 'ground' || cam === 'chase' ) check( tag + ': horizon roll under 0.5 deg', maxRoll < 0.5, maxRoll.toFixed( 3 ) );
 	// in frame: the rocket's mid point stays within the safe frame
 	const half = cam === 'ground' ? 0.4 : cam === 'chase' ? 0.9 : 2;
-	const out = bad( ( f ) => f.t > 1 && ( ! f.front || Math.abs( f.ndc[ 0 ] ) > half || Math.abs( f.ndc[ 1 ] ) > half ) );
+	const out = bad( ( f ) => f.t > 1 && ! ( cam === 'ground' && f.lat && f.t > f.lat - 10 ) && ( ! f.front || Math.abs( f.ndc[ 0 ] ) > half || Math.abs( f.ndc[ 1 ] ) > half ) );
 	if ( cam !== 'onboard' ) check( tag + ': rocket inside the ' + ( cam === 'ground' ? 'centre 40%' : 'safe frame' ), out === 0, out + ' of ' + fl.length + ' frames outside' );
 	if ( cam === 'ground' ) {
 
@@ -114,9 +114,34 @@ function assertCam( tag, cam, frames, check ) {
 		const teleFov = 2 * Math.atan( 12 / 600 ) * 180 / Math.PI;
 		// the zoom needs a few seconds to close from the 24 mm wide shot at the pad (its rate is limited): judged from the first time the subject reaches 15%
 		const tAcq = ( fl.find( ( f, i ) => f.t > 0.5 && fl.slice( i, i + 40 ).every( ( g ) => g.sh >= 0.15 ) ) || { t: 1e9 } ).t;
-		const subj = fl.filter( ( f ) => f.t > tAcq && f.fov > teleFov * 1.02 );
+		// the landing framing (the ground blend, which starts from the subject's height, not the time to touchdown) trades size for grass: judged by its own checks
+		const subj = fl.filter( ( f ) => f.t > tAcq && f.fov > teleFov * 1.02 && ! ( f.lat && f.t > f.lat - 10 ) && ! ( f.gw > 0.01 ) );
 		const small = subj.filter( ( f ) => f.sh < 0.15 );
 		check( tag + ': subject at least 15% of the frame height off the 600 mm limit', small.length === 0, small.length + ' of ' + subj.length + ' frames, min ' + Math.min( ...subj.map( ( f ) => f.sh ) ).toFixed( 3 ) + ( small.length ? ' at t=' + small[ 0 ].t.toFixed( 2 ) : '' ) );
+		// the landing keeps the grass in the frame: in the last 3 s before touchdown the ground point under the rocket projects inside the frame
+		// and the subject stays at least 4% of the frame height; at touchdown it sits in the lower third with grass below it
+		const lat = fl[ 0 ].lat;
+		const lastAll = fl.filter( ( f ) => f.t >= lat - 3 && f.t <= lat );
+		const fastest = lastAll.length ? Math.max( ...lastAll.map( ( f ) => Math.hypot( f.V[ 0 ], f.V[ 1 ], f.V[ 2 ] ) ) ) : 0;
+		if ( lat > 0 && lat < 1e8 ) { // every flight, ballistic or not: the landed rocket is in the frame after touchdown
+			const post = fl.filter( ( f ) => f.t >= lat + 0.5 );
+			const lost = post.filter( ( f ) => f.gnd[ 2 ] >= 1 || Math.abs( f.ndc[ 0 ] ) > 0.95 || Math.abs( f.ndc[ 1 ] ) > 0.95 );
+			check( tag + ': the landed rocket stays in frame after touchdown', lost.length === 0, post.length + ' frames after touchdown, ' + lost.length + ' outside' );
+		}
+		if ( lat > 0 && lat < 1e8 && fastest > 12 ) check( tag + ': landing framing applies to a parachute descent (this flight comes down ballistic at ' + fastest.toFixed( 1 ) + ' m/s, exempt)', true );
+		else if ( lat > 0 && lat < 1e8 ) {
+
+			const last = fl.filter( ( f ) => f.t >= lat - 3 && f.t <= lat && f.V[ 1 ] < - 0.5 ); // the way down (a ballistic flight spends part of its last 3 s still climbing)
+			const gOut = last.filter( ( f ) => f.gnd[ 2 ] >= 1 || Math.abs( f.gnd[ 0 ] ) > 1 || f.gnd[ 1 ] < - 1 || f.gnd[ 1 ] > 1 );
+			check( tag + ': the ground under the rocket stays in the frame for the last 3 s before landing', last.length > 20 && gOut.length === 0, `${ gOut.length } of ${ last.length } frames outside` + ( gOut.length ? ', first at t=' + gOut[ 0 ].t.toFixed( 2 ) + ' gnd y ' + gOut[ 0 ].gnd[ 1 ].toFixed( 2 ) : '' ) );
+			const tiny = last.filter( ( f ) => f.sh < 0.04 );
+			check( tag + ': the subject stays at least 4% of the frame height through the landing', tiny.length === 0, `${ tiny.length } frames, min ${ Math.min( ...last.map( ( f ) => f.sh ) ).toFixed( 3 ) }` );
+			const td = fl.filter( ( f ) => f.t >= lat - 0.1 && f.t <= lat + 0.3 );
+			const lowY = td.length ? td.reduce( ( a, f ) => a + f.ndc[ 1 ], 0 ) / td.length : 9;
+			check( tag + ': at touchdown the subject sits in the lower third, grass visible below it', lowY < - 0.3 && lowY > - 0.85, 'mid ndc y ' + lowY.toFixed( 2 ) );
+
+		}
+
 		const big = fl.filter( ( f ) => f.t > 2 && f.sh > 0.45 );
 		check( tag + ': subject never fills more than 45% of the frame', big.length === 0, big.length + ' frames' );
 		// no zoom pumping: the field of view changes smoothly (relative change per frame, and its second difference)
@@ -233,6 +258,7 @@ export default async function drive( page, { root } ) {
 							const mid = { x: P.x + ay.x * L * 0.5, y: P.y + ay.y * L * 0.5, z: P.z + ay.z * L * 0.5 };
 							const nose = { x: P.x + ay.x * L, y: P.y + ay.y * L, z: P.z + ay.z * L };
 							const a = proj( mid ), n = proj( nose ), t = proj( P );
+							const gnd = proj( { x: mid.x, y: f.terrainData.heightAt( mid.x, mid.z ), z: mid.z } );
 							const aspect = cam.aspect || 16 / 9;
 							const len = Math.hypot( ( n[ 0 ] - t[ 0 ] ) * aspect, n[ 1 ] - t[ 1 ] ) / 2; // fraction of the frame height
 							// the subject (rocket, and the canopy disc once it hangs under one): its height as a share of the frame height
@@ -274,7 +300,7 @@ export default async function drive( page, { root } ) {
 							return {
 								dt: fdt,
 								P: [ P.x, P.y, P.z ], SP: f._s ? [ f._s.pos.x, f._s.pos.y, f._s.pos.z ] : [ 0, 0, 0 ], SQ: f._s ? [ f._s.q.x, f._s.q.y, f._s.q.z, f._s.q.w ] : [ 0, 0, 0, 1 ], V: f._s ? [ f._s.vel.x, f._s.vel.y, f._s.vel.z ] : [ 0, 0, 0 ], t: F ? F.t : -1, dur: F ? F.duration : 0, phase: fs.phase, cam: f.cameras.name,
-								ndc: a, len, sh, front: a[ 2 ] < 1, q: [ e.x, e.y, e.z, e.w ], pos: [ cam.position.x, cam.position.y, cam.position.z ], fov: cam.fov, rq: [ Q.x, Q.y, Q.z, Q.w ], thr: f.cameras.thrust,
+								ndc: a, gnd, lat: F ? F.landedAt : 0, gw: f.cameras._g.gw || 0, len, sh, front: a[ 2 ] < 1, q: [ e.x, e.y, e.z, e.w ], pos: [ cam.position.x, cam.position.y, cam.position.z ], fov: cam.fov, rq: [ Q.x, Q.y, Q.z, Q.w ], thr: f.cameras.thrust,
 								events: fs.events ? fs.events.length : 0,
 								gclear: cam.position.y - f.terrainData.heightAt( cam.position.x, cam.position.z ), near: cam.near, clear, hit, tube, nozzleD, roll: Math.asin( Math.max( -1, Math.min( 1, rgt.y ) ) ), fovv: cam.fov, aspect,
 							};

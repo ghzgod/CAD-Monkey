@@ -66,9 +66,12 @@ export async function getPreset( fileHash ) {
 	if ( ! /^[0-9a-f]{64}$/.test( fileHash ) ) return null;
 	try {
 
-		if ( typeof import.meta.glob === 'function' ) {
+		// the bundler rewrites this literal call into a map of loaders; it never rewrites a typeof test, so the call is tried as is
+		// (in Node import.meta.glob is undefined and the call throws)
+		let g = null;
+		try { g = import.meta.glob( './presets/*.json', { import: 'default' } ); } catch ( e ) { /* not bundled */ }
+		if ( g ) {
 
-			const g = import.meta.glob( './presets/*.json', { import: 'default' } );
 			const k = './presets/' + fileHash + '.json';
 			return g[ k ] ? await g[ k ]() : null;
 
@@ -91,6 +94,11 @@ export async function getPreset( fileHash ) {
 /** The user's saved config, else the shipped preset for this file. */
 export async function getConfigOrPreset( fileHash ) {
 
-	return ( await getConfig( fileHash ) ) || ( await getPreset( fileHash ) );
+	const saved = await getConfig( fileHash ), preset = await getPreset( fileHash );
+	if ( ! saved ) return preset;
+	// configs saved before version 2 predate the shipped motor mounts: carry the preset's mount over when the user had none
+	const mounts = ( c ) => ( c && c.fixes || [] ).filter( f => f.kind === 'mount' || f.kind === 'cluster' );
+	if ( ( saved.version || 1 ) < 2 && ! mounts( saved ).length && mounts( preset ).length ) return { ...saved, fixes: [ ...( saved.fixes || [] ), ...mounts( preset ) ] };
+	return saved;
 
 }

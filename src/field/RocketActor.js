@@ -1,6 +1,7 @@
 import { Mesh, Group, Matrix4, Vector3, Quaternion, Color } from '../engine/index.js';
 import { BufferGeometry, BufferAttribute, Float32BufferAttribute, CylinderGeometry, LatheGeometry } from '../engine/geometry/index.js';
 import { standard, physical } from './materials/Materials.js';
+import { clusterMesh } from '../import/cluster.js';
 
 // Draws a RocketModel (contracts.js) in the field: one mesh per Part in its flight configuration
 // (removed parts hidden, hinged parts at their deployed angle). The group's transform is the model
@@ -95,10 +96,13 @@ export class RocketActor {
 
 		this.clear();
 		this.model = model;
+		const cluster = model.spec && model.spec.mount && model.spec.mount.cluster ? ( model.fixes || [] ).find( ( f ) => f.kind === 'cluster' ) : null;
+		const swapped = ( model.fixes || [] ).some( ( f ) => f.kind === 'mount' && f.params.replaces ) && ! cluster; // a generated single mount replaces the file's own tube
 		const ignored = new Set( model.ignored || [] ); // set-aside shells ( the Falcon file's two 12 m spheres ) are not the rocket
 		for ( const part of model.parts ) {
 
 			if ( ( part.flight && part.flight.removed ) || ignored.has( part.id ) ) continue;
+			if ( ( cluster || swapped ) && ( part.role === 'mount' || ( part.meta && part.meta.placeKind === 'mount-ring' ) ) ) continue; // the cluster mount replaces the single tube
 			const g = new BufferGeometry();
 			g.setAttribute( 'position', new Float32BufferAttribute( part.positions, 3 ) );
 			g.setAttribute( 'normal', new Float32BufferAttribute( part.normals, 3 ) );
@@ -118,7 +122,78 @@ export class RocketActor {
 
 		}
 
+		if ( cluster && model.spec ) this._addCluster( cluster.params, model.spec.length );
 		this.group.updateMatrixWorld( true );
+
+	}
+
+	// the printed cluster mount (virtual part) and the motors sitting in its ports
+	_addCluster( p, L ) {
+
+		const m = clusterMesh( p, L );
+		const g = new BufferGeometry();
+		g.setAttribute( 'position', new Float32BufferAttribute( m.positions, 3 ) );
+		g.setAttribute( 'normal', new Float32BufferAttribute( m.normals, 3 ) );
+		g.setIndex( new BufferAttribute( m.indices, 1 ) );
+		g.computeBoundingSphere();
+		const mat = this._material( 'mount' );
+		const mesh = new Mesh( g, mat );
+		mesh.name = 'cluster-mount';
+		mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+		this.group.add( mesh );
+		this.cluster = { params: p, L, mesh, mat, motors: [] };
+
+	}
+
+	/** motors in the cluster's ports: list of { x, z }, one per fired motor; dia and len in metres. Empty list removes them. */
+	setClusterMotors( list, dia = 0.013, len = 0.045 ) {
+
+		const c = this.cluster;
+		if ( ! c ) return;
+		for ( const e of c.motors ) { this.group.remove( e.mesh ); e.mesh.geometry.dispose(); e.mat.dispose && e.mat.dispose(); }
+		c.motors = [];
+		const y0 = c.L - c.params.sAft;
+		for ( const q of list || [] ) {
+
+			const g = new CylinderGeometry( dia / 2, dia / 2, len, 20 );
+			const mat = standard( { color: 0x8a6a46, roughness: 0.7, metalness: 0 } );
+			const mesh = new Mesh( g, mat );
+			mesh.position.set( q.x, y0 + len / 2 - 0.0005, q.z ); // aft end just proud of the aft plate
+			mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+			this.group.add( mesh );
+			c.motors.push( { mesh, mat } );
+
+		}
+
+		this.group.updateMatrixWorld( true );
+
+	}
+
+	/**
+	 * The motor case sticking out behind the mount ( a Part from import/motorcase.js, or null ). The sim's position is the aft-most
+	 * point of the rocket, which is now the case's nozzle end, so the body is drawn `lift` metres up the axis from it.
+	 */
+	setMotorCase( part, lift = 0 ) {
+
+		if ( this.motorCase ) { this.group.remove( this.motorCase.mesh ); this.motorCase.mesh.geometry.dispose(); this.motorCase.mat.dispose && this.motorCase.mat.dispose(); this.motorCase = null; }
+		this.lift = 0;
+		if ( part ) {
+
+			const g = new BufferGeometry();
+			g.setAttribute( 'position', new Float32BufferAttribute( part.positions, 3 ) );
+			g.setAttribute( 'normal', new Float32BufferAttribute( part.normals, 3 ) );
+			g.setIndex( new BufferAttribute( part.indices, 1 ) );
+			g.computeBoundingSphere();
+			const mat = standard( { color: 0x2b2b2d, roughness: 0.45, metalness: 0.85 } );
+			const mesh = new Mesh( g, mat );
+			mesh.name = 'motor-case'; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+			this.group.add( mesh );
+			this.motorCase = { mesh, mat };
+			this.lift = lift;
+
+		}
+
+		if ( this._pose ) this.setPose( this._pose.p, this._pose.q ); else this.group.updateMatrixWorld( true );
 
 	}
 
@@ -181,11 +256,13 @@ export class RocketActor {
 	// model origin and orientation in the world (the flight sample's position and quaternion)
 	setPose( position, quaternion ) {
 
+		this._pose = { p: position.clone(), q: quaternion.clone() };
+		this._axis.set( 0, 1, 0 ).applyQuaternion( quaternion );
 		this.group.position.copy( position );
+		if ( this.lift ) this.group.position.addScaledVector( this._axis, this.lift );
 		this.group.quaternion.copy( quaternion );
 		this.group.updateMatrixWorld( true );
-		this._origin.copy( position );
-		this._axis.set( 0, 1, 0 ).applyQuaternion( quaternion );
+		this._origin.copy( this.group.position );
 
 	}
 
@@ -206,6 +283,8 @@ export class RocketActor {
 		}
 
 		this.parts.clear();
+		if ( this.motorCase ) this.setMotorCase( null );
+		if ( this.cluster ) { this.setClusterMotors( [] ); this.group.remove( this.cluster.mesh ); this.cluster.mesh.geometry.dispose(); this.cluster.mat.dispose && this.cluster.mat.dispose(); this.cluster = null; }
 
 	}
 

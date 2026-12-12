@@ -270,6 +270,7 @@ export function makeAero(spec, opts = {}) {
   const noseSeg = segs.find((s) => s.type === 'nose');
   const noseTheta = noseSeg ? Math.atan2(Math.max(noseSeg.r0, noseSeg.r1), noseSeg.length) : 0.2;
   const baseArea = PI * aftR * aftR;
+  const prot = opts.protrusion || null; // { radius, length } of the motor case behind the body base
   const mountOut = spec.mount ? PI * Math.pow(spec.mount.innerDiameter / 2, 2) : 0;
 
   /**
@@ -311,6 +312,12 @@ export function makeAero(spec, opts = {}) {
     const baseEff = burning ? 0.3 : 1;
     const nozzleCover = burning && mountOut > 0 ? Math.min(mountOut, baseArea) : 0;
     cd += (cdBaseOff(M) * baseEff * Math.max(baseArea - 0.5 * nozzleCover, 0)) / Aref;
+    // a motor case hanging out behind the body base: skin friction on its wetted cylinder. The base drag above already covers the
+    // step, because the annulus of the body base plus the end of the case add up to the same base area the wake closes on.
+    if (prot) {
+      const cfP = skinFriction((rho * Vs * prot.length) / mu, rough, prot.length, M);
+      cd += (cfP * 2 * PI * prot.radius * prot.length) / Aref;
+    }
     // protuberances
     for (const p of protus) {
       const len = Math.max(p.length || 0.01, 1e-3);
@@ -365,7 +372,7 @@ export function makeAero(spec, opts = {}) {
   }
 
   return {
-    Aref, dRef, rRef, length: L, fineness, wetBody, planArea, xPlan, finArea, finSets, finMis, finAngles,
+    Aref, dRef, rRef, length: L, protrusion: prot, fineness, wetBody, planArea, xPlan, finArea, finSets, finMis, finAngles,
     slopes, normal, dampingSum, finForces, rollDamp, cd0, fg, coefs, normalFast,
   };
 }

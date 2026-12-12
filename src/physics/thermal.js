@@ -17,6 +17,8 @@
 // around the manufacturer estimate), and a paper-cased black powder motor stays under 60 C. These are assumptions,
 // not measurements; the physics (wall conduction, gap, filament Tg and HDT) is real, the heat input scale is not.
 
+import { overhangOf } from './motor.js';
+
 const SIGMA = 5.670374e-8;
 const K = 3; // stations along the motor
 const B = 12; // angular bins
@@ -85,7 +87,8 @@ export function runThermal({ spec, motor, material, tEnd, rng, Tamb }) {
   const peak = new Float64Array(K * B).fill(Tamb);
   let caseOuterPeak = Tamb;
   const stations = [];
-  for (let k = 0; k < K; k++) stations.push(mount.sAft - (meta.length * (k + 0.5)) / K);
+  const sEnd = mount.sAft + overhangOf(meta, mount); // aft end of the case: past the mount when the motor sticks out
+  for (let k = 0; k < K; k++) stations.push(sEnd - (meta.length * (k + 0.5)) / K);
   const lower = new Float64Array(N), diag = new Float64Array(N), upper = new Float64Array(N), rhs = new Float64Array(N), cp = new Float64Array(N);
   const tMeanMount = new Float64Array(nOut * K); // mean over bins of the mount inner node, per output time and station
   let tNow = 0, iOut = 0;
@@ -164,7 +167,7 @@ export function runThermal({ spec, motor, material, tEnd, rng, Tamb }) {
   // softened regions: runs of bins over Tsoft per station
   const softened = [];
   for (let k = 0; k < K; k++) {
-    const s0 = mount.sAft - (meta.length * (k + 1)) / K, s1 = mount.sAft - (meta.length * k) / K;
+    const s0 = sEnd - (meta.length * (k + 1)) / K, s1 = sEnd - (meta.length * k) / K;
     let j = 0;
     const hot = Array.from({ length: B }, (_, q) => peak[k * B + q] > Tsoft);
     if (hot.every((x) => x)) { softened.push({ s0, s1, a0: 0, a1: 2 * Math.PI, peak: Math.max(...Array.from({ length: B }, (_, q) => peak[k * B + q])) }); continue; }

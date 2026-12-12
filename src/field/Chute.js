@@ -517,6 +517,7 @@ export class Chute {
 		if ( ! this.canopy ) return;
 		this.group.visible = !! s.ejected;
 		if ( ! s.ejected ) { this.nose.init = false; return; }
+		if ( s.sim ) { this._updateSim( dt, s ); return; }
 		const g = this.field.terrainData;
 		const ground = ( x, z ) => g.heightAt( x, z );
 		const bodyTop = s.body.position;
@@ -562,6 +563,47 @@ export class Chute {
 				const t = k / 7;
 				pts[ k ].lerpVectors( a, b, t );
 				pts[ k ].y -= Math.sin( t * Math.PI ) * sl * 0.5;
+
+			}
+
+			this.cord.set( l, pts );
+
+		}
+
+		this.cord.commit();
+
+	}
+
+	// the recovery rig from the flight simulation: the knot where the canopy lines meet, both cord ends and the cord slack
+	// all come from the integrated multibody; only the canopy cloth is animated here
+	_updateSim( dt, s ) {
+
+		const g = this.field.terrainData;
+		const ground = ( x, z ) => g.heightAt( x, z );
+		const m = s.sim;
+		const rel = new Vector3().copy( s.velocity || new Vector3() ).sub( s.wind || new Vector3() );
+		const sp = rel.length();
+		const up = new Vector3( 0, 1, 0 );
+		if ( sp > 0.5 ) up.copy( rel ).multiplyScalar( - 1 / sp ).multiplyScalar( Math.min( 1, sp / 2 ) ).add( new Vector3( 0, 1 - Math.min( 1, sp / 2 ), 0 ) ).normalize();
+		if ( s.landed ) up.set( 0, 1, 0 );
+		// the simulated canopy point sits on its lines above the knot: the cloth hangs along that line
+		if ( m.canopy && ! s.landed ) { const cl = new Vector3().subVectors( m.canopy, m.knot ); if ( cl.length() > 0.05 ) up.copy( cl ).normalize(); }
+		this._axis.lerp( up, 1 - Math.exp( - dt * ( m.canopy ? 30 : 4 ) ) ).normalize();
+		this.attach.copy( m.knot );
+		if ( s.landed ) this.attach.y = Math.max( this.attach.y, ground( this.attach.x, this.attach.z ) + 0.01 );
+		this.nose.position.copy( m.origin ); this.nose.quaternion.copy( m.q ); this.nose.init = true;
+		this.canopy.update( dt, { attach: this.attach, axis: this._axis, wind: s.wind, inflation: s.inflation, ground, landed: s.landed } );
+		const pts = Array.from( { length: 8 }, () => new Vector3() );
+		for ( const [ l, a, b, len, l0 ] of [ [ 0, m.airAttach, this.attach, m.lA, m.l0A ], [ 1, this.attach, m.noseAttach, m.lB, m.l0B ] ] ) {
+
+			const slack = Math.max( 0, l0 - len ); // parabolic sag of a cord of length l0 over a chord len: sqrt(3 len (l0 - len) / 8)
+			for ( let k = 0; k < 8; k ++ ) {
+
+				const t = k / 7;
+				pts[ k ].lerpVectors( a, b, t );
+				pts[ k ].y -= Math.sin( t * Math.PI ) * Math.sqrt( 0.375 * slack * len );
+				const gy = ground( pts[ k ].x, pts[ k ].z ) + 0.004;
+				if ( pts[ k ].y < gy ) pts[ k ].y = gy;
 
 			}
 

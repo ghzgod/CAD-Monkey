@@ -146,7 +146,7 @@ export default async function drive( page, { root } ) {
 
 		} );
 		check( 'ejection puff spawned', info.h1 !== info.h0, JSON.stringify( info ) );
-		const AGES = [ 0.4, 1.2, 2.5, 4, 6 ];
+		const AGES = [ 0.2, 0.6, 1.2, 2.5, 4 ];
 		const res = [];
 		for ( const age of AGES ) {
 
@@ -171,7 +171,7 @@ export default async function drive( page, { root } ) {
 				return { alive: k, c, rr, size: 2 * dist * Math.tan( 2.29 * Math.PI / 360 ) };
 
 			}, age );
-			if ( ! r.alive ) { check( `smoke at ${ age } s`, false, 'no puffs alive' ); continue; }
+			if ( ! r.alive ) { if ( age < 2.5 ) check( `smoke at ${ age } s`, false, 'no puffs alive' ); continue; } // a real charge's puff is gone in about two seconds
 			// two frames with the smoke, two without (the antialiasing settles): the difference is its alpha
 			const { A, m } = await measure();
 			const fs = await import( 'node:fs' );
@@ -181,15 +181,17 @@ export default async function drive( page, { root } ) {
 
 		}
 
-		// by 6 s most of the cloud has dissolved: the shape checks run while it is still a cloud
-		const cloud = res.filter( ( m ) => m.alive >= 60 && m.lines > 0 );
-		check( 'puff is visible for its first 4 s', cloud.length >= 4, cloud.map( ( m ) => m.age + 's' ).join( ' ' ) );
-		for ( const m of cloud ) check( `puff at ${ m.age } s: soft edge (no hard circular silhouette)`, m.med >= EDGE_PX, `edge spans ${ m.med } px (steepest single pixel ${ m.p25 } px; need ${ EDGE_PX } px at 600 mm)` );
+		// a real charge is a fraction of a gram: a small puff that is gone in a couple of seconds and never hides the deployment
+		const cloud = res.filter( ( m ) => m.alive >= 20 && m.lines > 0 );
+		check( 'puff is visible through its first 1.2 s', cloud.length >= 3 && cloud.some( ( m ) => m.age === 1.2 ), cloud.map( ( m ) => m.age + 's' ).join( ' ' ) );
+		check( 'puff is gone by 4 s', ! res.find( ( m ) => m.age === 4 && m.alive >= 20 ), JSON.stringify( res.map( ( m ) => [ m.age, m.alive ] ) ) );
+		// the puff is a few tens of pixels across in this lens, so its edge is judged against its own size: a falloff over a fifth of its radius is soft
+		for ( const m of cloud ) { const rad = Math.sqrt( m.area / Math.PI ), need = Math.min( EDGE_PX, 0.2 * rad ); check( `puff at ${ m.age } s: soft edge (no hard circular silhouette)`, m.med >= need, `edge spans ${ m.med } px (steepest single pixel ${ m.p25 } px; need ${ need.toFixed( 1 ) } px for a ${ rad.toFixed( 0 ) } px radius)` ); }
 		// a stack of opaque balls is a plateau of full opacity with a sudden rim: a soft cloud has almost no pixel at full opacity
 		for ( const m of cloud ) check( `puff at ${ m.age } s: no opaque plateau`, m.plateau <= PLATEAU_MAX, `${ ( m.plateau * 100 ).toFixed( 1 ) }% of the covered pixels are at full opacity (limit ${ PLATEAU_MAX * 100 }%)` );
 		const at = ( a ) => res.find( ( m ) => m.age === a ) || { area: 0, mx: 0 };
-		check( 'puff grows: the cloud covers more of the frame at 2.5 s than at 0.4 s', at( 2.5 ).area > at( 0.4 ).area * 2, `${ at( 0.4 ).area } px at 0.4 s, ${ at( 2.5 ).area } px at 2.5 s` );
-		check( 'puff thins out: its peak opacity at 6 s is under a fifth of that at 1.2 s', at( 6 ).mx < at( 1.2 ).mx * 0.2, `peak ${ at( 1.2 ).mx } at 1.2 s, ${ at( 6 ).mx } at 6 s` );
+		check( 'puff grows: the cloud covers more of the frame at 1.2 s than at 0.2 s', at( 1.2 ).area > at( 0.2 ).area * 1.15, `${ at( 0.2 ).area } px at 0.2 s, ${ at( 1.2 ).area } px at 1.2 s` );
+		check( 'puff thins out: its peak opacity at 2.5 s is under a fifth of that at 0.6 s', at( 2.5 ).mx < at( 0.6 ).mx * 0.2, `peak ${ at( 0.6 ).mx } at 0.6 s, ${ at( 2.5 ).mx } at 2.5 s` );
 		check( 'puff is not a flat disc: opacity varies inside the cloud', cloud.every( ( m ) => m.sd > 0.04 ), cloud.map( ( m ) => m.age + 's sd ' + m.sd.toFixed( 2 ) ).join( ' ' ) );
 
 	} catch ( e ) {

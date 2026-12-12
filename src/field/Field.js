@@ -24,6 +24,7 @@ import { Rain } from './Rain.js';
 import { Pad } from './Pad.js';
 import { RocketActor } from './RocketActor.js';
 import { Plume } from './Plume.js';
+import { ClusterPlumes } from './ClusterPlumes.js';
 import { Smoke } from './Smoke.js';
 import { Breakup } from './Breakup.js';
 import { Chute, createCanopy } from './Chute.js';
@@ -137,6 +138,7 @@ export class Field {
 		this.pad = new Pad( this, { motorDiameterMm: 18 } );
 		this.rocket = new RocketActor( this );
 		this.plume = new Plume( this );
+		this.clusterPlumes = new ClusterPlumes( this ); // one flame per lit motor of a cluster mount
 		this.smoke = new Smoke( this );
 		this.crash = new Breakup( this );
 		this.chute = new Chute( this );
@@ -309,6 +311,7 @@ export class Field {
 
 		const p = this.pad.rodBase();
 		this.rocket.setPose( p, new Quaternion() );
+		this.cameras.resetTrack();
 		this.cameras.track( p, new Quaternion(), this.rocketLength );
 
 	}
@@ -332,10 +335,20 @@ export class Field {
 			ejectedAt: ( ev( 'ejection' ) || ev( 'deploy' ) || { t: Infinity } ).t, landedAt: ( ev( 'landing' ) || { t: Infinity } ).t,
 			ended: false, landQuat: null, spark: false, scorch: 0,
 		};
+		// the physics lands on a flat ground at the pad's height; the meadow rolls. Through the descent the whole flight is lifted by the
+		// terrain's rise from the pad to where it comes to rest (a few cm over tens of seconds, never seen), so it touches down on the
+		// grass that is drawn there and not above or inside it
+		{
+
+			const F = this.flight, d = result.samples, e = ( n - 1 ) * SAMPLE_STRIDE, g = this.terrainData;
+			const t0 = ( ev( 'apogee' ) || { t: 0 } ).t, t1 = Number.isFinite( F.landedAt ) ? F.landedAt : F.duration;
+			F.liftH = g.heightAt( d[ e + S.x ], d[ e + S.z ] ) - g.heightAt( d[ S.x ], d[ S.z ] );
+			F.liftT0 = Math.min( t0, t1 ); F.liftT1 = Math.max( t1, F.liftT0 + 1e-3 );
+
+		}
 		this._chuteDiam = diam;
 		this.cameras.focus = null;
-		this.cameras.deployTripod();
-		this.cameras.set( 'onboard' );
+		// the camera in use stays as it is: its place, and tracking or free look, are hers to change
 		this.emit( 'play', result );
 
 	}
@@ -345,8 +358,10 @@ export class Field {
 		this.crash.clear();
 		this.flight = null;
 		this.cameras.focus = null;
+		this.cameras.resetTrack(); // whatever the rocket is set to next is a new place, not a step in a flight
 		this.smoke.clear();
 		this.plume.update( 0.016, { burning: false, thrust: 0, position: new Vector3(), direction: new Vector3( 0, - 1, 0 ), speed: 0 } );
+		this.clusterPlumes.stop();
 		this.chute.update( 0.016, { ejected: false } );
 		if ( this.noseId ) this.rocket.setPartPose( this.noseId, null );
 		this.pad.setScorch( 0 );
@@ -361,7 +376,7 @@ export class Field {
 		const i = Math.floor( f ), k = f - i;
 		const a = i * SAMPLE_STRIDE, b = a + SAMPLE_STRIDE, d = r.samples;
 		const L = ( o ) => d[ a + o ] + ( d[ b + o ] - d[ a + o ] ) * k;
-		out.pos.set( L( S.x ), L( S.y ), L( S.z ) );
+		out.pos.set( L( S.x ), L( S.y ) + this._lift( t ), L( S.z ) );
 		out.vel.set( L( S.vx ), L( S.vy ), L( S.vz ) );
 		out.q.set( d[ a + S.qx ], d[ a + S.qy ], d[ a + S.qz ], d[ a + S.qw ] ).slerp( new Quaternion( d[ b + S.qx ], d[ b + S.qy ], d[ b + S.qz ], d[ b + S.qw ] ), k );
 		out.thrust = L( S.thrust );
@@ -370,9 +385,43 @@ export class Field {
 
 	}
 
+	// the terrain lift at flight time t (see startFlight): eased in from apogee to the landing
+	_lift( t ) {
+
+		const F = this.flight;
+		if ( ! F || ! F.liftH ) return 0;
+		const u = Math.max( 0, Math.min( 1, ( t - F.liftT0 ) / ( F.liftT1 - F.liftT0 ) ) );
+		return F.liftH * u * u * ( 3 - 2 * u );
+
+	}
+
+	// the simulated recovery track (nose cone, knot, cord ends, tensions) at time t: out is filled, false before the track starts
+	_recovery( r, t, out ) {
+
+		const rc = r.recovery;
+		if ( ! rc ) return false;
+		const f = t / r.dt - rc.i0;
+		if ( f < -1 ) return false; // one sample of slack: the ejection event is stamped inside the sample before the first track row
+		const u = Math.max( 0, Math.min( rc.n - 1 - 1e-6, f ) ), i = Math.floor( u ), k = u - i, S = rc.stride, d = rc.data, a = i * S, b = a + S;
+		const L = ( o ) => d[ a + o ] + ( d[ b + o ] - d[ a + o ] ) * k;
+		out.origin.set( L( 1 ), L( 2 ), L( 3 ) );
+		out.q.set( d[ a + 4 ], d[ a + 5 ], d[ a + 6 ], d[ a + 7 ] ).slerp( new Quaternion( d[ b + 4 ], d[ b + 5 ], d[ b + 6 ], d[ b + 7 ] ), k );
+		out.knot.set( L( 8 ), L( 9 ), L( 10 ) );
+		out.canopy.set( L( 21 ), L( 22 ), L( 23 ) );
+		out.airAttach.set( L( 11 ), L( 12 ), L( 13 ) );
+		out.noseAttach.set( L( 14 ), L( 15 ), L( 16 ) );
+		out.TA = L( 17 ); out.TB = L( 18 ); out.lA = L( 19 ); out.lB = L( 20 );
+		out.l0A = rc.params.cord.l0A; out.l0B = rc.params.cord.l0B;
+		const h = this._lift( t );
+		for ( const v of [ out.origin, out.knot, out.canopy, out.airAttach, out.noseAttach ] ) v.y += h;
+		return true;
+
+	}
+
 	flightStep( dt ) {
 
 		const F = this.flight;
+		this.pad.fuse.update( dt );
 		if ( ! F ) {
 
 			// idle: the plume and smoke still age out
@@ -394,7 +443,7 @@ export class Field {
 		let pos = s.pos.clone(), q = s.q.clone();
 		// the sim carries the pose through ejection and deploy (the body swings round to hang from the cord): render it as is
 		// landing: tip over to lie on the grass
-		if ( F.t >= F.landedAt ) {
+		if ( F.t >= F.landedAt && ! ( F.result.recovery && F.result.recovery.touchdown ) ) { // a simulated touchdown carries its own tip over
 
 			if ( ! F.landQuat ) {
 
@@ -425,7 +474,8 @@ export class Field {
 		this.cameras.simDt = sdt;
 		const cf = this.crash.framing(); // while a crash plays out the tracking cameras hold the debris, not the frozen pose
 		this.cameras.debris = !! cf;
-		if ( cf ) this.cameras.track( cf.pos, new Quaternion(), cf.length, cf.vel ); else this.cameras.track( pos, q, this.rocketLength, s.vel ); // cf.vel keeps the operator off the wide pad shot and the chase camera above the debris
+		// a wreck: the cameras frame the middle of an upright pose, so the pose is shifted down and that middle is the wreck itself
+		if ( cf ) this.cameras.track( cf.pos.clone().addScaledVector( new Vector3( 0, 1, 0 ), - cf.length * 0.5 ), new Quaternion(), cf.length, cf.vel ); else this.cameras.track( pos, q, this.rocketLength, s.vel ); // cf.vel keeps the operator off the wide pad shot and the chase camera above the debris
 
 		// events
 		while ( F.next < F.events.length && F.events[ F.next ].t <= F.t + 1e-6 ) {
@@ -435,8 +485,8 @@ export class Field {
 
 				const base = pad.rodBase();
 				this.smoke.padBlast( base );
-				for ( const c of pad.clipPositions() ) this.plume.igniterSpark( c );
-				this.plume.igniterSpark( base.clone().add( new Vector3( 0, 0.03, 0 ) ) );
+				pad.fuse.ignite();
+				this.plume.igniterSpark( base.clone().add( new Vector3( 0, 0.012, 0 ) ) ); // one burst, at the nozzle
 
 			}
 
@@ -449,7 +499,8 @@ export class Field {
 		const nozzle = pos.clone().addScaledVector( ax, - 0.005 );
 		const dir = ax.clone().multiplyScalar( - 1 );
 		const state = { burning: s.thrust > 0.01 || ( this._burn( F, s ) ), thrust: s.thrust, position: nozzle, direction: dir, speed: s.vel.length() };
-		this.plume.update( sdt, state );
+		const cl = F.result.detail && F.result.detail.cluster;
+		if ( cl ) { this.plume.update( sdt, { ...state, burning: false, thrust: 0 } ); this.clusterPlumes.update( sdt, F.t, cl, pos, q, state.speed, this.launch && this.launch.motorDiameterMm ); } else this.plume.update( sdt, state );
 		this.smoke.emit( state );
 		this.smoke.update( sdt );
 		if ( state.burning ) {
@@ -461,7 +512,24 @@ export class Field {
 
 		// recovery
 		const ejected = F.t >= F.ejectedAt;
-		if ( ejected ) {
+		const rs = this._rs || ( this._rs = { origin: new Vector3(), q: new Quaternion(), knot: new Vector3(), canopy: new Vector3(), airAttach: new Vector3(), noseAttach: new Vector3() } );
+		if ( ejected && this._recovery( F.result, F.t, rs ) ) {
+
+			// the simulated recovery: the nose cone is its own body on the shock cord, the canopy hangs from the knot
+			this.chute.update( sdt, { sim: rs, ejected: true, inflation: s.chute, wind: this.windAt( rs.knot.y - groundY ), velocity: s.vel, landed: F.t >= F.landedAt } );
+			const cf = this.cameras.focus || ( this.cameras.focus = { pos: new Vector3(), size: 0 } );
+			cf.pos.copy( this.chute.attach ).addScaledVector( this.chute._axis, ( this._chuteDiam || 0.45 ) * 0.7 );
+			cf.size = this._chuteDiam || 0.45;
+			if ( this.noseId ) {
+
+				this.rocket.group.updateMatrixWorld( true );
+				const inv = new Matrix4().copy( this.rocket.group.matrixWorld ).invert();
+				const noseAssembled = new Matrix4().fromArray( this.model.parts.find( ( p ) => p.id === this.noseId ).assembled );
+				this.rocket.setPartPose( this.noseId, inv.multiply( new Matrix4().compose( rs.origin, rs.q, new Vector3( 1, 1, 1 ) ) ).multiply( noseAssembled ) );
+
+			}
+
+		} else if ( ejected ) {
 
 			// the nose cone leaves the airframe: it hangs on the cord from the chute
 			const bodyTop = pos.clone().addScaledVector( ax, this.rocketLength * 0.9 );

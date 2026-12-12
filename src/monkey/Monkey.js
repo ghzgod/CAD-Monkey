@@ -26,15 +26,19 @@ import { LimbIK } from './IK.js';
 // orientation). radius defaults to opts.radius (0.018 m); 18 to 150 mm is supported.
 // Timing runs on the field's update loop times field.timeScale, so every step honours fast time.
 
-export const CLIPS = [ 'idle', 'run', 'walk', 'crouch-work', 'key-turn', 'press-button', 'cheer', 'climb-on', 'grip-ride', 'jump-off', 'freefall-tumble', 'canopy-hang', 'steer', 'land-roll', 'forage', 'sit-look', 'scratch', 'stand-tall', 'startle' ];
+export const CLIPS = [ 'idle', 'run', 'walk', 'gallop', 'crouch-work', 'key-turn', 'press-button', 'cheer', 'climb-on', 'grip-ride', 'jump-off', 'freefall-tumble', 'canopy-hang', 'steer', 'land-roll', 'forage', 'sit-look', 'scratch', 'stand-tall', 'startle' ];
 
 const GRIP = { chestY: 0.63, bodyZ: 0.09, handUp: 0.15, footDown: 0.36 }; // where the clinging body sits relative to the group origin
 const HANG_Y = 0.76; // group origin below the canopy handle in canopy-hang
 // Measured in Blender from the keyed clips (tools/monkey/author_actions.py writes them into the glTF animation extras);
 // these are the fallback if the file carries none. speed = stride / cycle: the root-space speed of a planted foot.
-const GAIT_FALLBACK = { walk: { stride_m: 0.2769, cycle_s: 0.6667 }, run: { stride_m: 0.4577, cycle_s: 0.4 } };
-const KMAX = { walk: 1.3, run: 1.0 }; // playback-rate ceiling per gait (walk cadence may rise, the stance stays foot-locked)
-const RAMP = 0.2; // s to reach full playback rate and ground speed
+const GAIT_FALLBACK = { walk: { stride_m: 0.4153, cycle_s: 0.6 }, run: { stride_m: 0.6002, cycle_s: 0.3333 }, gallop: { stride_m: 0.962, cycle_s: 0.3 } };
+const GAIT_NAMES = [ 'walk', 'run', 'gallop' ]; // diagonal-sequence walk, amble, transverse gallop; all share phase 0 = left hind touchdown
+const WALK_V = 0.7, RUN_V = 3.0; // m/s a moveTo travels at (walk, run); run reaches the gallop
+const ACCEL = 3.0, DECEL = 5.0; // m/s^2 speed limits
+const TURN_ACCEL = 24; // rad/s^2 angular acceleration limit of the heading
+const LEAN_MAX = 0.2; // rad, roll into a turn
+const RAMP = 0.25; // s to fade from the previous pose into the locomotion layers
 const D2R = Math.PI / 180;
 const VISOR_SURFACE = /* wgsl */`
 	let vN = normalize( s.normal );
@@ -80,7 +84,7 @@ export class Monkey {
 		this.events = {};
 		this._flying = null;
 		this.gaits = {};
-		this._loco = { k: 0, clip: null };
+		this._loco = { v: 0, phase: 0, mix: 0, omega: 0, lean: 0, tilt: 0 };
 		this._moveResolve = null;
 		this._look = { target: null, w: 0, yaw: 0, pitch: 0, turn: false, turnRate: 3.5 };
 		this._life = null;
@@ -104,7 +108,8 @@ export class Monkey {
 
 			if ( this.riding || this._flying ) return null;
 			const w = _v3.set( x, 0, z ).applyMatrix4( this.root.matrixWorld );
-			return this.groundAt( w.x, w.z ) - this.root.position.y;
+			// the body pitches with the slope (loco.tilt), so the ground in model space is the tilted plane, not the flat one
+			return this.groundAt( w.x, w.z ) - this.root.position.y - z * Math.sin( this._loco.tilt );
 
 		};
 
@@ -167,7 +172,7 @@ export class Monkey {
 
 		}
 
-		if ( this.mover ) this.mover( dt );
+		if ( this.mover ) this.mover( dt ); else if ( this._loco.lean || this._loco.tilt ) this._locoLean( dt, 0 );
 		this._updateLook( dt );
 		if ( this.riding ) this._rideFrame( dt );
 		if ( this._flying ) this._flyFrame( dt );
@@ -304,29 +309,117 @@ export class Monkey {
 	// stride, cycle and ground speed of a locomotion clip, from its glTF animation extras
 	_readGaits( gltf ) {
 
-		for ( const name of [ 'walk', 'run' ] ) {
+		for ( const name of GAIT_NAMES ) {
 
 			const an = ( gltf.json.animations || [] ).find( ( x ) => x.name === name );
-			const e = ( an && an.extras ) || GAIT_FALLBACK[ name ];
+			const e = ( an && an.extras && an.extras.stride_m ? an.extras : null ) || GAIT_FALLBACK[ name ];
 			this.gaits[ name ] = { stride: e.stride_m, cycle: e.cycle_s, speed: e.stride_m / e.cycle_s };
 
 		}
 
 	}
 
-	// walk or run to a world point on the ground; resolves on arrival. Ground speed is the clip's own stance speed
-	// (stride / cycle) times the playback rate, so planted feet do not slide. Both ramp over RAMP seconds, the
-	// heading turns at turnRate rad/s, and he slows into the last few centimetres.
-	moveTo( p, { run = false, stop = 0.03, turnRate = 5 } = {} ) {
+	// walk, amble and gallop weights for a ground speed: walk below 1.1 m/s, amble in the middle, gallop above 2.9 m/s,
+	// cross-faded over short speed windows (all three clips share phase 0 = left hind touchdown)
+	_gaitWeights( v ) {
+
+		const ss = ( x ) => { x = MathUtils.clamp( x, 0, 1 ); return x * x * ( 3 - 2 * x ); };
+		const a = ss( ( v - 1.1 ) / 0.5 ), b = ss( ( v - 2.2 ) / 0.7 );
+		return { walk: 1 - a, run: a * ( 1 - b ), gallop: a * b };
+
+	}
+
+	// the locomotion layers: one per gait clip, driven by hand from a shared gait phase (playback speed 0). Weights come
+	// from the ground speed, and stride per second from the blended stride, so every layer's planted foot moves backward
+	// in root space at (about) the ground speed.
+	_locoLayer( name ) {
+
+		const m = this.model;
+		let l = m.layers.find( ( x ) => x.loco && x.clip.name === name );
+		if ( ! l ) {
+
+			l = { clip: m.clips.get( name ), time: 0, weight: 0, target: 1, fade: 1e6, loop: true, speed: 0, ended: false, loco: true };
+			m.layers.push( l );
+
+		}
+
+		return l;
+
+	}
+
+	_locoEnter() {
+
+		const loco = this._loco;
+		let mix = 0;
+		for ( const l of this.model.layers ) {
+
+			if ( l.loco && l.target === 1 ) { mix += l.weight; continue; }
+			if ( l.loco ) { mix += l.weight; l.target = 1; continue; }
+			l.target = 0; l.fade = RAMP;
+
+		}
+
+		loco.mix = Math.min( 1, mix );
+
+	}
+
+	_locoApply( dt ) {
+
+		const loco = this._loco, m = this.model;
+		const w = this._gaitWeights( loco.v );
+		let S = 0;
+		for ( const n of GAIT_NAMES ) S += w[ n ] * this.gaits[ n ].stride;
+		loco.phase = ( loco.phase + dt * loco.v / S ) % 1;
+		loco.mix = Math.min( 1, loco.mix + dt / RAMP );
+		for ( const n of GAIT_NAMES ) {
+
+			const wt = w[ n ] * loco.mix;
+			const l = m.layers.find( ( x ) => x.loco && x.clip.name === n );
+			if ( wt < 0.002 ) { if ( l ) { l.target = 0; l.weight = 0; } continue; }
+			const ll = l || this._locoLayer( n );
+			ll.target = 1; ll.fade = 1e6; ll.speed = 0; ll.loop = true; ll.ended = false;
+			ll.weight = wt;
+			ll.time = loco.phase * ll.clip.duration;
+
+		}
+
+	}
+
+	// roll into a turn (centripetal lean, eased); target 0 settles him upright
+	_locoLean( dt, target ) {
+
+		const loco = this._loco;
+		loco.lean += ( target - loco.lean ) * Math.min( 1, 8 * dt );
+		if ( Math.abs( loco.lean ) < 1e-4 && target === 0 ) loco.lean = 0;
+		this.model.group.rotation.z = - loco.lean;
+		// pitch with the ground slope under him while moving (nose up uphill); settles level when he stops
+		let tt = 0;
+		if ( this.mover ) {
+
+			const r = this.root.position, sx = Math.sin( this.heading ) * 0.15, sz = Math.cos( this.heading ) * 0.15;
+			tt = MathUtils.clamp( 1.0 * Math.atan2( this.groundAt( r.x + sx, r.z + sz ) - this.groundAt( r.x - sx, r.z - sz ), 0.3 ), - 0.5, 0.5 );
+
+		}
+
+		loco.tilt += ( tt - loco.tilt ) * Math.min( 1, 6 * dt );
+		if ( Math.abs( loco.tilt ) < 1e-4 && tt === 0 ) loco.tilt = 0;
+		this.model.group.rotation.x = - loco.tilt;
+
+	}
+
+	// walk or run to a world point on the ground; resolves on arrival. The ground speed ramps at ACCEL and DECEL toward
+	// opts.speed (default WALK_V, or RUN_V with run) and the gait follows the speed: walk, amble, gallop. One gait phase
+	// drives every locomotion clip at ground speed / blended stride, so planted feet do not slide. The heading turns at
+	// no more than turnRate rad/s (less when fast) with a limited angular acceleration, he slows in sharp turns, leans
+	// into them, and brakes into the last few centimetres.
+	moveTo( p, { run = false, stop = 0.03, turnRate = 5, speed = 0 } = {} ) {
 
 		this.cancelMove( true );
 		return new Promise( ( resolve ) => {
 
-			const clip = run ? 'run' : 'walk', g = this.gaits[ clip ], kmax = KMAX[ clip ], top = g.speed * kmax;
+			const vmax = speed > 0 ? speed : ( run ? RUN_V : WALK_V );
 			const loco = this._loco;
-			if ( loco.clip !== clip ) loco.k = loco.clip ? Math.min( loco.k, kmax ) : 0;
-			loco.clip = clip;
-			const layer = this.play( clip, { fade: 0.2, speed: Math.max( 0.05, loco.k ) } );
+			this._locoEnter();
 			this._moveResolve = resolve;
 			this.mover = ( dt ) => {
 
@@ -335,18 +428,22 @@ export class Monkey {
 				if ( d <= stop ) { this.cancelMove(); this.play( 'idle', { fade: 0.3 } ); return; }
 				const want = Math.atan2( dx, dz );
 				const dy = MathUtils.euclideanModulo( want - this.heading + Math.PI, Math.PI * 2 ) - Math.PI;
-				this.heading += Math.sign( dy ) * Math.min( Math.abs( dy ), turnRate * dt );
-				// target rate: full, less in a sharp turn, easing out over the last 0.12 s of travel
-				let kt = kmax;
-				if ( Math.abs( dy ) > 1.0 ) kt = Math.min( kt, 0.3 * kmax );
-				if ( d < top * 0.12 ) kt = Math.min( kt, Math.max( 0.15, d / ( top * 0.12 ) ) * kmax );
-				loco.k += MathUtils.clamp( kt - loco.k, - dt / RAMP * kmax, dt / RAMP * kmax );
-				const l = layer.target === 1 ? layer : this.model.layers.find( ( x ) => x.clip.name === clip && x.target === 1 );
-				if ( l ) l.speed = Math.max( 0.05, loco.k );
-				const step = Math.min( d, loco.k * g.speed * dt );
+				// angular velocity: toward the bearing, capped by turnRate (lower at speed), reached at TURN_ACCEL
+				const lim = turnRate / ( 1 + 0.35 * loco.v );
+				const wd = MathUtils.clamp( dy * 8, - lim, lim );
+				loco.omega += MathUtils.clamp( wd - loco.omega, - TURN_ACCEL * dt, TURN_ACCEL * dt );
+				if ( Math.abs( loco.omega * dt ) > Math.abs( dy ) ) loco.omega = dy / dt;
+				this.heading += loco.omega * dt;
+				// target speed: full, less in a sharp turn, braking so he stops at the point
+				let vt = vmax * MathUtils.clamp( 1.25 - Math.abs( dy ) / 1.2, 0.2, 1 );
+				vt = Math.min( vt, Math.max( 0.15, Math.sqrt( 2 * DECEL * Math.max( 0, d - stop * 0.5 ) ) ) );
+				loco.v += MathUtils.clamp( vt - loco.v, - DECEL * dt, ACCEL * dt );
+				this._locoApply( dt );
+				const step = Math.min( d, loco.v * dt );
 				r.x += Math.sin( this.heading ) * step; r.z += Math.cos( this.heading ) * step;
 				r.y = this.groundAt( r.x, r.z );
 				this.root.quaternion.setFromAxisAngle( _v1.set( 0, 1, 0 ), this.heading );
+				this._locoLean( dt, MathUtils.clamp( 0.4 * Math.atan( loco.v * loco.omega / 9.81 ), - LEAN_MAX, LEAN_MAX ) );
 
 			};
 
@@ -358,7 +455,7 @@ export class Monkey {
 	cancelMove( keepSpeed = false ) {
 
 		this.mover = null;
-		if ( ! keepSpeed ) this._loco.k = 0;
+		if ( ! keepSpeed ) { this._loco.v = 0; this._loco.omega = 0; }
 		const r = this._moveResolve;
 		this._moveResolve = null;
 		if ( r ) r();
@@ -1124,6 +1221,7 @@ export class Monkey {
 
 		const id = ++ this._scene, L = this._life;
 		this.cancelMove();
+		this._flat();
 		if ( L ) L.hold = true;
 		const live = () => this._scene === id;
 		try { await fn( live ); } finally {
@@ -1143,8 +1241,33 @@ export class Monkey {
 
 		if ( this.riding || this._flying ) return;
 		const pos = ( v ) => ( typeof v === 'function' ? v() : v );
-		if ( event === 'ignition' ) this._runScene( ( live ) => this._startle( live, pos( data.position ) || this._rocketPoint() ) );
-		else if ( event === 'liftoff' || event === 'apogee' ) {
+		if ( event === 'armed' ) {
+
+			this._arming = true; this._watching = false;
+			this._runScene( ( live ) => this._armed( live, data ), { resume: false } );
+
+		} else if ( event === 'disarmed' ) {
+
+			if ( ! this._arming ) return;
+			this._arming = false;
+			this._runScene( async () => {}, { resume: true } );
+			if ( ! this._life ) { this.lookAt( null ); this.play( 'idle', { fade: 0.4 } ); }
+
+		} else if ( event === 'ignition' ) {
+
+			if ( this._arming && data.target ) { this._arming = false; this._runScene( ( live ) => this._flinch( live, data ), { resume: false } ); this._holdWatch(); }
+			else this._runScene( ( live ) => this._startle( live, pos( data.position ) || this._rocketPoint() ) );
+
+		} else if ( event === 'liftoff' || event === 'apogee' ) {
+
+			this._arming = false;
+			if ( event === 'apogee' && data.descent ) {
+
+				this._watching = false;
+				this._runScene( ( live ) => this._chase( live, data ), { resume: true } );
+				return;
+
+			}
 
 			if ( event === 'apogee' && this._watching ) return;
 			this._watching = true;
@@ -1157,14 +1280,24 @@ export class Monkey {
 				await this.until( () => ! live() );
 
 			}, { resume: false } );
-			this.wait( 28 ).then( () => { if ( this._watching ) { this._watching = false; this._resumeLife(); } } );
+			this._holdWatch( data.descent ? 120 : 28 );
 
 		} else if ( event === 'landing' ) {
 
-			this._watching = false;
+			this._watching = false; this._arming = false;
+			if ( this._chaseOn ) { this._chaseLanded = true; return; }
 			this._runScene( ( live ) => this._landing( live, pos( data.position ) ) );
 
 		}
+
+	}
+
+	// a watch scene that never ends on its own gives the day back to him after a while
+	_holdWatch( sec = 28 ) {
+
+		this._watching = true;
+		const id = this._watchId = ( this._watchId || 0 ) + 1;
+		this.wait( sec ).then( () => { if ( this._watching && this._watchId === id ) { this._watching = false; this._resumeLife(); } } );
 
 	}
 
@@ -1215,10 +1348,10 @@ export class Monkey {
 		await this.wait( 2.2 );
 		if ( ! live() ) return;
 		const cur = this.root.position, to = new Vector3( point.x - cur.x, 0, point.z - cur.z ), dist = to.length();
-		if ( dist > 1.0 && dist < 14 ) {
+		if ( dist > 3.0 && dist < 14 ) {
 
 			to.normalize();
-			let dest = new Vector3( point.x - to.x * 0.7, 0, point.z - to.z * 0.7 );
+			let dest = new Vector3( point.x - to.x * 1.8, 0, point.z - to.z * 1.8 );
 			if ( L && ! this._clear( L, dest, dest, L.minDist ) ) dest = null;
 			if ( dest ) await this.moveTo( dest, { run: dist > 4, stop: 0.05 } );
 			if ( ! live() ) return;
@@ -1227,6 +1360,206 @@ export class Monkey {
 
 		this.play( 'sit-look', { fade: 0.5 } );
 		await this.wait( 2.5 );
+
+	}
+
+	// the keep-out rules of the running life, or a plain set around the pad when no life loop is running
+	_fieldL( data = {} ) {
+
+		if ( this._life ) return this._life;
+		const c = data.pad ? new Vector3( data.pad.x, 0, data.pad.z ) : new Vector3();
+		return { center: c, minDist: 2.1, maxDist: 5.0, avoid: null, hold: false, last: '' };
+
+	}
+
+	// drop whatever scene is running: back on the grass, head free, standing idle
+	calm() {
+
+		if ( this.riding || this._flying ) return;
+		this._arming = false; this._watching = false; this._chaseOn = false;
+		this._scene ++;
+		this.cancelMove();
+		this._flat();
+		this.lookAt( null );
+		if ( this._life ) this._life.hold = false;
+
+	}
+
+	_flat() {
+
+		const p = this.root.position;
+		p.y = this.groundAt( p.x, p.z );
+
+	}
+
+	// root height above the grass, only while the scene that asked is still the current one
+	_lift( live, v ) {
+
+		if ( ! live() ) return;
+		const p = this.root.position;
+		p.y = this.groundAt( p.x, p.z ) + v;
+
+	}
+
+	// one hop in place: a crouch, a ballistic flight under g from the take-off speed for a hop of h metres, a knee-bend landing
+	async _hopOnce( live, h ) {
+
+		const g = 9.81, v0 = Math.sqrt( 2 * g * h ), T = 2 * v0 / g;
+		this.play( 'crouch-work', { fade: 0.06 } );
+		await this.anim( 0.15, ( u ) => this._lift( live, - 0.05 * Math.sin( u * Math.PI / 2 ) ) );
+		if ( ! live() ) return false;
+		this.play( 'stand-tall', { fade: 0.05 } );
+		await this.anim( T, ( u ) => { const t = u * T; this._lift( live, Math.max( 0, v0 * t - 0.5 * g * t * t ) ); } );
+		if ( ! live() ) return false;
+		this.play( 'crouch-work', { fade: 0.05 } );
+		await this.anim( 0.12, ( u ) => this._lift( live, - 0.04 * Math.sin( u * Math.PI ) ) );
+		this._lift( live, 0 );
+		return live();
+
+	}
+
+	// key turned: go 2.5 to 4 m from the pad, face the rocket and hop in place with the head locked on its nose
+	async _armed( live, data ) {
+
+		const L = this._fieldL( data ), c = L.center, nose = data.target || ( () => this._rocketPoint() );
+		this.cancelMove();
+		this.lookAt( nose );
+		const cur = this.root.position, dc = Math.hypot( cur.x - c.x, cur.z - c.z );
+		let spot = null;
+		if ( ! ( dc >= 2.5 && dc <= 4.0 && this._clear( L, cur, cur, L.minDist ) ) ) {
+
+			const a0 = Math.atan2( cur.z - c.z, cur.x - c.x ), r = MathUtils.clamp( dc, 2.6, 3.8 );
+			for ( const k of [ 0, 0.35, - 0.35, 0.7, - 0.7, 1.1, - 1.1, 1.6, - 1.6, 2.2, - 2.2, 3.0 ] ) {
+
+				const p = new Vector3( c.x + Math.cos( a0 + k ) * r, 0, c.z + Math.sin( a0 + k ) * r );
+				if ( this._clear( L, p, p, L.minDist ) && this._clear( L, cur, p, L.minDist - 0.05 ) ) { spot = p; break; }
+
+			}
+
+			if ( ! spot ) spot = this._pickSpot( L, c, 2.5, 4.0 );
+
+		}
+
+		if ( spot ) {
+
+			await this.moveTo( spot, { run: spot.distanceTo( cur ) > 2.0, stop: 0.05 } );
+			if ( ! live() ) return;
+
+		}
+
+		await this.turnTo( c.x, c.z, 0.4 );
+		if ( ! live() ) return;
+		this.lookAt( nose, { turn: true } );
+		let first = true;
+		while ( live() ) {
+
+			this.play( 'idle', { fade: 0.12 } );
+			await this.wait( first ? 0.2 : 0.4 + Math.random() * 0.8 );
+			first = false;
+			if ( ! live() || ! await this._hopOnce( live, 0.12 + Math.random() * 0.13 ) ) return;
+			if ( Math.random() < 0.25 ) {
+
+				await this.wait( 0.03 + Math.random() * 0.1 );
+				if ( ! live() || ! await this._hopOnce( live, 0.12 + Math.random() * 0.13 ) ) return;
+
+			}
+
+		}
+
+	}
+
+	// the motor lights while he was hopping: a short flinch, then he stands and keeps his eyes on the rocket
+	async _flinch( live, data ) {
+
+		this.cancelMove();
+		this.lookAt( data.target, { turn: true } );
+		this.play( 'startle', { fade: 0.05, loop: false } );
+		await this.wait( 0.7 );
+		if ( ! live() ) return;
+		this.play( 'stand-tall', { fade: 0.35 } );
+		await this.until( () => ! live() );
+
+	}
+
+	_chaseSpeed() {
+
+		return Math.max( 0.8, Math.min( 3.0, RUN_V ) );
+
+	}
+
+	// run to dest along a shallow arc with his eyes on the rocket: a carrot point rides a bezier ahead of him
+	async _arcTo( live, dest ) {
+
+		const a = this.root.position.clone(), P = Math.hypot( dest.x - a.x, dest.z - a.z );
+		if ( P < 1.0 ) { await this.moveTo( dest, { run: true, stop: 0.08 } ); return; }
+		const nx = - ( dest.z - a.z ) / P, nz = ( dest.x - a.x ) / P, off = Math.min( 2.0, P * 0.12 );
+		const ctrl = ( side ) => new Vector3( ( a.x + dest.x ) / 2 + nx * side * off * 2, 0, ( a.z + dest.z ) / 2 + nz * side * off * 2 );
+		const at = ( C, u ) => new Vector3( ( 1 - u ) * ( 1 - u ) * a.x + 2 * ( 1 - u ) * u * C.x + u * u * dest.x, 0, ( 1 - u ) * ( 1 - u ) * a.z + 2 * ( 1 - u ) * u * C.z + u * u * dest.z );
+		const L = this._fieldL();
+		const sides = Math.random() < 0.5 ? [ 1, - 1 ] : [ - 1, 1 ];
+		let C = null;
+		for ( const sd of sides ) { const c = ctrl( sd ); let ok = true; for ( let i = 1; i < 10; i ++ ) { const q = at( c, i / 10 ); if ( ! this._clear( L, q, q, 1.2 ) ) ok = false; } if ( ok ) { C = c; break; } }
+		if ( ! C ) C = new Vector3( ( a.x + dest.x ) / 2, 0, ( a.z + dest.z ) / 2 );
+		const carrot = at( C, 0.05 );
+		let u = 0.05, done = false;
+		const step = () => {
+
+			if ( done ) return;
+			const r = this.root.position;
+			while ( u < 1 && Math.hypot( at( C, u ).x - r.x, at( C, u ).z - r.z ) < 1.0 ) u = Math.min( 1, u + 0.02 );
+			carrot.copy( at( C, u ) );
+
+		};
+
+		this.anim( P / this._chaseSpeed() * 2 + 4, () => { if ( live() ) step(); } );
+		await this.moveTo( carrot, { run: true, stop: 0.08 } );
+		done = true;
+
+	}
+
+	// after apogee: wait until his run just covers the ground left to the touchdown, run like a dog after a frisbee,
+	// stop short of where it will land and watch it come down. Never reaches the rocket.
+	async _chase( live, data ) {
+
+		const d = data.descent, nose = data.target || ( () => this._rocketPoint() );
+		this._chaseOn = true; this._chaseLanded = false;
+		try {
+
+			this.cancelMove();
+			this.play( 'stand-tall', { fade: 0.3 } );
+			this.lookAt( nose, { turn: true } );
+			const land = new Vector3( d.landing.x, 0, d.landing.z ), cur = this.root.position.clone();
+			const away = new Vector3( cur.x - land.x, 0, cur.z - land.z ), dist0 = away.length();
+			if ( dist0 < 1e-3 ) away.set( 1, 0, 0 ); else away.normalize();
+			const remaining = () => d.tLand - d.now();
+			let dest = null, backOff = false, far = false;
+			if ( dist0 > 60 ) { far = true; dest = cur.clone().addScaledVector( away, - 25 ); }
+			else if ( dist0 < 1.5 ) { backOff = true; dest = land.clone().addScaledVector( away, 2.5 ); }
+			else { const stop = d.broke ? 3.0 : 1.5 + Math.random() * 0.5; if ( dist0 > stop + 0.4 ) dest = land.clone().addScaledVector( away, stop ); }
+			if ( dest ) {
+
+				const lead = far ? Infinity : backOff ? 0.9 : Math.hypot( dest.x - cur.x, dest.z - cur.z ) / this._chaseSpeed() + 0.25;
+				await this.until( () => ! live() || remaining() <= lead || this._chaseLanded );
+				if ( ! live() ) return;
+				if ( backOff ) { this.play( 'startle', { fade: 0.05, loop: false } ); await this.wait( 0.4 ); if ( ! live() ) return; }
+				await this._arcTo( live, dest );
+				if ( ! live() ) return;
+
+			}
+
+			this.play( 'stand-tall', { fade: 0.3 } );
+			this.lookAt( nose, { turn: true } );
+			await this.until( () => ! live() || this._chaseLanded || remaining() <= 0 );
+			if ( ! live() ) return;
+			// down: stand and look at it, then sit and watch
+			this.lookAt( new Vector3( land.x, this.groundAt( land.x, land.z ) + 0.12, land.z ), { turn: true } );
+			this.play( 'stand-tall', { fade: 0.4 } );
+			await this.wait( 2.0 );
+			if ( ! live() ) return;
+			this.play( 'sit-look', { fade: 0.5 } );
+			await this.wait( 4.0 );
+
+		} finally { this._chaseOn = false; }
 
 	}
 

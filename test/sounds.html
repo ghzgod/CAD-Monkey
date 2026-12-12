@@ -13,26 +13,17 @@
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
 	button { font: inherit; color: inherit; background: #222831; border: 1px solid #343c48; border-radius: 6px; padding: 7px 10px; text-align: left; cursor: pointer; }
 	button:hover { background: #2a323d; }
-	button small { display: block; color: #8d97a5; font-size: 11px; }
-	.seq { display: flex; flex-wrap: wrap; gap: 8px; }
 	pre { background: #0d0f13; border: 1px solid #262c35; border-radius: 6px; padding: 10px; min-height: 90px; max-height: 260px; overflow: auto; font-size: 12px; }
 	label { margin-right: 14px; }
 </style>
 </head>
 <body>
 <h1>CAD Monkey sounds</h1>
-<p>Every sound in <code>public/sounds</code>, played from the manifest, and the launch sequence at its real timings. Click anywhere once to start audio.</p>
-<div><label><input type="checkbox" id="fast"> compress the coast (tests)</label> <label><input type="checkbox" id="mute"> mute</label></div>
+<p>Every sound in <code>public/sounds</code>, played from the manifest, plus the events at their in-app distances. Click anywhere once to start audio. The suite measures the master output (K-weighted loudness, peak, onset crest) instead of listening.</p>
+<div><label><input type="checkbox" id="mute"> mute</label></div>
 
-<h2>Controls and interface (through ui.js)</h2>
-<div class="grid" id="ui-fns"></div>
-
-<h2>Flight and meadow (through flight.js)</h2>
-<div class="grid" id="fl-fns"></div>
-
-<h2>Launch sequence</h2>
-<p>Key, cover, button, igniter, roar, ejection with chute, landing. Coast times are the motors' real ejection delays.</p>
-<div class="seq" id="seq"></div>
+<h2>Events (through ui.js and flight.js)</h2>
+<div class="grid" id="events"></div>
 
 <h2>Every file in the manifest</h2>
 <div class="grid" id="files"></div>
@@ -42,128 +33,140 @@
 
 <script type="module">
 import * as ui from '../src/audio/ui.js';
-import { FlightAudio, attenuate, delayFor, motorVoice } from '../src/audio/flight.js';
+import { FlightAudio, attenuate, delayFor, airCorner, motorVoice } from '../src/audio/flight.js';
 
 const $ = ( id ) => document.getElementById( id );
 const logEl = $( 'log' );
 const log = ( s ) => { logEl.textContent += s + '\n'; logEl.scrollTop = logEl.scrollHeight; };
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+window.__errors = [];
+window.addEventListener( 'error', ( e ) => window.__errors.push( String( e.message ) ) );
 
-// ---------------------------------------------------------------- an analyser on the master gain, for the tests
-const tap = { an: null, buf: null, t0: 0, samples: [], timer: 0 };
+// ---------------------------------------------------------------- capture the master output ( the node before the speakers )
+const cap = { node: null, chunks: [], on: false, sr: 48000 };
 function ensureTap() {
 
-	if ( tap.an ) return tap.an;
+	if ( cap.node ) return;
 	const b = ui.bus();
-	if ( ! b ) return null;
-	tap.an = b.ctx.createAnalyser(); tap.an.fftSize = 2048;
-	b.master.connect( tap.an );
-	tap.buf = new Float32Array( tap.an.fftSize );
-	tap.t0 = performance.now();
-	tap.timer = setInterval( () => {
-
-		tap.an.getFloatTimeDomainData( tap.buf );
-		let s = 0, p = 0;
-		for ( let i = 0; i < tap.buf.length; i ++ ) { const v = tap.buf[ i ]; s += v * v; if ( Math.abs( v ) > p ) p = Math.abs( v ); }
-		const rms = Math.sqrt( s / tap.buf.length );
-		tap.samples.push( { t: ( performance.now() - tap.t0 ) / 1000, db: 20 * Math.log10( rms + 1e-9 ), peak: 20 * Math.log10( p + 1e-9 ) } );
-		if ( tap.samples.length > 20000 ) tap.samples.shift();
-
-	}, 20 );
-	return tap.an;
+	if ( ! b ) return;
+	cap.sr = b.ctx.sampleRate;
+	cap.node = b.ctx.createScriptProcessor( 4096, 1, 1 );
+	cap.node.onaudioprocess = ( e ) => { if ( cap.on ) cap.chunks.push( new Float32Array( e.inputBuffer.getChannelData( 0 ) ) ); };
+	const z = b.ctx.createGain(); z.gain.value = 0;
+	b.out.connect( cap.node ); cap.node.connect( z ); z.connect( b.ctx.destination );
 
 }
 
-const clock = () => ( performance.now() - tap.t0 ) / 1000;
-/** loudest RMS, in dBFS, between two clock times */
-const maxDb = ( a, b ) => tap.samples.filter( ( x ) => x.t >= a && x.t <= b ).reduce( ( m, x ) => Math.max( m, x.db ), - 200 );
-/** the last clock time in [a,b] with RMS above the floor, or -1 */
-const lastAbove = ( floor, a, b ) => tap.samples.filter( ( x ) => x.t >= a && x.t <= b && x.db > floor ).reduce( ( m, x ) => Math.max( m, x.t ), - 1 );
-const firstAbove = ( floor, a, b ) => { const s = tap.samples.find( ( x ) => x.t >= a && x.t <= b && x.db > floor ); return s ? s.t : - 1; };
+function biquad( x, b0, b1, b2, a1, a2 ) {
+
+	const y = new Float32Array( x.length ); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+	for ( let i = 0; i < x.length; i ++ ) { const v = b0 * x[ i ] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[ i ]; y2 = y1; y1 = v; y[ i ] = v; }
+	return y;
+
+}
+
+/** ITU-R BS.1770 K-weighting at any sample rate */
+function kweight( x, sr ) {
+
+	let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+	let K = Math.tan( Math.PI * f0 / sr ), Vh = Math.pow( 10, G / 20 ), Vb = Math.pow( Vh, 0.4996667741545416 ), a0 = 1 + K / Q + K * K;
+	const s1 = [ ( Vh + Vb * K / Q + K * K ) / a0, 2 * ( K * K - Vh ) / a0, ( Vh - Vb * K / Q + K * K ) / a0, 2 * ( K * K - 1 ) / a0, ( 1 - K / Q + K * K ) / a0 ];
+	f0 = 38.13547087602444; Q = 0.5003270373238773; K = Math.tan( Math.PI * f0 / sr ); a0 = 1 + K / Q + K * K;
+	const s2 = [ 1, - 2, 1, 2 * ( K * K - 1 ) / a0, ( 1 - K / Q + K * K ) / a0 ];
+	return biquad( biquad( x, ...s1 ), ...s2 );
+
+}
+
+const db = ( v ) => 20 * Math.log10( v + 1e-12 );
+
+/** loudness numbers for a mono capture: ungated LUFS of the sounding part, max momentary ( 400 ms ) LUFS, peak, onset crest ( 50 ms ) */
+function measure( x, sr ) {
+
+	let peak = 0; for ( let i = 0; i < x.length; i ++ ) peak = Math.max( peak, Math.abs( x[ i ] ) );
+	if ( peak < 1e-5 ) return { silent: true, peakDb: db( peak ), lufs: - 200, momLufs: - 200, crest50: 0, onset: - 1, end: - 1, dur: 0 };
+	const k = kweight( x, sr ), win = Math.round( 0.05 * sr );
+	// sounding portion: first and last 50 ms block above -90 dBFS RMS
+	const blocks = []; for ( let i = 0; i + win <= x.length; i += win ) { let s = 0; for ( let j = i; j < i + win; j ++ ) s += x[ j ] * x[ j ]; blocks.push( s / win ); }
+	const thr = 10 ** ( - 90 / 10 );
+	let a = blocks.findIndex( ( v ) => v > thr ), z = blocks.length - 1; while ( z > 0 && blocks[ z ] <= thr ) z --;
+	const i0 = a * win, i1 = ( z + 1 ) * win;
+	let ms = 0; for ( let i = i0; i < i1; i ++ ) ms += k[ i ] * k[ i ]; ms /= Math.max( 1, i1 - i0 );
+	const W = Math.round( 0.4 * sr ); let mom = - 200;
+	const hop = Math.round( 0.1 * sr ), cs = new Float64Array( k.length + 1 ); for ( let i = 0; i < k.length; i ++ ) cs[ i + 1 ] = cs[ i ] + k[ i ] * k[ i ];
+	for ( let i = 0; i + W <= k.length; i += hop ) mom = Math.max( mom, - 0.691 + 10 * Math.log10( ( cs[ i + W ] - cs[ i ] ) / W + 1e-20 ) );
+	if ( k.length < W ) mom = - 0.691 + 10 * Math.log10( ( cs[ k.length ] - cs[ 0 ] ) / Math.max( 1, k.length ) + 1e-20 );
+	// onset: first sample above 20 % of the peak
+	let first = 0; while ( first < x.length && Math.abs( x[ first ] ) < 3e-4 ) first ++;
+	let on = 0; while ( on < x.length && Math.abs( x[ on ] ) < 0.2 * peak ) on ++;
+	const n50 = Math.round( 0.05 * sr ); let p50 = 0, s50 = 0, c = 0;
+	for ( let i = on; i < Math.min( x.length, on + n50 ); i ++ ) { p50 = Math.max( p50, Math.abs( x[ i ] ) ); s50 += x[ i ] * x[ i ]; c ++; }
+	return { peakDb: db( peak ), lufs: - 0.691 + 10 * Math.log10( ms + 1e-20 ), momLufs: mom, crest50: db( p50 ) - db( Math.sqrt( s50 / Math.max( 1, c ) ) ), onset: on / sr, first: first / sr, end: i1 / sr, dur: ( i1 - i0 ) / sr };
+
+}
+
+/** run fn, record the master output for ms, return the measurements ( and the raw samples when keep ) */
+async function capture( fn, ms, keep = false ) {
+
+	ensureTap();
+	for ( let i = 0; i < 150 && ui.status().playing > 0; i ++ ) await sleep( 100 ); // let earlier one-shots finish
+	await sleep( 250 );
+	cap.chunks = []; cap.on = true;
+	await sleep( 60 );
+	const t0 = performance.now();
+	const r = fn ? await fn() : undefined;
+	await sleep( Math.max( 0, ms - ( performance.now() - t0 ) ) );
+	cap.on = false;
+	const n = cap.chunks.reduce( ( s, c ) => s + c.length, 0 ), x = new Float32Array( n ); let o = 0; for ( const c of cap.chunks ) { x.set( c, o ); o += c.length; }
+	const m = measure( x, cap.sr ); m.ret = r;
+	if ( keep ) m.samples = x;
+	m.sr = cap.sr;
+	return m;
+
+}
+
+/** energy above a corner as a fraction of the total ( a high-pass via two cascaded one-pole differences is too soft: use a 4th order biquad pair ) */
+function highFraction( x, sr, hz ) {
+
+	const K = Math.tan( Math.PI * hz / sr ), Q = 0.7071, n = 1 / ( 1 + K / Q + K * K );
+	const h = biquad( biquad( x, n, - 2 * n, n, 2 * ( K * K - 1 ) * n, ( 1 - K / Q + K * K ) * n ), n, - 2 * n, n, 2 * ( K * K - 1 ) * n, ( 1 - K / Q + K * K ) * n );
+	let a = 0, b = 0; for ( let i = 0; i < x.length; i ++ ) { a += h[ i ] * h[ i ]; b += x[ i ] * x[ i ]; }
+	return a / ( b + 1e-30 );
+
+}
+
+/** max normalised autocorrelation of the detrended 50 ms RMS envelope over lags of minLag..maxLag seconds */
+function envelopePeriodicity( x, sr, minLag = 0.25, maxLag = 2 ) {
+
+	const win = Math.round( 0.05 * sr ), env = [];
+	for ( let i = 0; i + win <= x.length; i += win ) { let s = 0; for ( let j = i; j < i + win; j ++ ) s += x[ j ] * x[ j ]; env.push( Math.sqrt( s / win ) ); }
+	const n = env.length, m = env.reduce( ( a, b ) => a + b, 0 ) / n;
+	// remove a slow trend ( 1 s moving mean ) so a fade is not read as a period
+	const hw = 10, d = env.map( ( v, i ) => { let s = 0, c = 0; for ( let j = Math.max( 0, i - hw ); j <= Math.min( n - 1, i + hw ); j ++ ) { s += env[ j ]; c ++; } return v - s / c; } );
+	const v0 = d.reduce( ( a, b ) => a + b * b, 0 ); let best = 0, bestLag = 0;
+	for ( let l = Math.round( minLag / 0.05 ); l <= Math.round( maxLag / 0.05 ) && l < n - 4; l ++ ) { let s = 0; for ( let i = 0; i + l < n; i ++ ) s += d[ i ] * d[ i + l ]; const r = s / v0 * ( n / ( n - l ) ); if ( r > best ) { best = r; bestLag = l * 0.05; } }
+	return { best, lag: bestLag, mean: m };
+
+}
 
 // ---------------------------------------------------------------- the world
 const fa = new FlightAudio();
 fa.setListener( { x: 0, y: 1.5, z: 0 } );
-const PAD = { x: 4, y: 0.2, z: 3 };
-
-const UI_FNS = [
-	[ 'click( true )', () => ui.click( true ), 'toggle on' ], [ 'click( false )', () => ui.click( false ), 'toggle off' ],
-	[ 'tick()', () => ui.tick(), 'light detent' ], [ 'keyTurn( true )', () => ui.keyTurn( true ), 'arm' ], [ 'keyTurn( false )', () => ui.keyTurn( false ), 'disarm' ],
-	[ 'coverFlip( true )', () => ui.coverFlip( true ), 'cover open' ], [ 'coverFlip( false )', () => ui.coverFlip( false ), 'cover shut' ], [ 'thunk()', () => ui.thunk(), 'the launch button' ],
-];
-const FL_FNS = [
-	[ 'fizz', () => fa.fizz( PAD ), 'igniter' ], [ 'pop (and chute)', () => fa.pop( PAD ), 'ejection charge' ], [ 'chute', () => fa.chute( PAD ), 'rustle' ],
-	[ 'thud', () => fa.thud( PAD, 0.7 ), 'landing' ], [ 'chirp', () => fa.chirp(), 'one bird' ], [ 'gust', () => fa.gust( 11 ), 'wind gust' ],
-];
-for ( const [ id, list ] of [ [ 'ui-fns', UI_FNS ], [ 'fl-fns', FL_FNS ] ] ) {
-
-	for ( const [ label, fn, note ] of list ) {
-
-		const b = document.createElement( 'button' ); b.textContent = label; b.dataset.fn = label;
-		const s = document.createElement( 'small' ); s.textContent = note; b.append( s );
-		b.addEventListener( 'click', () => { ensureTap(); fn(); } );
-		$( id ).append( b );
-
-	}
-
-}
-
-// ---------------------------------------------------------------- the launch sequence at real timings
-// class: peak thrust, burn time, ejection delay ( the delay number of the motor, e.g. A8-3 ), all real catalogue values
-const CLASSES = {
-	A: { name: 'A8-3', peak: 9.8, burn: 0.6, delay: 3 },
-	D: { name: 'D12-7', peak: 29, burn: 1.6, delay: 7 },
-	G: { name: 'G80-10', peak: 120, burn: 3.2, delay: 10 },
+const at = ( d, y = 1.5 ) => ( { x: d, y, z: 0 } ); // a point d metres from the camera
+const events = {
+	'press (countdown)': () => { document.body.dataset.fphase = 'countdown'; ui.thunk(); },
+	'three': () => ui.countdown( 3 ), 'two': () => ui.countdown( 2 ), 'one': () => ui.countdown( 1 ), 'liftoff': () => ui.liftoff(),
+	'igniter at 5 m': () => fa.fizz( at( 5 ) ), 'poof at 60 m': () => fa.pop( at( 60 ), false ), 'chute at 3 m': () => fa.chute( at( 3 ) ),
+	'soft landing at 40 m': () => fa.landing( at( 40 ), { landingSpeed: 4 } ), 'crash at 40 m': () => fa.landing( at( 40 ), { breakup: true, landingSpeed: 14 } ),
+	'skylark': () => fa.chirp(), 'insects': () => fa.insects(),
 };
-const thrustAt = ( c, t ) => ( t < 0 || t > c.burn ? 0 : t < c.burn * 0.12 ? c.peak * ( t / ( c.burn * 0.12 ) ) : c.peak * ( 1 - 0.18 * ( t - c.burn * 0.12 ) / ( c.burn * 0.88 ) ) );
+for ( const [ label, fn ] of Object.entries( events ) ) {
 
-async function sequence( key, { fast = false, step = null } = {} ) {
-
-	const c = CLASSES[ key ];
-	const T = {}; // the clock time of each step
-	ensureTap();
-	log( `-- ${ c.name }` );
-	T.key = clock(); ui.keyTurn( true ); log( 'key' );
-	await sleep( 120 ); T.cover = clock(); ui.coverFlip( true ); log( 'cover' );
-	await sleep( 1100 ); T.button = clock(); ui.thunk(); log( 'button' );
-	await sleep( 250 ); T.fizz = clock(); fa.fizz( PAD ); log( 'igniter' );
-	await sleep( 1200 ); T.ignition = clock(); log( 'ignition' );
-	const rocket = { x: PAD.x, y: PAD.y, z: PAD.z };
-	const t0 = performance.now();
-	const coast = fast ? Math.min( c.delay, 2.5 ) : c.delay;
-	const total = c.burn + coast;
-	let popped = false;
-	while ( ( performance.now() - t0 ) / 1000 < total + 0.9 ) {
-
-		const t = ( performance.now() - t0 ) / 1000;
-		const th = thrustAt( c, t );
-		rocket.y = PAD.y + 0.5 * 18 * Math.min( t, c.burn + 4 ) ** 2 * 0.2;
-		fa.roar( th, c.peak, rocket );
-		fa.ambience( 1 / 60 );
-		if ( ! popped && t >= total ) { popped = true; T.pop = clock(); fa.pop( rocket ); log( 'ejection + chute' ); }
-		await sleep( 1000 / 60 );
-
-	}
-
-	T.burnEnd = T.ignition + c.burn;
-	await sleep( 2200 ); T.thud = clock(); fa.thud( rocket, 0.7 ); log( 'landing' );
-	await sleep( 1600 );
-	T.end = clock();
-	if ( step ) step( T );
-	return { key, ...c, T };
+	const b = document.createElement( 'button' ); b.textContent = label;
+	b.addEventListener( 'click', () => { ensureTap(); ui.unlock(); fn(); } );
+	$( 'events' ).append( b );
 
 }
 
-for ( const k of Object.keys( CLASSES ) ) {
-
-	const b = document.createElement( 'button' ); b.textContent = `Launch ${ CLASSES[ k ].name }`; b.dataset.seq = k;
-	const s = document.createElement( 'small' ); s.textContent = `burn ${ CLASSES[ k ].burn } s, ejection after ${ CLASSES[ k ].delay } s`; b.append( s );
-	b.addEventListener( 'click', () => sequence( k, { fast: $( 'fast' ).checked } ) );
-	$( 'seq' ).append( b );
-
-}
-
-// ---------------------------------------------------------------- every file in the manifest
 const manifest = await ( await fetch( import.meta.env.BASE_URL + 'sounds/manifest.json' ) ).json();
 const names = [ ...manifest.ui, ...manifest.flight, ...manifest.ambience ];
 for ( const n of names ) {
@@ -176,9 +179,7 @@ for ( const n of names ) {
 
 $( 'mute' ).addEventListener( 'change', ( e ) => ui.setMuted( e.target.checked ) );
 
-window.__snd = {
-	ui, fa, FlightAudio, attenuate, delayFor, motorVoice, names, manifest, CLASSES, sequence, tap, clock, maxDb, lastAbove, firstAbove, ensureTap, thrustAt, sleep,
-};
+window.__snd = { ui, fa, FlightAudio, attenuate, delayFor, airCorner, motorVoice, names, manifest, events, ensureTap, capture, measure, highFraction, envelopePeriodicity, sleep, db };
 window.__ready = true;
 </script>
 </body>

@@ -18,11 +18,17 @@ import { FlightAudio } from '../audio/flight.js';
 import { HeatFX } from './heat.js';
 import { icon } from './icons.js';
 import { Progress, Loader } from './loader.js';
-import { getSetting } from './settings.js';
+import { getSetting, setSetting } from './settings.js';
+import { loadPrefs } from './launchPrefs.js';
 import { esc, clamp } from './util.js';
 import { getMotorLibrary } from '../physics/simulate.js';
-import { groupOf, SORTS, DEFAULT_SORT, thrustToWeight, railExitSpeed, motorListHtml, drawingScale } from './motorlist.js';
-import { FILAMENT_COLOURS, chuteMass, randomSeed, motorName, defaultEnv } from './launch.js';
+import { overhangOf } from '../physics/motor.js';
+import { motorCasePart } from '../import/motorcase.js';
+import { groupOf, SORTS, GOALS, DEFAULT_SORT, DEFAULT_GOAL, flies, thrustToWeight, railExitSpeed, motorListHtml, drawingScale } from './motorlist.js';
+import { portSets, portsFor } from '../physics/cluster.js';
+import { deriveSpec } from '../import/spec.js';
+import { clusterLabel } from '../import/cluster.js';
+import { FILAMENT_COLOURS, chuteMass, chuteFor, randomSeed, motorName, defaultEnv } from './launch.js';
 
 // rain falls from a near-overcast deck: under RAIN_MIN_CLOUD cover there is no rain, and switching rain on brings the cloud to RAIN_CLOUD
 const RAIN_MIN_CLOUD = 0.7, RAIN_CLOUD = 0.85;
@@ -35,6 +41,11 @@ const gustName = ( g ) => GUSTS.find( ( x ) => g < x[ 0 ] )[ 1 ];
 const clock = ( h ) => { const m = Math.round( h * 60 ), hh = Math.floor( m / 60 ) % 24, mm = m % 60; return ( ( hh + 11 ) % 12 + 1 ) + ':' + String( mm ).padStart( 2, '0' ) + ( hh < 12 ? ' am' : ' pm' ); };
 const dateOf = ( doy ) => new Date( 2026, 0, Math.round( doy ) ).toLocaleDateString( 'en-US', { month: 'long', day: 'numeric', year: 'numeric' } );
 
+const FLIGHT_KEY = 'cadmonkey.flights', FLIGHT_CAP = 50;
+const loadFlights = () => { try { const v = JSON.parse( localStorage.getItem( FLIGHT_KEY ) || '[]' ); return Array.isArray( v ) ? v.slice( 0, FLIGHT_CAP ) : []; } catch ( _ ) { return []; } };
+const saveFlights = ( list ) => { try { localStorage.setItem( FLIGHT_KEY, JSON.stringify( list.slice( 0, FLIGHT_CAP ) ) ); } catch ( _ ) { /* no storage */ } };
+const OUTCOME = ( fails ) => ( fails.some( ( f ) => f.type === 'cato' ) ? 'Lost' : ( fails.some( ( f ) => [ 'noDeploy', 'landingDamage', 'unstable' ].includes( f.type ) ) ? 'Crashed' : 'Landed' ) );
+const fmtDate = ( t ) => new Date( t ).toLocaleString( undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' } );
 const FAIL = {
 	flutter: 'Fin flutter', mountSoftening: 'Motor mount softened', motorKickout: 'Motor kicked out', buckling: 'Body buckled', couplerShear: 'Coupler sheared',
 	unstable: 'Unstable flight', noDeploy: 'Parachute never opened', landingDamage: 'Landing damage', cato: 'Motor failed on the pad',
@@ -72,6 +83,7 @@ export class FieldScreen {
 		this.log = [];
 		this._s = { pos: new Vector3(), vel: new Vector3(), q: new Quaternion(), thrust: 0, chute: 0, burning: false };
 		this._frame = 0;
+		this.flights = loadFlights(); this.flOpen = false;
 		this.mcache = new Map(); this._specIds = new Map(); this.mOpen = new Set();
 		this.msort = ( () => { try { return localStorage.getItem( 'cadmonkey.motorsort' ) || DEFAULT_SORT; } catch ( _ ) { return DEFAULT_SORT; } } )();
 		if ( ! SORTS.some( ( x ) => x.id === this.msort ) ) this.msort = DEFAULT_SORT;
@@ -88,11 +100,27 @@ export class FieldScreen {
 		const slider = ( id, label, min, max, step, val, out ) => `<div class="slider"><div class="top-line"><span>${ label }</span><b id="${ id }-v">${ out }</b></div><input type="range" id="${ id }" min="${ min }" max="${ max }" step="${ step }" value="${ val }"></div>`;
 		host.innerHTML = `
 	<div class="cam" id="f-cam"></div>
+	<div class="count" id="f-count" aria-live="assertive" hidden></div>
 	<div class="status" id="f-status" hidden><span id="f-status-t"></span></div>
 	<div class="toast" id="f-toast" hidden></div>
 
+	<div class="fleft">
+	<section class="slab flights" id="f-flights" aria-label="Flights">
+		<div class="fl-head">
+			<button class="fl-tog" id="fl-tog" aria-expanded="false" aria-controls="fl-log"><u></u><span id="fl-title"></span></button>
+		</div>
+		<div class="fl-note" id="r-monkey" hidden></div>
+		<div class="fl-act">
+			<button class="btn primary" id="r-again" hidden>${ icon( 'i-replay' ) }Fly again</button>
+			<button class="btn" id="r-seed" hidden>${ icon( 'i-dice' ) }New seed</button>
+			<button class="btn primary" id="r-reset" hidden>${ icon( 'i-replay' ) }Reset</button>
+			<button class="btn" id="r-back">${ icon( 'i-back' ) }Back to hangar</button>
+		</div>
+		<div class="fl-log" id="fl-log" hidden></div>
+	</section>
 	<div class="slab cond st-pad" id="f-cond">
-		<div class="head"><h2>Conditions</h2><button class="btn" id="w-random" style="margin-left:auto;height:28px;padding:0 10px">${ icon( 'i-dice' ) }Random day</button></div>
+		<div class="head cond-head"><h2><button class="fl-tog" id="cond-tog" aria-expanded="false" aria-controls="cond-body"><u></u><span>Conditions</span></button></h2><button class="btn" id="w-random" style="margin-left:auto;height:28px;padding:0 10px">${ icon( 'i-dice' ) }Random day</button></div>
+		<div id="cond-body">
 		<section>
 			${ slider( 'w-hour', 'Time of day', 5, 21, 0.05, 16.67, '' ) }
 			<div class="field-row"><span class="lbl">Date</span><span class="val" id="w-date"></span></div>
@@ -107,6 +135,9 @@ export class FieldScreen {
 			<div class="field-row"><span class="lbl">Humidity</span><span class="val" id="w-hum"></span></div>
 			<div class="field-row"><span class="lbl">Rain</span><span class="toggle"><input type="checkbox" id="w-rain"><i></i></span></div>
 		</section>
+		</div>
+	</div>
+
 	</div>
 
 	<div class="slab plan st-pad" id="f-plan">
@@ -150,18 +181,7 @@ export class FieldScreen {
 		<span class="t" id="s-time"></span>
 	</div>
 
-	<div class="dim st-res"></div>
-	<div class="slab center result st-res" id="f-result">
-		<div class="hero"><span class="letter" id="r-grade">-</span><div><h2 id="r-title"></h2><div class="seed" id="r-sub"></div><div class="seed" id="r-rate"></div></div></div>
-		<div class="pair" id="r-pair"></div>
-		<div id="r-fails"></div>
-		<div class="ok" id="r-monkey" hidden></div>
-		<div class="actions">
-			<button class="btn primary" id="r-again">${ icon( 'i-replay' ) }Fly again</button>
-			<button class="btn" id="r-seed">${ icon( 'i-dice' ) }New seed</button>
-			<button class="btn" id="r-back">${ icon( 'i-back' ) }Back to the hangar</button>
-		</div>
-	</div>`;
+`;
 		this.q = ( id ) => host.querySelector( '#' + id );
 		const fade = document.createElement( 'div' );
 		fade.id = 'fade'; fade.innerHTML = '<span id="fade-t">Setting up the field</span>';
@@ -196,31 +216,70 @@ export class FieldScreen {
 
 		} ) );
 
+		// the list is redrawn when the forecasts land; a press on the old card then releases on a new one and the browser drops the click, so the pressed card is remembered
+		this.on( 'f-motors', 'pointerdown', ( e ) => { const m = e.target.closest( '.motor' ), h = e.target.closest( '.mgh' ); this._down = m ? { el: m, motor: m.dataset.id } : h ? { el: h, group: h.dataset.group } : null; } );
 		this.on( 'f-motors', 'click', ( e ) => {
 
-			const h = e.target.closest( '.mgh' );
-			if ( h ) { sound.tick(); const g = h.dataset.group; if ( this.mOpen.has( g ) ) this.mOpen.delete( g ); else this.mOpen.add( g ); this.renderMotors(); return; }
+			const down = this._down; this._down = null;
+			const lost = down && ! down.el.isConnected;
+			const h = lost ? null : e.target.closest( '.mgh' ), g = lost ? down.group : h && h.dataset.group;
+			if ( g ) { sound.tick(); if ( this.mOpen.has( g ) ) this.mOpen.delete( g ); else this.mOpen.add( g ); this.renderMotors(); return; }
 			if ( e.target.closest( '#f-msort-reset' ) ) { sound.tick(); this.setSort( DEFAULT_SORT ); return; }
-			const m = e.target.closest( '.motor' );
-			if ( ! m || this.locked() ) return;
-			sound.tick(); this.setMotor( m.dataset.id );
+			if ( e.target.closest( '#f-mauto' ) ) { sound.tick(); this.goalOpen = ! this.goalOpen; this.renderMotors(); return; }
+			const goal = e.target.closest( '.mgoal' );
+			if ( goal ) { sound.tick(); this.autoPick( goal.dataset.goal ); return; }
+			const m = lost ? null : e.target.closest( '.motor' ), id = lost ? down.motor : m && m.dataset.id;
+			if ( ! id || this.locked() ) return;
+			sound.tick(); this.setMotor( id );
 
 		} );
-		this.on( 'f-motors', 'change', ( e ) => { if ( e.target.id === 'f-msort' ) { sound.tick(); this.setSort( e.target.value ); } } );
+		this.on( 'f-motors', 'change', ( e ) => { if ( e.target.id === 'f-mhide' ) { sound.click( e.target.checked ); setSetting( 'hideUnusable', e.target.checked ); this.renderMotors(); } if ( e.target.id === 'f-msort' ) { sound.tick(); this.setSort( e.target.value ); } if ( e.target.id === 'f-mcount' && ! this.locked() ) { sound.tick(); this.setCount( + e.target.value ); } if ( e.target.id === 'f-mmount' && ! this.locked() ) { sound.tick(); this.setMount( e.target.value ); } } );
 		this.on( 'f-motors', 'keydown', ( e ) => { const m = e.target.closest( '.motor' ); if ( m && ( e.key === 'Enter' || e.key === ' ' ) && ! this.locked() ) { e.preventDefault(); this.setMotor( m.dataset.id ); } } );
-		this.on( 'f-deploy', 'change', ( e ) => { if ( this.locked() ) return; sound.click( true ); this.launch.deploy = e.target.value; this.launch.delay = e.target.value === 'apogee' ? 0 : this.delayFor( this.launch.motorId ); this.recompute(); } );
-		on( 'f-chute', 'change', ( e ) => { if ( this.locked() ) return; this.launch.parachute.diameter = +e.target.value; this.launch.parachute.mass = chuteMass( +e.target.value ); sound.tick(); this.recompute(); } );
-		on( 'f-ride', 'change', ( e ) => { if ( this.locked() ) return; this.launch.monkey.ride = e.target.checked; if ( this.phase === 'ready' ) { if ( e.target.checked ) this.startRide(); else this.stopRide(); } sound.click( e.target.checked ); this.syncPlan(); this.prewarm(); } );
+		this.on( 'f-deploy', 'change', ( e ) => { if ( this.locked() ) return; sound.click( true ); this.launch.deploy = e.target.value; this.launch.delay = e.target.value === 'apogee' ? 0 : this.delayFor( this.launch.motorId ); this.app.L.deploy = e.target.value; this.app.remember( { deploy: e.target.value } ); this.recompute(); } );
+		on( 'f-chute', 'change', ( e ) => { if ( this.locked() ) return; this.launch.parachute.diameter = +e.target.value; this.launch.parachute.mass = chuteMass( +e.target.value ); this.app.L.chuteD = +e.target.value; this.app.L.chuteTouched = true; this.app.remember( { chuteD: +e.target.value, chuteCd: this.app.L.chuteCd } ); sound.tick(); this.recompute(); } );
+		on( 'f-ride', 'change', ( e ) => { if ( this.locked() ) return; this.launch.monkey.ride = e.target.checked; setSetting( 'ride', e.target.checked ); if ( this.phase === 'ready' ) { if ( e.target.checked ) this.startRide(); else this.stopRide(); } sound.click( e.target.checked ); this.syncPlan(); this.prewarm(); } );
 		this.on( 'f-canopy', 'change', ( e ) => { if ( this.locked() ) return; this.launch.monkey.canopy = e.target.value; sound.click( true ); this.prewarm(); } );
 
 		on( 'key', 'change', ( e ) => this.onKey( e.target.checked ) );
 		on( 'dome', 'click', () => this.onDome() );
+		// a mouse click leaves no focus on a toggle or radio, so the camera keys always reach the field
+		this.root.addEventListener( 'click', ( e ) => { const t = e.target; if ( e.detail > 0 && t && t.matches && t.matches( 'input[type=checkbox], input[type=radio], input[type=range], button' ) ) t.blur(); } );
+		window.addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && this.phase === 'countdown' ) this.abortCountdown(); } );
 
 		on( 's-1x', 'click', () => { sound.tick(); this.setSpeed( 1 ); } );
 		on( 's-q', 'click', () => { sound.tick(); this.setSpeed( 0.25 ); } );
 		on( 'r-again', 'click', () => { sound.tick(); this.again( false ); } );
+		// mid-count or mid-flight: back to the pad at once, the rocket upright and the key safe
+		on( 'r-reset', 'click', () => { sound.tick(); this.hideCount(); this.audio.hush(); this.again( false ); } );
 		on( 'r-seed', 'click', () => { sound.tick(); this.again( true ); } );
 		on( 'r-back', 'click', () => { sound.tick(); this.leave(); } );
+		on( 'fl-tog', 'click', () => { sound.tick(); this.setFlightsOpen( ! this.flOpen ); } );
+		// Conditions starts folded to its title; her choice to open it is kept across reloads
+		const setCond = ( open ) => {
+
+			this.q( 'f-cond' ).classList.toggle( 'open', open );
+			this.q( 'cond-tog' ).setAttribute( 'aria-expanded', String( open ) );
+			try { localStorage.setItem( 'cadmonkey.condOpen', open ? '1' : '0' ); } catch ( _ ) { /* no storage */ }
+
+		};
+		setCond( ( () => { try { return localStorage.getItem( 'cadmonkey.condOpen' ) === '1'; } catch ( _ ) { return false; } } )() );
+		on( 'cond-tog', 'click', () => { sound.tick(); setCond( ! this.q( 'f-cond' ).classList.contains( 'open' ) ); } );
+		q( 'f-flights' ).addEventListener( 'click', ( e ) => {
+
+			const row = e.target.closest( '.fl-row' ), clr = e.target.closest( '#fl-clear' );
+			if ( clr ) { sound.tick(); this.flights = []; saveFlights( this.flights ); this.renderFlights(); }
+			else if ( row ) { sound.tick(); this.replay( row.dataset.id ); }
+			if ( e.target.closest( 'button' ) ) e.target.closest( 'button' ).blur(); // keys such as C and T stay with the field
+		} );
+		window.addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && this.flOpen && this.root.offsetParent !== null ) this.setFlightsOpen( false ); } );
+		if ( typeof ResizeObserver !== 'undefined' ) {
+
+			new ResizeObserver( () => document.body.style.setProperty( '--fh', q( 'f-flights' ).offsetHeight + 'px' ) ).observe( q( 'f-flights' ) );
+			const brand = document.querySelector( '.brand' ); // the column is as wide as the brand bar above it
+			if ( brand ) new ResizeObserver( () => document.body.style.setProperty( '--fw', Math.round( brand.getBoundingClientRect().width ) + 'px' ) ).observe( brand );
+
+		}
+		this.renderFlights();
 		on( 'f-tabs', 'click', ( e ) => {
 
 			const b = e.target.closest( 'button' ); if ( ! b ) return;
@@ -249,6 +308,10 @@ export class FieldScreen {
 
 			this.phase = 'loading';
 			this.model = model; this.spec = spec || model.spec; this.launch = launch;
+			this.findMounts();
+			const switched = this.restoreChoices();
+			this.initCount();
+			if ( switched ) this.autoChute();
 			const warm = this.built; // preload finished, or this is the second visit: a quick fade, no bar
 			this.fade.classList.toggle( 'quick', warm );
 			this.fade.classList.add( 'on' );
@@ -414,13 +477,14 @@ export class FieldScreen {
 		field.stop();
 		if ( this.debris ) { this.debris.dispose(); this.debris = null; }
 		this.heat.reset();
-		// which prep this rocket gets: the Falcon has hinged legs and a twist-off engine section, others just the motor
+		// no pad prep: the rocket stands in its saved flight configuration (the Falcon: engine section on, legs folded)
 		const legs = model.parts.filter( ( p ) => p.flight && p.flight.hinge && ! p.flight.removed );
-		const engine = null; // no prep: the rocket is on the pad in flight configuration, engine section already off, legs out
+		const engine = null;
 		this.legs = legs; this.engine = engine || null;
 		const shown = model;
 		field.rocket.setMode( app.mode );
 		field.setRocket( shown );
+		this.showClusterMotors();
 		this.tint();
 		this.prepped = true;
 		const meta = this.motorMeta();
@@ -466,10 +530,18 @@ export class FieldScreen {
 
 		const { field } = this;
 		field.setCamera( 'ground' );
-		const c = field.pad.controllerPosition(), n = Math.hypot( c.x, c.z ) || 1;
-		field.cameras.ground.pos.set( - c.z / n * 2.2, 0.62, c.x / n * 2.2 );
+		this.padCamPos();
 		field.cameras.autoTrack = true;
 		this.drawCamera( 'ground' );
+
+	}
+
+	/** the ground camera at the pad, 2.2 m off to the side */
+	padCamPos() {
+
+		const g = this.field.cameras.ground, c = this.field.pad.controllerPosition(), n = Math.hypot( c.x, c.z ) || 1;
+		g.pos.set( - c.z / n * 2.2, 0.62, c.x / n * 2.2 );
+		g.tripod = false;
 
 	}
 
@@ -509,9 +581,10 @@ export class FieldScreen {
 		const m = this.monkey;
 		if ( ! this.mOn ) return;
 		const p = this.monkeySpot();
+		m.calm();
 		m.placeAt( p.x, p.z, p.yaw );
 		m.play( 'idle' );
-		if ( this.launch.monkey.ride ) this.startRide();
+		if ( this.q( 'f-ride' ).checked && this.launch.monkey.ride ) this.startRide();
 
 	}
 
@@ -537,6 +610,7 @@ export class FieldScreen {
 
 		this.phase = 'ready';
 		document.body.dataset.fphase = 'ready';
+		this.field.pad.fuse.reset(); this.audio.fuse( null );
 		this.setStatus( '' );
 		this.q( 'key' ).disabled = false; this.q( 'key-lbl' ).textContent = 'Turn to arm';
 		this._riding = false;
@@ -621,7 +695,7 @@ export class FieldScreen {
 		const out = new Map();
 		for ( const x of this.app.motors ) {
 
-			out.set( x.id, { totalImpulse: x.totalImpulse, burnTime: x.burnTime, tw: thrustToWeight( x, dry ), delay: this.motorDelay( x ), ...( sim.get( x.id ) || {} ) } );
+			out.set( x.id, { totalImpulse: x.totalImpulse, burnTime: x.burnTime, tw: thrustToWeight( x, dry, this.clusterCount() ), delay: this.motorDelay( x ), overhang: overhangOf( x, this.spec.mount ) * 1000, ...( sim.get( x.id ) || {} ) } );
 
 		}
 		return out;
@@ -634,7 +708,7 @@ export class FieldScreen {
 		const spec = this.spec;
 		if ( ! this._specIds.has( spec ) ) this._specIds.set( spec, this._specIds.size + 1 );
 		const e = this.launch.env, r = this.launch.rail;
-		return [ this._specIds.get( spec ), JSON.stringify( spec.print ), e.altitude, e.temperature, e.pressure, e.humidity, this.launch.parachute.mass, r.length, r.angle ].join( '|' );
+		return [ this._specIds.get( spec ), JSON.stringify( spec.print ), e.altitude, e.temperature, e.pressure, e.humidity, this.launch.parachute.mass, r.length, r.angle, this.clusterCount() ].join( '|' );
 
 	}
 
@@ -643,8 +717,147 @@ export class FieldScreen {
 		const host = this.q( 'f-motors' );
 		const keep = host.scrollTop;
 		const motors = this.app.motors;
-		host.innerHTML = motorListHtml( { motors, stats: this.motorStats(), sortId: this.msort, selectedId: this.launch.motorId, open: this.mOpen, scale: drawingScale( motors ) } );
+		host.innerHTML = motorListHtml( { motors, stats: this.motorStats(), sortId: this.msort, selectedId: this.launch.motorId, open: this.mOpen, scale: drawingScale( motors ), counts: this.clusterCounts(), count: this.clusterCount(), mounts: this.mountOptions(), mount: this.mountKind(), hideDead: getSetting( 'hideUnusable' ) !== false, goal: this.goal(), goalOpen: !! this.goalOpen } );
 		host.scrollTop = keep;
+
+	}
+
+	/** a model with a cluster fix flies either mount: the cluster, or the file's own single mount when it has one */
+	findMounts() {
+
+		const m = this.model;
+		this._mounts = null;
+		if ( ! m ) return;
+		const prob = ( m.problems || [] ).find( ( p ) => p.fix && p.fix.kind === 'cluster' ) || ( m.problems || [] ).find( ( p ) => ( p.alternatives || [] ).some( ( a ) => a.kind === 'cluster' ) );
+		const applied = ( m.fixes || [] ).find( ( f ) => f.kind === 'cluster' );
+		const fx = applied || ( prob && ( prob.fix && prob.fix.kind === 'cluster' ? prob.fix : prob.alternatives.find( ( a ) => a.kind === 'cluster' ) ) );
+		if ( ! fx ) return;
+		const keepFixes = m.fixes, keep = m.mountChoice, cur = this.spec && this.spec.mount && this.spec.mount.cluster ? 'cluster' : 'single', other = cur === 'cluster' ? 'single' : 'cluster';
+		if ( ! applied ) m.fixes = [ ...( m.fixes || [] ), fx ];
+		m.mountChoice = other;
+		let alt = null;
+		try { alt = deriveSpec( m, this.app.print ); } finally { m.fixes = keepFixes; m.mountChoice = keep; }
+		if ( ! alt || ! alt.mount ) return;
+		const specs = { [ cur ]: this.spec, [ other ]: alt };
+		if ( ! specs.single.mount ) return;
+		this._mounts = { specs, fx, applied: !! applied, options: [ { id: 'single', label: 'Single mount, ' + Math.round( ( specs.single.mount.innerDiameter ) * 1000 ) + ' mm bore' }, { id: 'cluster', label: clusterLabel( fx.params ) } ] };
+
+	}
+
+	mountOptions() { return this._mounts ? this._mounts.options : []; }
+
+	mountKind() { return this.spec && this.spec.mount && this.spec.mount.cluster ? 'cluster' : 'single'; }
+
+	/** the saved mount and motor for this file, applied before the field is built; true when the mount changed */
+	restoreChoices() {
+
+		const p = loadPrefs( this.model.fileHash ), mo = this._mounts;
+		if ( ! mo || ( p.mount !== 'single' && p.mount !== 'cluster' ) || p.mount === this.mountKind() || ! mo.specs[ p.mount ] ) return false;
+		if ( typeof p.motorId === 'string' ) this.app.L.motorId = p.motorId; // kept by afterSpec when it fits this mount, else the automatic pick
+		this.useMount( p.mount );
+		return true;
+
+	}
+
+	/** the data half of a mount change: the model's spec, the motor list and the launch's motor */
+	useMount( kind ) {
+
+		const mo = this._mounts, m = this.model;
+		if ( kind === 'cluster' && ! mo.applied ) { m.fixes = [ ...( m.fixes || [] ), JSON.parse( JSON.stringify( mo.fx ) ) ]; mo.applied = true; } // choosing the cluster applies it
+		m.mountChoice = kind; m.spec = mo.specs[ kind ]; this.spec = m.spec;
+		this.app.afterSpec();
+		this.launch.motorId = this.app.L.motorId;
+		this.launch.delay = this.launch.deploy === 'apogee' ? 0 : this.delayFor( this.launch.motorId );
+
+	}
+
+	/** while the user has not picked a parachute, size it for this rocket and motor ( 5 m/s descent ) */
+	autoChute() {
+
+		const L = this.app.L, meta = this.motorMeta();
+		if ( L.chuteTouched || ! meta || ! this.spec.dry ) return;
+		const d = chuteFor( this.spec.dry.mass + meta.totalMass * this.clusterCount(), L.chuteCd );
+		L.chuteD = d; this.launch.parachute.diameter = d; this.launch.parachute.mass = chuteMass( d );
+
+	}
+
+	/** fly the other mount: its own spec, motor list, rocket and forecasts */
+	setMount( kind ) {
+
+		const mo = this._mounts;
+		if ( ! mo || ! mo.specs[ kind ] || kind === this.mountKind() ) return;
+		const m = this.model;
+		this.useMount( kind );
+		this.app.remember( { mount: kind } );
+		this.initCount();
+		this.field.setRocket( m );
+		const meta = this.motorMeta();
+		if ( meta ) this.field.pad.setMotorDiameter( Math.round( meta.diameter * 1000 ) );
+		this.showClusterMotors();
+		this.tint();
+		this.renderMotors();
+		this.fillForecasts();
+		this.recompute();
+		this.prewarm();
+
+	}
+
+	/** the balanced motor counts the mount offers (empty for a single-bore mount) */
+	clusterCounts() { const m = this.spec && this.spec.mount; return m && m.ports && m.ports.length ? [ ...portSets( m.ports ).keys() ].sort( ( a, b ) => a - b ) : []; }
+
+	/** motors fired together: the saved choice when the mount offers it, else every port */
+	clusterCount() {
+
+		const c = this.clusterCounts();
+		if ( ! c.length ) return 1;
+		const want = this.launch && this.launch.motorCount;
+		return c.includes( want ) ? want : c[ c.length - 1 ];
+
+	}
+
+	/** the motors seated in the cluster mount's ports for the current count */
+	/** the motor case that sticks out behind a short mount, drawn on the rocket ( none when the motor sits inside ) */
+	showMotorCase() {
+
+		if ( ! this.field ) return;
+		const meta = this.motorMeta(), part = meta && this.spec ? motorCasePart( meta, this.spec ) : null;
+		this.field.rocket.setMotorCase( part, part ? overhangOf( meta, this.spec.mount ) : 0 );
+
+	}
+
+	showClusterMotors() {
+
+		this.showMotorCase();
+		const ports = this.spec && this.spec.mount && this.spec.mount.ports;
+		if ( ! ports || ! ports.length || ! this.field ) return;
+		const meta = this.motorMeta();
+		this.field.rocket.setClusterMotors( portsFor( ports, this.clusterCount() ).map( ( i ) => ports[ i ] ), meta ? meta.diameter : 0.013, meta ? meta.length : 0.045 );
+
+	}
+
+	setCount( n ) {
+
+		const c = this.clusterCounts();
+		if ( ! c.includes( n ) ) n = c[ c.length - 1 ] || 1;
+		this.launch.motorCount = n;
+		this.app.remember( { motorCount: n } );
+		try { localStorage.setItem( 'cadmonkey.motorCount', String( n ) ); } catch ( _ ) { /* no storage */ }
+		this.showClusterMotors();
+		this.renderMotors();
+		this.fillForecasts();
+		this.recompute();
+		this.prewarm();
+
+	}
+
+	/** on entering the field: the saved count if this mount offers it */
+	initCount() {
+
+		const c = this.clusterCounts();
+		if ( ! c.length ) { delete this.launch.motorCount; return; }
+		let n = this.model ? loadPrefs( this.model.fileHash ).motorCount : NaN; // this file's saved count first, else the last count used anywhere
+		if ( ! c.includes( n ) ) { try { n = parseInt( localStorage.getItem( 'cadmonkey.motorCount' ), 10 ); } catch ( _ ) { /* no storage */ } }
+		this.launch.motorCount = c.includes( n ) ? n : c[ c.length - 1 ];
 
 	}
 
@@ -665,9 +878,9 @@ export class FieldScreen {
 		if ( ! this.mcache.has( key ) ) { this.mcache.set( key, new Map() ); if ( this.mcache.size > 6 ) this.mcache.delete( this.mcache.keys().next().value ); }
 		const sim = this.mcache.get( key );
 		const todo = this.app.motors.filter( ( x ) => ! sim.has( x.id ) );
-		if ( ! todo.length ) return;
+		if ( ! todo.length ) return Promise.resolve();
 		const t0 = performance.now();
-		( async () => {
+		return ( async () => {
 
 			const dry = this.spec.dry.mass + ( this.launch.parachute.mass || 0 );
 			for ( const x of todo ) {
@@ -678,7 +891,7 @@ export class FieldScreen {
 					await this.app.physics.prepare( x.id );
 					const r = this.app.physics.rate( this.spec, { ...this.launch, motorId: x.id, delay: this.motorDelay( x ) || 0 } );
 					const rail = this.launch.rail;
-					sim.set( x.id, { apogee: r.estimate.apogee, maxSpeed: r.estimate.maxSpeed, railExit: railExitSpeed( getMotorLibrary().curve( x.id ), dry, rail.length, rail.angle ) } );
+					sim.set( x.id, { apogee: r.estimate.apogee, maxSpeed: r.estimate.maxSpeed, margin: r.estimate.margin, railExit: railExitSpeed( getMotorLibrary().curve( x.id ), dry, rail.length, rail.angle, this.clusterCount() ) } );
 
 				} catch ( _ ) { /* leave blank */ }
 				await new Promise( ( res ) => setTimeout( res, 0 ) );
@@ -692,15 +905,67 @@ export class FieldScreen {
 
 	}
 
+	/** the goal last chosen in the Auto pick menu */
+	goal() { const g = getSetting( 'autoGoal' ); return GOALS.some( ( x ) => x.id === g ) ? g : DEFAULT_GOAL; }
+
+	/** every listed motor has its forecast; a newer fill can cut one short, so ask again a few times */
+	async ensureForecasts() {
+
+		for ( let i = 0; i < 4; i ++ ) {
+
+			await this.fillForecasts();
+			const sim = this.mcache.get( this.motorKey() );
+			if ( sim && this.app.motors.every( ( x ) => sim.has( x.id ) ) ) return;
+
+		}
+
+	}
+
+	/**
+	 * Pick the best motor that can fly for a goal: "best" is the physics' overall rating ( the same one the automatic first pick uses ),
+	 * the rest are the sort keys with the overall rating breaking ties. The pick is a user choice and is saved like one.
+	 */
+	async autoPick( goal ) {
+
+		if ( this.locked() || ! GOALS.some( ( x ) => x.id === goal ) ) return;
+		setSetting( 'autoGoal', goal );
+		this.goalOpen = false;
+		await this.ensureForecasts();
+		if ( this.locked() ) return;
+		const stats = this.motorStats(), pool = this.app.motors.filter( ( x ) => flies( stats.get( x.id ) || {} ) );
+		if ( ! pool.length ) { this.renderMotors(); this.toast( 'No motor in the list can fly this rocket safely' ); return; }
+		const overall = new Map();
+		const rated = ( x ) => {
+
+			if ( ! overall.has( x.id ) ) {
+
+				let v = - 1;
+				try { v = this.app.physics.rate( this.spec, { ...this.launch, motorId: x.id, delay: this.motorDelay( x ) || 0 } ).overall; } catch ( _ ) { /* unrated sorts last */ }
+				overall.set( x.id, v );
+
+			}
+			return overall.get( x.id );
+
+		};
+		const sort = SORTS.find( ( x ) => x.id === goal );
+		const key = ( x ) => { if ( ! sort ) return 0; const v = sort.key( stats.get( x.id ) || {} ); return Number.isFinite( v ) ? v : - Infinity; };
+		pool.sort( ( a, b ) => key( b ) - key( a ) || rated( b ) - rated( a ) || a.totalMass - b.totalMass || a.id.localeCompare( b.id ) );
+		this.setMotor( pool[ 0 ].id );
+		const on = this.q( 'f-motors' ).querySelector( '.motor.on' );
+		if ( on ) on.scrollIntoView( { block: 'nearest' } );
+
+	}
+
 	setMotor( id ) {
 
 		const m = this.motorMeta( id );
 		if ( ! m ) return;
 		this.launch.motorId = id;
 		this.launch.delay = this.launch.deploy === 'apogee' ? 0 : this.delayFor( id );
-		this.app.L.motorId = id; this.app.L.delay = this.launch.delay;
+		this.app.L.motorId = id; this.app.L.delay = this.launch.delay; this.app.remember( { motorId: id } );
 		this.field.pad.setMotorDiameter( Math.round( m.diameter * 1000 ) );
 		this.mOpen.add( groupOf( m ) );
+		this.showClusterMotors();
 		this.renderMotors();
 		this.q( 'f-motor-h' ).textContent = `Motor, fits the ${ Math.round( m.diameter * 1000 ) } mm mount`;
 		this.recompute();
@@ -733,13 +998,13 @@ export class FieldScreen {
 			this.phase = 'armed';
 			document.body.dataset.fphase = 'armed';
 			this.ensureSim();
-			this.sparks();
+			if ( this.mOn && ! this.rides() ) this.monkey.notify( 'armed', { ...this.monkeyCue(), pad: this.field.pad.rodBase(), avoid: [ this.field.pad.rodBase(), this.field.pad.controllerPosition() ] } );
 
 		} else if ( ! on && ( this.phase === 'armed' ) ) {
 
 			this.phase = 'ready';
 			document.body.dataset.fphase = 'ready';
-			this.stopSparks();
+			if ( this.mOn ) this.monkey.notify( 'disarmed' );
 
 		}
 
@@ -776,36 +1041,68 @@ export class FieldScreen {
 
 	}
 
-	sparks() {
-
-		this.stopSparks();
-		const { field } = this;
-		const fire = () => { for ( const c of field.pad.clipPositions() ) field.plume.igniterSpark( c ); this.audio.fizz( field.pad.clipPositions()[ 0 ] || field.pad.rodBase() ); };
-		fire();
-		this._sparkTimer = setInterval( fire, 1400 );
-
-	}
-
-	stopSparks() { clearInterval( this._sparkTimer ); this._sparkTimer = 0; }
-
-	/** Launch: unarmed, it turns the key and lifts the cover on the way (both animate on their own) and ignites at once */
+	/** Launch: unarmed, it turns the key and lifts the cover on the way, then a 3, 2, 1 runs on the ground camera and the motor lights on the beat */
 	async onDome() {
 
+		if ( this.phase === 'countdown' ) { this.abortCountdown(); return; }
 		if ( this.phase !== 'ready' && this.phase !== 'armed' ) return;
 		const token = this.token;
 		this.t_click = performance.now();
 		if ( this.phase === 'ready' ) { this.q( 'key' ).checked = true; this.onKey( true ); }
 		this.phase = 'countdown';
 		document.body.dataset.fphase = 'countdown';
+		this.field.pad.fuse.light( this.t_click ); // the lead lights at the clips and burns to the nozzle by ignition
+		this.renderFlights();
 		sound.thunk();
 		this.setStatus( '' );
-		this.stopSparks();
+		const sim = this.ensureSim(); // the flight is computed while the numbers run
+		sim.catch( () => {} );
+		// the camera she has stays exactly where it is: a ground view keeps its place (tracking if tracking is on), any other view stays.
+		// In free look turned away from the pad, the lens alone pans slowly onto the rocket for the count, still in free look.
+		this.field.cameras.glanceAtRocket();
+		const beat = async ( n ) => {
+
+			this.showCount( n );
+			if ( sound.countdown ) sound.countdown( n );
+			await sleep( Math.max( 0, this.t_click + ( 4 - n ) * 1000 - performance.now() ) );
+			return token === this.token && this.phase === 'countdown';
+
+		};
+
+		for ( const n of [ 3, 2, 1 ] ) if ( ! await beat( n ) ) return;
 		let result;
-		try { result = await this.ensureSim(); } catch ( e ) { this.setStatus( 'The flight could not be computed: ' + e.message ); return; }
-		if ( token !== this.token ) return;
+		try { result = await sim; } catch ( e ) { this.hideCount(); this.setStatus( 'The flight could not be computed: ' + e.message ); return; }
+		if ( token !== this.token || this.phase !== 'countdown' ) return;
+		this.hideCount();
+		this.audio.fuse( null );
+		if ( sound.liftoff ) sound.liftoff();
 		this.startFlight( result );
 
 	}
+
+	showCount( n ) {
+
+		const el = this.q( 'f-count' );
+		el.hidden = false; el.textContent = String( n );
+		el.classList.remove( 'beat' ); void el.offsetWidth; el.classList.add( 'beat' );
+
+	}
+
+	hideCount() { const el = this.q( 'f-count' ); el.hidden = true; el.textContent = ''; el.classList.remove( 'beat' ); }
+
+	/** Launch pressed again, or Esc: the count stops, the key stays armed and the view goes back to the pad */
+	abortCountdown() {
+
+		if ( this.phase !== 'countdown' ) return;
+		this.token = ( this.token || 0 ) + 1;
+		this.hideCount();
+		this.field.pad.fuse.reset(); this.audio.fuse( null ); // the lead goes out at once
+		this.phase = 'armed';
+		document.body.dataset.fphase = 'armed';
+		sound.click( false );
+
+	}
+
 
 	// ------------------------------------------------------------------ playback
 
@@ -863,6 +1160,7 @@ export class FieldScreen {
 		this.phase = 'flight';
 		document.body.dataset.fphase = 'flight';
 		this.app.setScreen( 'fly' );
+		this.renderFlights();
 		this.events = [];
 		this.t0 = performance.now();
 		this.seenFail = 0;
@@ -900,6 +1198,27 @@ export class FieldScreen {
 
 	}
 
+	/** live look targets for the monkey: target is the rocket's body or nose, read fresh every frame from the playing rocket */
+	monkeyCue() {
+
+		const g = this.field.rocket.group, L = this.spec.length, up = new Vector3(), p = new Vector3();
+		const at = ( k ) => p.copy( g.position ).addScaledVector( up.set( 0, 1, 0 ).applyQuaternion( g.quaternion ), L * k ).clone();
+		return { target: () => at( this.phase === 'flight' ? 0.5 : 1 ), nose: () => at( 1 ) };
+
+	}
+
+	/** where and when it comes down: the end of the flight samples, the time left, and whether it broke up */
+	descentPlan() {
+
+		const r = this.result, F = this.field.flight;
+		if ( ! r || ! F ) return null;
+		const tEnd = Number.isFinite( F.landedAt ) ? F.landedAt : F.duration;
+		const s = this.sample( r, tEnd, { pos: new Vector3(), vel: new Vector3(), q: new Quaternion() } );
+		const bad = [ 'noDeploy', 'landingDamage', 'unstable', 'cato', 'buckling', 'couplerShear' ];
+		return { landing: new Vector3( s.pos.x, 0, s.pos.z ), tLand: tEnd, now: () => ( this.field.flight ? this.field.flight.t : tEnd ), broke: ( r.failures || [] ).some( ( f ) => bad.includes( f.type ) ) };
+
+	}
+
 	onEvent( e ) {
 
 		const r = this.result;
@@ -911,11 +1230,18 @@ export class FieldScreen {
 		this.drawEvents();
 		const s = this._s;
 		if ( e.type === 'ejection' || ( e.type === 'deploy' && ! r.events.some( ( x ) => x.type === 'ejection' ) ) ) this.audio.pop( this.field.rocket.group.position.clone().addScaledVector( new Vector3( 0, 1, 0 ).applyQuaternion( this.field.rocket.group.quaternion ), this.spec.length * 0.85 ) );
-		if ( e.type === 'landing' ) this.audio.thud( this.field.rocket.group.position, 0.7 );
+		if ( e.type === 'landing' ) this.audio.landing( this.field.rocket.group.position, r );
 		if ( e.type === 'ignition' ) this.audio.fizz( this.field.pad.rodBase() );
 		// the monkey builder's API: monkey.notify( event, data ) with world positions; a no-op until it exists
 		const named = { ignition: 'ignition', railExit: 'liftoff', apogee: 'apogee', landing: 'landing' }[ e.type ];
-		if ( named && this.mOn && typeof this.monkey.notify === 'function' ) this.monkey.notify( named, { position: this.field.rocket.group.position.clone(), pad: this.field.pad.rodBase(), t: e.t } );
+		if ( named && this.mOn && typeof this.monkey.notify === 'function' ) {
+
+			const data = { position: this.field.rocket.group.position.clone(), pad: this.field.pad.rodBase(), t: e.t, ...this.monkeyCue() };
+			if ( e.type === 'apogee' ) data.descent = this.descentPlan();
+			this.monkey.notify( named, data );
+
+		}
+
 		void s;
 
 	}
@@ -958,6 +1284,7 @@ export class FieldScreen {
 
 			this.audio.ambience( dt );
 			this.audio.roar( 0, 1, field.rocket.group.position );
+			this.audio.fuse( field.pad.fuse.beadWorld() );
 
 		}
 
@@ -985,6 +1312,7 @@ export class FieldScreen {
 		const h = this.hud, q = this.q;
 		const set = ( id, v ) => { const el = q( id ); if ( el.textContent !== v ) el.textContent = v; };
 		set( 't-alt', String( Math.round( h.alt ) ) ); set( 't-spd', String( Math.round( h.speed ) ) ); set( 't-acc', h.accel.toFixed( 1 ) );
+		if ( this._frame % 10 === 0 ) set( 'fl-title', this.flightsTitle() );
 		const dur = this.field.flight ? this.field.flight.duration : 0;
 		set( 's-time', h.t.toFixed( 2 ) + ' of ' + dur.toFixed( 1 ) + ' s' );
 		this.q( 's-fill' ).style.width = ( dur ? clamp( h.t / dur, 0, 1 ) * 100 : 0 ) + '%';
@@ -1024,14 +1352,13 @@ export class FieldScreen {
 	drawCamera( name ) {
 
 		const c = this.field.cameras;
-		const label = { ground: 'Ground tracking', onboard: 'Rocketcam', chase: 'Chase' }[ name ] || name;
+		const label = { ground: 'Ground', onboard: 'Rocketcam', chase: 'Chase', walk: 'Walking' }[ name ] || name;
 		let tail = '';
-		if ( name === 'ground' ) tail = c.autoTrack ? ', tracking' : ', <b>Free look</b>, <kbd>T</kbd> to track <button type="button" id="f-track" style="pointer-events:auto;font:inherit;padding:0 .5em;margin-left:.3em">Track</button>';
+		if ( name === 'ground' ) tail = c.autoTrack ? ', tracking' : ', <b>Free look</b>, <kbd>T</kbd> to track';
 		else if ( name === 'chase' ) tail = ', drag to look';
+		else if ( name === 'walk' ) tail = ', <kbd>WASD</kbd> to move, <kbd>Shift</kbd> to run';
 		const el = this.q( 'f-cam' );
-		el.innerHTML = `<b>${ label }</b>${ tail }. <kbd>C</kbd> to switch`;
-		const b = el.querySelector( '#f-track' );
-		if ( b ) b.onclick = () => c.setAutoTrack( true );
+		el.innerHTML = name === 'walk' ? `<b>${ label }</b>${ tail }, <kbd>C</kbd> to switch<span id="f-walk-t"></span>` : `<b>${ label }</b>${ tail }. <kbd>C</kbd> to switch`;
 
 	}
 
@@ -1165,26 +1492,13 @@ export class FieldScreen {
 
 	showResult() {
 
-		const r = this.result, q = this.q, launch = this.launch;
+		const r = this.result, launch = this.launch;
 		this.phase = 'result';
 		document.body.dataset.fphase = 'result';
 		this.audio.roar( 0, 1, new Vector3() );
 		const sum = r.summary, fails = r.failures || [];
-		const grade = r.rating ? r.rating.grade : '-';
-		const bad = fails.some( ( f ) => [ 'cato', 'noDeploy', 'unstable' ].includes( f.type ) );
-		const title = fails.some( ( f ) => f.type === 'cato' ) ? 'Lost it on the pad' : ( fails.some( ( f ) => f.type === 'noDeploy' ) ? 'Came down hard' : ( fails.some( ( f ) => f.type === 'unstable' ) ? 'Flew sideways' : ( fails.length ? 'Flew, came home bent' : 'Clean flight' ) ) );
 		const meta = this.motorMeta();
-		const g = q( 'r-grade' ); g.textContent = grade; g.className = 'letter ' + ( grade === 'A' || grade === 'B' ? 'good' : ( grade === 'C' ? 'mid' : 'bad' ) );
-		q( 'r-title' ).textContent = title;
-		q( 'r-sub' ).textContent = `${ meta ? motorName( meta ) : launch.motorId } in ${ this.app.print.filament }, seed ${ launch.seed }`;
-		q( 'r-rate' ).textContent = r.rating ? `Post-flight rating ${ Math.round( r.rating.overall ) } of 100` : '';
-		const lx = sum.landing[ 0 ], lz = sum.landing[ 2 ] ?? sum.landing[ 1 ];
-		const bearing = Math.atan2( lx, - lz );
-		q( 'r-pair' ).innerHTML = [ [ 'Top', Math.round( sum.apogee ) + ' m' ], [ 'Fastest', Math.round( sum.maxSpeed ) + ' m/s' ], [ 'Flight', sum.flightTime.toFixed( 1 ) + ' s' ], [ 'Landed', Math.round( sum.landingDistance ) + ' m ' + compass( bearing ) ] ]
-			.map( ( [ k, v ] ) => `<div><span>${ k }</span><b>${ esc( v ) }</b></div>` ).join( '' );
-		q( 'r-fails' ).innerHTML = fails.map( ( f ) => `<div class="fail"><b>${ esc( FAIL[ f.type ] || f.type ) } at ${ f.t.toFixed( 1 ) } s</b>${ esc( f.message || '' ) }</div>` ).join( '' )
-			|| `<div class="ok"><b>Nothing broke</b>${ esc( ( r.rating && r.rating.notes && r.rating.notes[ 0 ] ) || 'It flew the way the numbers said it would.' ) }</div>`;
-		const mk = q( 'r-monkey' );
+		const mk = this.q( 'r-monkey' );
 		if ( this.rides() && r.monkey ) {
 
 			const m = r.monkey, n = Math.floor( m.samples.length / 7 );
@@ -1192,44 +1506,113 @@ export class FieldScreen {
 			const reason = m.reason === 'apogee' ? 'at the top' : ( m.reason === 'hypoxia' ? 'when the air got thin' : 'on the ground' );
 			const d = Math.hypot( m.landing[ 0 ], m.landing[ 2 ] ?? m.landing[ 1 ] );
 			mk.hidden = false;
-			mk.innerHTML = `<b>Monkey let go ${ reason }</b>${ esc( launch.monkey.canopy === 'umbrella' ? 'Umbrella' : 'Parachute' ) } open at ${ Math.round( m.samples[ ci * 7 + 1 ] ) } m, landed ${ Math.round( d ) } m from the pad.`;
+			mk.textContent = `Monkey let go ${ reason }, ${ launch.monkey.canopy === 'umbrella' ? 'umbrella' : 'parachute' } open at ${ Math.round( m.samples[ ci * 7 + 1 ] ) } m, landed ${ Math.round( d ) } m from the pad.`;
 			this.monkeySummary = { reason: m.reason, canopyAlt: m.samples[ ci * 7 + 1 ], landed: d };
 
 		} else { mk.hidden = true; }
 
-		void bad;
+		this.flights.unshift( {
+			id: Date.now().toString( 36 ) + Math.random().toString( 36 ).slice( 2, 6 ), ts: Date.now(), seed: launch.seed, motorId: launch.motorId, motor: meta ? motorName( meta ) : launch.motorId,
+			apogee: Math.round( sum.apogee ), maxSpeed: Math.round( sum.maxSpeed ), flightTime: + sum.flightTime.toFixed( 1 ), outcome: OUTCOME( fails ),
+			fails: [ ...new Set( fails.map( ( f ) => FAIL[ f.type ] || f.type ) ) ],
+		} );
+		this.flights.length = Math.min( this.flights.length, FLIGHT_CAP );
+		saveFlights( this.flights );
+		this.renderFlights();
 		this.app.setScreen( 'result' );
 
 	}
 
-	/** Fly again: back on the pad, same or a new seed. The monkey walks back to the controller. */
-	async again( newSeed ) {
+	// ------------------------------------------------------------------ the Flights panel
 
-		const token = this.token = ( this.token || 0 ) + 1;
+	setFlightsOpen( on ) {
+
+		this.flOpen = !! on;
+		this.renderFlights();
+
+	}
+
+	/** the panel's headline: the latest flight, or the live one while a flight is running */
+	flightsTitle() {
+
+		const live = [ 'countdown', 'flight', 'ending' ].includes( this.phase );
+		if ( live ) return `In flight, ${ Math.round( this.hud.alt || 0 ) } m`;
+		const f = this.flights[ 0 ];
+		return f ? `${ f.apogee } m, ${ f.outcome }` : 'Flights you fly are listed here';
+
+	}
+
+	renderFlights() {
+
+		const q = this.q, f = this.flights;
+		const live = [ 'countdown', 'flight', 'ending' ].includes( this.phase );
+		q( 'fl-title' ).textContent = this.flightsTitle();
+		q( 'fl-tog' ).setAttribute( 'aria-expanded', String( this.flOpen ) );
+		q( 'f-flights' ).classList.toggle( 'open', this.flOpen );
+		q( 'r-again' ).hidden = q( 'r-seed' ).hidden = live || ! f.length;
+		q( 'r-reset' ).hidden = ! live;
+		const log = q( 'fl-log' );
+		log.hidden = ! this.flOpen;
+		if ( ! this.flOpen ) return;
+		const fits = ( id ) => this.app.motors.some( ( m ) => m.id === id );
+		log.innerHTML = f.length
+			? f.map( ( x ) => `<button class="fl-row${ x.fails.length ? ' bad' : '' }" data-id="${ esc( x.id ) }"${ fits( x.motorId ) ? '' : ' disabled' }><span class="r1"><b>${ x.apogee } m</b><em>${ esc( x.outcome ) }</em></span><span class="r2">${ esc( x.motor ) }, seed ${ x.seed }</span><span class="r2">${ x.maxSpeed } m/s top speed, ${ x.flightTime } s flight, ${ esc( fmtDate( x.ts ) ) }</span>${ x.fails.length ? `<span class="r3">${ esc( x.fails.join( ', ' ) ) }</span>` : '' }</button>` ).join( '' ) + '<button class="fl-clear" id="fl-clear">Clear the log</button>'
+			: '<p class="fl-empty">No flights yet.</p>';
+
+	}
+
+	/** a row of the log: the same seed and motor again */
+	replay( id ) {
+
+		const x = this.flights.find( ( y ) => y.id === id );
+		if ( ! x || ! this.motorMeta( x.motorId ) ) return;
+		this.launch.seed = x.seed; this.app.L.seed = x.seed;
+		this.setMotor( x.motorId );
+		this.again( false );
+
+	}
+
+	/** Fly again: back on the pad, same or a new seed. The monkey walks back to the controller. */
+	/**
+	 * Fly again / New seed: straight back to the pad in one frame. No fade, no sleeps: the field is reset in place,
+	 * the rocket is re-posed on the rod, and the next flight's simulation starts in the background.
+	 */
+	again( newSeed ) {
+
+		const T = this.againTimes = {}, t0 = performance.now();
+		let tm = t0;
+		const mark = ( k ) => { const n = performance.now(); T[ k ] = + ( n - tm ).toFixed( 2 ); tm = n; };
+		this.token = ( this.token || 0 ) + 1;
 		if ( newSeed ) { this.launch.seed = randomSeed(); this.app.L.seed = this.launch.seed; }
 		const { field, model } = this;
 		const monkey = this.mOn ? this.monkey : null;
-		this.fade.classList.add( 'on' ); this.q( 'fade-t' ); document.getElementById( 'fade-t' ).textContent = 'Back to the pad';
-		await sleep( 380 );
-		field.stop();
+		field.stop(); // debris, smoke, chute cloth, scorch and the rocket pose are cleared inside
 		this.heat.reset();
-		this.fx = []; this.result = null; this.simPromise = null; this.hurry = false; this.monkeySummary = null;
-		if ( monkey ) { monkey.clearCanopy(); monkey.letGoOfRocket(); }
+		this.fx = []; this.result = null; this.simPromise = null; this.simKey = null; this.hurry = false; this.monkeySummary = null;
+		mark( 'sceneReset' );
 		field.setTimeScale( 1 );
-		field.setRocket( model ); // flight layout: legs out, engine section gone, as the prep left it
+		field.setRocket( model ); // flight layout as saved
+		this.showClusterMotors();
 		this.tint();
+		mark( 'rocketRepose' );
+		if ( monkey ) { monkey.clearCanopy(); monkey.letGoOfRocket(); }
+		this._riding = false;
+		if ( monkey ) this.placeMonkey();
+		mark( 'monkey' );
 		this.app.setScreen( 'pad' );
 		document.body.dataset.fphase = 'ready';
-		this._riding = false;
 		this.q( 'key' ).checked = false; this.q( 'key' ).disabled = false;
 		this.q( 'f-toast' ).hidden = true;
-		this.groundCam();
-		this.phase = 'ready';
-		this.prewarm( 0 );
-		await sleep( 100 );
 		this.fade.classList.remove( 'on' );
-		if ( token !== this.token ) return;
-		if ( monkey ) this.placeMonkey();
+		this.groundCam();
+		const C = field.cameras; C.blend = 1; C.from = null; C._g.init = false; C.cut(); // the view is on the pad this frame: no blend from the flight camera, no carried motion blur
+		this.phase = 'ready';
+		this.field.pad.fuse.reset();
+		this.renderFlights();
+		mark( 'ui' );
+		this.prewarm( 0 ); // the next flight is computed in the worker while the pad is already showing
+		mark( 'simStart' );
+		T.total = + ( performance.now() - t0 ).toFixed( 2 );
 
 	}
 
@@ -1238,7 +1621,7 @@ export class FieldScreen {
 
 		if ( this.phase === 'none' || this.phase === 'loading' ) return;
 		this.token = ( this.token || 0 ) + 1;
-		this.stopSparks();
+		this.hideCount();
 		this.audio.hush();
 		if ( this.field ) { this.field.stop(); this.field.stopLoop(); }
 		if ( this.heat ) this.heat.reset();
@@ -1253,7 +1636,6 @@ export class FieldScreen {
 
 		const app = this.app;
 		this.token = ( this.token || 0 ) + 1;
-		this.stopSparks();
 		this.fade.classList.add( 'on' ); document.getElementById( 'fade-t' ).textContent = 'Back to the hangar';
 		await sleep( 420 );
 		this.halt();

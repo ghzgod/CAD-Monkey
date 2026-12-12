@@ -3,6 +3,7 @@ import { BoxGeometry, CylinderGeometry, TubeGeometry, RoundedBoxGeometry, Sphere
 import { Material } from '../engine/render/Material.js';
 import { LAYERS } from './core/SceneRenderer.js';
 import { standard } from './materials/Materials.js';
+import { Fuse } from './Fuse.js';
 
 // The launch pad: an Estes Porta-Pad style tripod with a 5 in blast deflector and a launch rod
 // (1/8 in for 13-18 mm motors, 3/16 in for 24 mm) or a 1010 rail (29 mm and up), plus the
@@ -109,6 +110,7 @@ export class Pad {
 
 		// ---- controller, cable, clips
 		this._buildController( add, { abs, yellow, red, rubber, zinc, alu } );
+		this.fuse = new Fuse( field, this ); // the igniter lead from the clips to the nozzle
 		this.group.updateMatrixWorld( true );
 
 	}

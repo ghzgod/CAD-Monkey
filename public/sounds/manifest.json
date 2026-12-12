@@ -1,32 +1,29 @@
 {
  "ui": [
-  "ui/click_off",
-  "ui/click_on",
-  "ui/cover_close",
-  "ui/cover_open",
-  "ui/key_armed",
-  "ui/key_disarmed",
-  "ui/launch_button",
-  "ui/thunk",
-  "ui/tick"
+  "ui/launch_press",
+  "ui/liftoff",
+  "ui/one",
+  "ui/three",
+  "ui/two"
  ],
  "flight": [
   "flight/chute",
+  "flight/crash",
   "flight/igniter",
-  "flight/pop",
+  "flight/land_soft",
+  "flight/poof",
   "flight/roar_loop",
   "flight/roar_start",
-  "flight/roar_tail",
-  "flight/thud"
+  "flight/roar_tail"
  ],
  "ambience": [
-  "ambience/bird_1",
-  "ambience/bird_2",
-  "ambience/bird_3",
-  "ambience/bird_4",
-  "ambience/bird_5",
-  "ambience/bird_6",
-  "ambience/gust",
-  "ambience/rain"
+  "ambience/insects",
+  "ambience/rain",
+  "ambience/skylark_1",
+  "ambience/skylark_2",
+  "ambience/skylark_3",
+  "ambience/skylark_4",
+  "ambience/skylark_5",
+  "ambience/wind"
  ]
 }

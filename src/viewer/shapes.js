@@ -1,3 +1,5 @@
+import { clusterMesh } from '../import/cluster.js';
+
 // Small generated meshes for the virtual parts a fix would add ( fins, mount tube with rings, lug, nose weight ).
 // Model frame: y up along the rocket, y = length - station.
 
@@ -142,6 +144,8 @@ export function fixMesh( fix, spec ) {
 		return cat( parts );
 
 	}
+
+	if ( fix.kind === 'cluster' ) return clusterMesh( p, L );
 
 	if ( fix.kind === 'lug' ) {
 

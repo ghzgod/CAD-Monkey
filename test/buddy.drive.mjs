@@ -373,7 +373,7 @@ export default async function drive( page, { root } ) {
 			let viaField = false;
 			try {
 
-				await page.getByText( 'Launch anyway' ).first().click( { timeout: 5000 } );
+				await page.locator( '#go' ).click( { timeout: 5000 } );
 				viaField = await until( () => [ 'pad', 'fly', 'result' ].includes( document.body.dataset.screen ), null, 90000 );
 
 			} catch ( e ) { viaField = false; }

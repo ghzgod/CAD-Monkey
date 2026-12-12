@@ -138,10 +138,32 @@ export class Hangar {
 
 		this.model = model;
 		this.layout = layout;
+		this.user.clear(); this.isolated = null; this.highlighted.clear();
+		this._extra = null;
+		await this._loadParts();
+
+	}
+
+	/**
+	 * A virtual Part drawn with the model and not part of it ( the motor case sticking out of the mount ), or null. Camera, edits,
+	 * isolate and highlights stay as they are.
+	 */
+	async setExtraPart( part ) {
+
+		if ( part === ( this._extra || null ) ) return;
+		this._extra = part || null;
+		if ( this.model ) await this._loadParts( false );
+
+	}
+
+	async _loadParts( frame = true ) {
+
+		const model = this.model;
 		const ignored = new Set( model.ignored || [] );
 		this._parts = model.parts.filter( ( p ) => ! ignored.has( p.id ) );
+		if ( this._extra ) this._parts.push( this._extra );
 		this._partById = new Map( this._parts.map( ( p, i ) => [ p.id, i ] ) );
-		this.user.clear(); this.isolated = null; this.highlighted.clear();
+		for ( const p of this._parts ) if ( p.meta && p.meta.paint && ! this.overrides.finished.has( p.id ) ) this.overrides.finished.set( p.id, { base: toLinear( p.meta.paint ) } );
 		const t0 = performance.now();
 		const blases = await this.blas.getAll( this._parts );
 		this.stats.buildMs = performance.now() - t0;
@@ -152,6 +174,7 @@ export class Hangar {
 		this._layoutBaseDirty = true;
 		this._rebuild();
 		this.setMaterialsDirty();
+		if ( ! frame ) return;
 		this.frameModel();
 		this.emit( 'ready', { ...this.stats, bvhWorkerMs: this.blas.stats.totalMs } );
 

@@ -185,19 +185,19 @@ export class Smoke {
 
 	}
 
-	// the ejection charge: a burst of many overlapping soft puffs. They start in a tight, uneven knot, are thrown out and slow
-	// at once, differ in size and density so they merge into one ragged cloud, and are sheared by the wind (the higher ones
-	// drift faster), growing and thinning over about five seconds.
-	puff( position, amount = 1, spread = 1.3 ) {
+	// the ejection charge: a model rocket's black powder charge is a fraction of a gram, so its smoke is a small grey-white puff
+	// about a metre across that thins out in a second or two (not a cloud that hides the deployment). Overlapping soft puffs
+	// start in a tight, uneven knot, are thrown out and slow at once, and are sheared by the wind.
+	puff( position, amount = 1, spread = 0.9 ) {
 
 		const v = new Vector3(), p = new Vector3();
-		for ( let i = 0; i < 90 * amount; i ++ ) {
+		for ( let i = 0; i < 36 * amount; i ++ ) {
 
 			v.set( this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5 ).normalize().multiplyScalar( spread * ( 0.2 + Math.pow( this.rand(), 0.7 ) ) );
 			v.y *= 0.7;
 			const big = this.rand() < 0.25;
 			p.copy( position ).addScaledVector( v, 0.05 * this.rand() );
-			this._spawn( p, v, { life: 4.2 + this.rand() * 2.4, r0: 0.08 + this.rand() * 0.1, r1: big ? 1.3 + this.rand() * 0.8 : 0.5 + this.rand() * 0.6, dens: 0.8 + this.rand() * 0.6, hot: 0.2, shear: 0.1 + this.rand() * 0.1 } );
+			this._spawn( p, v, { life: 1.3 + this.rand() * 0.9, r0: 0.05 + this.rand() * 0.05, r1: big ? 0.45 + this.rand() * 0.25 : 0.2 + this.rand() * 0.2, dens: 0.6 + this.rand() * 0.4, hot: 0.2, shear: 0.1 + this.rand() * 0.1 } );
 
 		}
 

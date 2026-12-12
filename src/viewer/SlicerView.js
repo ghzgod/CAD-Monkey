@@ -8,6 +8,7 @@ import { SlicerCamera, attachCameraInput } from './camera.js';
 import { I4, mul4, rotateAbout4, invertAffine, transformBox, EMPTY_BOX, unionBox, localBounds, hexToLinear } from './mat.js';
 import { castRay } from './picking.js';
 import { fixMesh } from './shapes.js';
+import { clusterMotorsMesh } from '../import/cluster.js';
 import { Callout, SEVERITY, freeRect } from './callout.js';
 
 const FRAME_FLOATS = 84, PART_FLOATS = 28;
@@ -321,10 +322,29 @@ export class SlicerView {
 		this._dropFocus( true );
 		this.model = model;
 		this.layout = layout;
+		this.user.clear(); this.isolated = null; this.highlighted.clear(); this.selected = null; this.hover = null;
+		this._loadParts( true );
+
+	}
+
+	/** a virtual part drawn with the rocket ( the motor case sticking out of a short mount ), or null; the view and edits stay */
+	async setExtraPart( part ) {
+
+		if ( ( part || null ) === ( this._extra || null ) ) return;
+		this._extra = part || null;
+		if ( this.model ) this._loadParts( false );
+
+	}
+
+	_loadParts( frame ) {
+
+		const model = this.model;
 		const ignored = new Set( model.ignored || [] );
 		this._parts = model.parts.filter( ( p ) => ! ignored.has( p.id ) );
+		if ( this._extra ) this._parts.push( this._extra );
 		this._partById = new Map( this._parts.map( ( p, i ) => [ p.id, i ] ) );
-		this.user.clear(); this.isolated = null; this.highlighted.clear(); this.selected = null; this.hover = null;
+		// the model's own paint job is its finished colour until she recolours the part
+		for ( const p of this._parts ) if ( p.meta && p.meta.paint && ! this.overrides.finished.has( p.id ) ) this.overrides.finished.set( p.id, { base: hexToLinear( p.meta.paint ) } );
 		const t0 = performance.now();
 		let tri = 0, bytes = 0;
 		for ( const p of this._parts ) { const g = this._geoFor( p ); tri += g.count / 3; bytes += g.bytes; }
@@ -333,8 +353,7 @@ export class SlicerView {
 		this.stats = { ...this.stats, triangles: tri, gpuBytes: bytes, buildMs: performance.now() - t0 };
 		this._rebuild();
 		this.setMaterialsDirty();
-		this.frameModel();
-		this.emit( 'ready', { ...this.stats } );
+		if ( frame ) { this.frameModel(); this.emit( 'ready', { ...this.stats } ); }
 
 	}
 
@@ -350,7 +369,7 @@ export class SlicerView {
 
 	_baseMatrix( part ) { return this.user.get( part.id ) || this._layoutMatrix( part ); }
 
-	_isPresent( p ) { return ! ( this.layout === 'flight' && p.flight && p.flight.removed ); }
+	_isPresent( p ) { return ! ( ( p.meta && p.meta.virtual && this.layout === 'display' ) ||  this.layout === 'flight' && ( ( p.flight && p.flight.removed ) || ( this._ownMountGone && ( p.role === 'mount' || ( p.meta && p.meta.placeKind === 'mount-ring' ) ) ) ) ); }
 
 	_isActive( p ) { return this._isPresent( p ) && ( this.isolated === null || p.id === this.isolated ); }
 
@@ -405,6 +424,7 @@ export class SlicerView {
 		this._sceneBounds = { centre: c, radius: Math.max( 0.5 * Math.hypot( bounds[ 3 ] - bounds[ 0 ], bounds[ 4 ] - bounds[ 1 ], bounds[ 5 ] - bounds[ 2 ] ), 1e-3 ), min: bounds.slice( 0, 3 ), max: bounds.slice( 3 ) };
 		this._updateSection();
 		this._buildVirtual();
+		this._buildApplied();
 		this._partsDirty = true;
 		this._kick();
 
@@ -541,6 +561,28 @@ export class SlicerView {
 
 	}
 
+	/** an applied cluster mount in the Flight layout: the printed mount and its motor casings, drawn solid */
+	_buildApplied() {
+
+		const d = this.device;
+		for ( const a of this._applied || [] ) { a.geo.pos.destroy(); a.geo.nor.destroy(); a.geo.idx.destroy(); }
+		this._applied = [];
+		const cf = this.layout === 'flight' && this.model && ( this.model.fixes || [] ).find( ( f ) => f.kind === 'cluster' );
+		if ( ! cf || ! this.model.spec ) return;
+		const L = this.model.spec.length;
+		const up = ( arr, usage ) => { const b = d.createBuffer( { size: Math.max( 16, arr.byteLength ), usage: usage | GPUBufferUsage.COPY_DST, mappedAtCreation: true } ); new arr.constructor( b.getMappedRange() ).set( arr ); b.unmap(); return b; };
+		const m = I4();
+		m[ 12 ] = this._shift[ 0 ]; m[ 13 ] = this._shift[ 1 ]; m[ 14 ] = this._shift[ 2 ];
+		const colours = [ defaultFinished( 'mount' ).base, [ 0.30, 0.17, 0.08 ] ];
+		[ fixMesh( cf, this.model.spec ), clusterMotorsMesh( cf.params, L ) ].forEach( ( mesh, i ) => {
+
+			const geo = { pos: up( mesh.positions, GPUBufferUsage.VERTEX ), nor: up( mesh.normals, GPUBufferUsage.VERTEX ), idx: up( mesh.indices, GPUBufferUsage.INDEX ), count: mesh.indices.length };
+			this._applied.push( { geo, world: m, colour: colours[ i ] } );
+
+		} );
+
+	}
+
 	/** the mesh of what the fix would add, as one more translucent part */
 	_buildVirtual() {
 
@@ -580,7 +622,7 @@ export class SlicerView {
 	_writeParts() {
 
 		const n = this._ent.length, a = this.partsData;
-		this._growParts( n + 2 );
+		this._growParts( n + 4 );
 		const F = this.focus, ghostOn = !! ( F && F.ids.size );
 		for ( let i = 0; i < n; i ++ ) {
 
@@ -605,7 +647,15 @@ export class SlicerView {
 
 		}
 
-		this.device.queue.writeBuffer( this.partsBuf, 0, a, 0, ( n + 1 ) * PART_FLOATS );
+		( this._applied || [] ).forEach( ( e, i ) => {
+
+			const o = ( n + 1 + i ) * PART_FLOATS;
+			a.set( e.world, o );
+			a[ o + 16 ] = e.colour[ 0 ]; a[ o + 17 ] = e.colour[ 1 ]; a[ o + 18 ] = e.colour[ 2 ]; a[ o + 19 ] = 1;
+			a[ o + 20 ] = 0; a[ o + 21 ] = 1; a[ o + 22 ] = 0; a[ o + 23 ] = 0; a[ o + 24 ] = 0; a[ o + 25 ] = 0; a[ o + 26 ] = 0; a[ o + 27 ] = 1;
+
+		} );
+		this.device.queue.writeBuffer( this.partsBuf, 0, a, 0, ( n + 1 + ( this._applied || [] ).length ) * PART_FLOATS );
 		this._partsDirty = false;
 
 	}
@@ -698,6 +748,12 @@ export class SlicerView {
 		A.draw( 6 );
 		A.setPipeline( this._pipe( 'opaque', sec ) );
 		this._draw( A, solid );
+		( this._applied || [] ).forEach( ( e, i ) => {
+
+			A.setVertexBuffer( 0, e.geo.pos ); A.setVertexBuffer( 1, e.geo.nor ); A.setIndexBuffer( e.geo.idx, 'uint32' );
+			A.drawIndexed( e.geo.count, 1, 0, 0, this._ent.length + 1 + i );
+
+		} );
 		if ( ghost.length || this._virtual ) { A.setPipeline( this._pipe( 'ghost', sec ) ); this._draw( A, ghost, true ); }
 		A.end();
 		const flagged = live.filter( ( e ) => e.part.id === this.selected || e.part.id === this.hover || this.highlighted.has( e.part.id ) || ( this.focus && this.focus.ids.has( e.part.id ) ) );

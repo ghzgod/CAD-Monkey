@@ -239,8 +239,8 @@ async function main() {
 	check( 'rocket lands on the ground', Math.abs( p.y - gh ) < 1.0, p.y.toFixed( 2 ) + ' vs ' + gh.toFixed( 2 ) );
 	field.cameras.set( 'onboard' );
 	const order = [];
-	for ( let i = 0; i < 3; i ++ ) window.dispatchEvent( new KeyboardEvent( 'keydown', { code: 'KeyC' } ) ), order.push( field.cameras.name );
-	check( 'C cycles onboard>chase>ground>onboard', order.join() === 'chase,ground,onboard', order.join() );
+	for ( let i = 0; i < 4; i ++ ) window.dispatchEvent( new KeyboardEvent( 'keydown', { code: 'KeyC' } ) ), order.push( field.cameras.name );
+	check( 'C cycles onboard>chase>walk>ground>onboard', order.join() === 'chase,walk,ground,onboard', order.join() );
 	const tr0 = field.cameras.autoTrack;
 	window.dispatchEvent( new KeyboardEvent( 'keydown', { code: 'KeyT' } ) );
 	check( 'T toggles ground auto-track', field.cameras.autoTrack === ! tr0, String( field.cameras.autoTrack ) );
