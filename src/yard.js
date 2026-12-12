@@ -5,7 +5,7 @@ import {block,T,S,R,rx,ry,align} from './renderer.js'
 import {lathe,prism,smoothLathe,extrude,loft,leaf} from './shapes.js'
 const {cos,sin,PI,hypot,abs,max,min}=Math
 export * from './yard_geo.js'
-import {trees,firs,orchardBlocks,roofs,inBox,roofAt} from './yard_geo.js'
+import {trees,firs,orchardBlocks,roofs,inBox,roofAt,walkLine,WALK_W} from './yard_geo.js'
 const TAUc=Math.PI*2
 const lowBall=smoothLathe(Array.from({length:13},(_,i)=>[sin(PI*i/12),-cos(PI*i/12)]),28)
 const stick=smoothLathe([[0,0,1],[1,0,1],[.7,1,1],[0,1,1]],10)
@@ -71,14 +71,14 @@ export function site(){
   }
   for(const [a,b] of edges)line([x+a[0],y+a[1],z+a[2]],[x+b[0],y+b[1],z+b[2]],.075,trim)
  }
- function windowAt(x,y,z,w,h,ang=0,k=h<1.6?12:8){
+ function windowAt(x,y,z,w,h,ang=0,k=h<1.6?12:8,tc=trim,sill=wood){
   const base=T(x,y,z).multiply(R(ang))
   const slab=(d,a,b,c,k=0)=>draw(block,base.clone().multiply(T(0,-d,0)).multiply(S(a,.052,b)),c,k)
-  const m=k===19?.05:.115
-  slab(.01,w+m,h+m*.75,trim);slab(.047,w,h,glass,k)
+  const m=k===19||tc==='#3a3330'?.05:.115
+  slab(.01,w+m,h+m*.75,tc);slab(.047,w,h,glass,k)
   if(w>1)slab(.08,.034,h,wood)
   if(k===13)draw(block,base.clone().multiply(T(0,-.077,h*.43)).multiply(S(w,.044,.033)),trim)
-  if(k!==19)draw(block,base.clone().multiply(T(0,-.08,-.08)).multiply(S(w+.16,.18,.09)),wood)
+  if(k!==19)draw(block,base.clone().multiply(T(0,-.08,-.08)).multiply(S(w+.16,.18,.09)),sill)
  }
  // Split-level west wing and low centre, recessed entry, garage facing east.
  cube(1.065,8.85,0,25.63,16.3,3.54,plaster)
@@ -93,9 +93,12 @@ export function site(){
  hip(...roofs[0])
  hip(...roofs[1])
  hip(...roofs[2])
- cube(-7.625,10.28,3.45,8.25,12.9,2.99,plaster)
+ // upper storey: the west two thirds face the street; the east part steps back about 0.9 m under the same hip ( photo 59 )
+ cube(-8.7,10.28,3.45,6.1,12.9,2.99,plaster)
+ cube(-4.575,10.73,3.45,2.15,12,2.99,plaster)
  hip(...roofs[3])
- for(const x of [-9.9,-6])windowAt(x,3.82,4.59,1.35,1.31)
+ // bronze aluminium sliders with light vertical blinds behind the glass: a wide one near the west end, a narrow one right of centre
+ for(const [x,w] of [[-10.68,1.3],[-6.83,.9]])windowAt(x,3.82,4.75,w,1.1,0,12,'#3a3330','#3a3330')
  for(const y of [5.4,8.3,14.78])windowAt(-11.44,y,4.55,1.35,1.3,-PI/2)
  for(const y of [4,13.8])windowAt(-11.8,y,1.23,1.64,1.24,-PI/2)
  for(const [x,y,z] of [[-11.36,11.9,7.59],[-3.63,6.7,8.13]]){
@@ -104,10 +107,11 @@ export function site(){
   cube(x,y,z+.45,.49,.5,.08,trim)
  }
  // Front wall: tall openings behind dark solar screens between wide and narrow brick piers, as photo 59 spaces them
- for(const [x,w] of [[-7.73,.69],[-7.01,.46],[-6.15,.79],[-5.22,.79],[-4.34,.79],[-3.46,.79],[-2.77,.23],[-2.22,.59]])windowAt(x,-.026,.87,w,2.32,0,19)
- for(let i=0;i<5;i++)windowAt(2.64+i*1.1,-.04,.87,.86,2.32,0,19)
+ for(const [x,w] of [[-7.73,.69],[-7.01,.46],[-6.15,.79],[-5.22,.79],[-4.34,.79],[-3.46,.79],[-2.77,.23],[-2.22,.59]])windowAt(x,-.026,.87,w,2.5,0,19)
+ for(let i=0;i<5;i++)windowAt(2.64+i*1.1,-.04,.87,.86,2.5,0,19)
  for(const x of [10.55,14.35])windowAt(x,-1.72,1.08,.96,2.09,0,13)
- windowAt(-9.75,.69,1.69,1.88,1.27)
+ windowAt(-9.75,.69,1.69,1.88,1.27,0,12,'#3a3330','#3a3330')
+ cube(-9.75,.6,1.55,2.4,.24,.12,plaster) // projecting stucco ledge under the west wing window
  // Brick soldier courses, sills, scuppers, and front roof skylight.
  for(const [x,y,z,w] of [[-5.06,-.035,.74,6.96],[4.87,-.035,.74,6.48],[-9.975,.62,1.075,2.79],[12.52,-1.77,1.047,8.77]]){
   cube(x,y,z,w,.16,.135,brick,6)
@@ -259,13 +263,36 @@ export function site(){
   for(let r=.67;r<1.48;r+=.194)line(p(j,r),p(j+1,r),.005,white)
  }
  // Back porch and balcony
+ // The balcony floor projects as an overhang: one cream-brick pillar at the east end, three thin tan posts to the west,
+ // a tan fascia beam along the deck edge and tan joists running north-south underneath
+ const tan='#b9a988',rail='#3a281d'
  cube(-7.35,18,3.29,7.7,2.4,.28,wood)
- cube(-7.35,19.18,4.52,7.7,.13,.12,trim)
- for(let i=0;i<=31;i++)cube(-11.2+i*.25,19.18,3.45,.055,.055,1.14,trim)
- for(let x of [-11.05,-7.3,-3.65])cube(x,19.12,0,.34,.34,3.4,brick,6)
- for(let x of [-10.1,-8,-6,0,2.1]){
+ cube(-7.35,19.13,3.04,7.7,.14,.25,tan,10)
+ cube(-11.13,18,3.04,.14,2.4,.25,tan,10)
+ for(let x=-10.8;x<-3.6;x+=.6)cube(x,17.93,3.11,.06,2.25,.18,tan,10)
+ cube(-7.35,19.18,4.52,7.7,.13,.12,rail)
+ cube(-7.35,19.18,3.57,7.7,.1,.07,rail)
+ cube(-11.2,18,4.52,.13,2.4,.12,rail)
+ cube(-11.2,18,3.57,.1,2.4,.07,rail)
+ for(let i=0;i<=31;i++)cube(-11.2+i*.25,19.18,3.57,.045,.045,.99,rail)
+ for(let y=16.9;y<19.1;y+=.25)cube(-11.2,y,3.57,.045,.045,.99,rail)
+ for(const x of [-11.2,-3.55])cube(x,19.18,3.57,.1,.1,1.02,rail)
+ cube(-3.65,19.12,0,.34,.34,3.4,brick,6)
+ for(const x of [-11.1,-8.62,-6.13])cube(x,19.1,0,.14,.14,3.04,tan,10)
+ for(let x of [-8,-6,0,2.1]){
   windowAt(x,17.04,.67,1.65,2.3,PI)
   if(x<-4)windowAt(x,16.76,4.12,1.65,1.86,PI)
+ }
+ windowAt(-10.1,16.76,4.12,1.65,1.86,PI)
+ // Hinged glass exterior door under the balcony, built like the kitchen French door: dark-brown stiles and rails, handles
+ {
+  const dx=-10.1,w=1.6,h=2.24,z0=.23,y=17.04,door='#2e1f17'
+  cube(dx,y-.01,z0-.085,w+.18,.1,h+.17,door,0)
+  windowAt(dx,y,z0,w,h,PI,8)
+  for(const sx of [-.76,-.38,0,.38,.76])cube(dx+sx,y+.045,z0,sx===0?.09:.07,.05,h,door,0)
+  for(const z of [z0,z0+h-.08])cube(dx,y+.045,z,w,.05,.08,door,0)
+  cube(dx,y+.045,z0+.681,w,.05,.07,door,0)
+  for(const sx of [-.1,.1])cube(dx+sx,y+.08,z0+.83,.025,.03,.2,'#6d5a3f',0)
  }
  // Rear veranda, viewed facing south. The east portion is raised above
  // the garden path. The cream guardrail follows the stairs beside the pier.
@@ -401,8 +428,36 @@ export function site(){
   for(let n=0;n<4;n++)draw(block,T(x,18.07,2.85).multiply(R(n*PI*.5)).multiply(T(.375,0,0)).multiply(S(.682,.137,.03)),wood)
  }
 
- cube(28.3,31.8,0,9.4,3.4,2.76,'#ddd1b1');hip(...roofs[6])
- for(let x of [25.8,30.4])windowAt(x,30.09,1,1,1.29)
+ // Garden shed: tan T1-11 board-and-batten, dark shake hip roof with brown fascia, lattice and pots on the west end
+ {
+  const sx=28.6,sy=30.25,ww=7.3,wd=5.9,wh=2.45,x0=sx-ww/2,x1=sx+ww/2,y0=sy-wd/2,y1=sy+wd/2,t1='#c9bc9c',batten='#b3a684',base='#6b5a45'
+  cube(sx,sy,0,ww,wd,wh,t1,0)
+  cube(sx,sy,0,ww+.05,wd+.05,.12,base,0)
+  for(let x=x0+.2;x<x1;x+=.305)for(const [y,s] of [[y0,-1],[y1,1]])cube(x,y+s*.012,.12,.045,.026,wh-.12,batten,0)
+  for(let y=y0+.2;y<y1;y+=.305)for(const [x,s] of [[x0,-1],[x1,1]])cube(x+s*.012,y,.12,.026,.045,wh-.12,batten,0)
+  hip(...roofs[6])
+  windowAt(sx+1.3,y0,.95,.9,1.1,0,12,'#cfcabd','#cfcabd')
+  windowAt(sx-.9,y1,.95,.9,1.1,PI,12,'#cfcabd','#cfcabd')
+  // lattice panel with hanging pots on the west end, near the south corner
+  const lw=1.9,lh=1.55,ly=y0+.3,lz=.85,lx=x0-.02
+  for(const [u,z,w,h] of [[0,0,lw,.06],[0,lh-.06,lw,.06],[0,0,.06,lh],[lw-.06,0,.06,lh]])cube(lx-.01,ly+u+w/2,lz+z,.04,w,h,white,0)
+  cube(lx+.005,ly+lw/2,lz,.02,lw,lh,'#8d8470',0)
+  const ls=.16,lat=(u,z,v,q)=>line([lx-.02,ly+u,lz+z],[lx-.02,ly+v,lz+q],.011,white)
+  for(let c=-lh;c<lw;c+=ls){const u0=Math.max(0,c),u1=Math.min(lw,c+lh);if(u1>u0)lat(u0,u0-c,u1,u1-c)}
+  for(let c=0;c<lw+lh;c+=ls){const u0=Math.max(0,c-lh),u1=Math.min(lw,c);if(u1>u0)lat(u0,c-u0,u1,c-u1)}
+  for(const [u,z,col,s] of [[.35,1.25,'#a85d3d',.42],[.95,1.1,'#7f8b85',.34],[1.5,1.2,'#b96b4a',.4],[.6,.65,'#d6cdb4',.36]]){
+   pipe([lx-.03,ly+u,lz+z+.1],[lx-.12,ly+u,lz+z+.05],.008,metal)
+   draw(potG,T(lx-.2,ly+u,lz+z-.1).multiply(S(s,s,s)),col,21)
+  }
+  // white urns at the base
+  for(const [x,y,s] of [[x0-.42,y0+.3,1.15],[x0-.4,y0+1.05,1.0]])draw(potG,T(x,y,0).multiply(S(s,s,s)),'#ece8dc',21)
+ }
+ // Curved concrete walk past the shed front, a thin slab ribbon following the mapped centre line
+ for(let i=0;i<walkLine.length-1;i++){
+  const [ax,ay]=walkLine[i],[bx,by]=walkLine[i+1],dl=hypot(bx-ax,by-ay),ux=(bx-ax)/dl,uy=(by-ay)/dl,e=.06,hw=WALK_W/2
+  const px=ax-ux*e,py=ay-uy*e,qx=bx+ux*e,qy=by+uy*e,nx=-uy*hw,ny=ux*hw
+  draw(extrude([[px+nx,py+ny],[qx+nx,qy+ny],[qx-nx,qy-ny],[px-nx,py-ny]],-.03,.04),T(),'#a9a59c',14)
+ }
  // TV antenna on the upper block's hip ridge, midway between its two front windows as photos 59 and 67 show it: a galvanised mast about
  // 6.5 m over the shingles, a long VHF/UHF yagi on top and a short UHF yagi below, booms swung to the south-west
  {

@@ -53,7 +53,7 @@ export function orchardAt(x,y){
 export const roofs=[
  [4.09,8.35,3.76,21.53,18.87,2.58],[12.43,2.84,3.76,10.3,10.36,1.73],[-7.615,8.785,3.75,9.37,18.63,1.42],
  [-7.65,10.27,6.51,9.3,14.4,1.63],[10.43,8.376,3.667,10.92,7.743,1.306],[6.54,15.6,3.76,19.93,5.03,1.09],
- [28.3,31.8,2.89,10.4,4.4,1.1]]
+ [28.6,30.25,2.45,8.3,6.9,1.65]]
 // roof surface height at (x,y) in metres, or -1 when the point is not over a roof
 export function roofAt(x,y){
  let best=-1
@@ -79,7 +79,7 @@ for(const [cx,cy,z,w,d] of roofs){
 // tree:true marks trunks (the monkey may climb these).
 export const solids=[
  {kind:'box',name:'house',x0:-12.3,x1:17.8,y0:-2.2,y1:18.1,top:3.8},
- {kind:'box',name:'shed',x0:23.6,x1:33,y0:30.1,y1:33.5,top:3.6},
+ {kind:'box',name:'shed',x0:24.45,x1:32.75,y0:26.8,y1:33.7,top:3.45},
  {kind:'box',name:'solar array',x0:22.7,x1:33.3,y0:9.1,y1:16.9,top:3.5,pad:true},
  {kind:'box',name:'rv body',x0:28.98,x1:31.42,y0:-1.15,y1:6.7,top:3.05},
  {kind:'box',name:'rv air conditioner',x0:29.6,x1:30.8,y0:2.2,y1:3.0,top:3.35},
@@ -93,6 +93,8 @@ export const solids=[
  {kind:'box',name:'veranda base slab',walk:true,x0:-12.47,x1:16.55,y0:16.98,y1:19.63,top:.18},
  {kind:'box',name:'veranda stem wall',walk:true,x0:1.65,x1:16.33,y0:16.93,y1:19.6,top:.675},
  ...[-3.61,4.52,10.87,15.87].map(x=>({kind:'box',name:'pillar',x0:x-.225,x1:x+.225,y0:19.18,y1:19.63,top:3.2})),
+ {kind:'box',name:'balcony pillar',x0:-3.82,x1:-3.48,y0:18.95,y1:19.29,top:3.4},
+ ...[-11.1,-8.62,-6.13].map(x=>({kind:'box',name:'balcony post',x0:x-.07,x1:x+.07,y0:19.03,y1:19.17,top:3.04})),
  ...[0,1,2,3].map(i=>({kind:'box',name:'veranda stair',walk:true,x0:2.48,x1:4.26,y0:19.57+i*.29,y1:19.89+i*.29,top:.675-.154*i})),
  {kind:'box',name:'front landing',walk:true,x0:-1.59,x1:.78,y0:-.4,y1:.62,top:.63},
  {kind:'box',name:'front middle step',walk:true,x0:-2.3,x1:2.9,y0:-1.15,y1:-.05,top:.42},
@@ -135,4 +137,25 @@ export function clear(x,y,pad=false){
 
 // Paved or bare ground added by the yard build (veranda walk and deck, front porch and steps, small array bed): signed distance, negative inside
 const pbox=(X,Y,x0,x1,y0,y1)=>Math.max(x0-X,X-x1,y0-Y,Y-y1)
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8))
+// Curved concrete walk from the drive strip east of the house, past the front of the shed (centre line read off the aerial)
+export const WALK_W=1.2
+const walkCtl=[[19.6,17.2],[20.2,19.4],[21.6,21.8],[23.8,23.4],[26.6,24.4],[29.6,24.9],[32.4,24.8],[34.2,24.2]]
+export const walkLine=(()=>{
+ const out=[],n=walkCtl.length,P=i=>walkCtl[Math.max(0,Math.min(n-1,i))]
+ for(let i=0;i<n-1;i++)for(let k=0;k<8;k++){
+  const t=k/8,t2=t*t,t3=t2*t,a=P(i-1),b=P(i),c=P(i+1),d=P(i+2)
+  out.push([0,1].map(j=>.5*(2*b[j]+(-a[j]+c[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t2+(-a[j]+3*b[j]-3*c[j]+d[j])*t3)))
+ }
+ out.push(walkCtl[n-1])
+ return out
+})()
+const walkDist=(X,Y)=>{
+ let best=1e9
+ for(let i=0;i<walkLine.length-1;i++){
+  const [ax,ay]=walkLine[i],[bx,by]=walkLine[i+1],dx=bx-ax,dy=by-ay
+  const t=Math.max(0,Math.min(1,((X-ax)*dx+(Y-ay)*dy)/(dx*dx+dy*dy)))
+  best=Math.min(best,hypot(X-ax-t*dx,Y-ay-t*dy))
+ }
+ return best-WALK_W/2
+}
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>18&&X<35.5&&Y>16&&Y<27?walkDist(X,Y):1e3)

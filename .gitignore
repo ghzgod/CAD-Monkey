@@ -13,3 +13,6 @@ __pycache__/
 work/test/
 public/cad-monkey.zip
 work/
+# family photos of the house: reference only, never published
+source_images/
+immich-*.zip

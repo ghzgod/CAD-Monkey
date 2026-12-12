@@ -242,7 +242,11 @@ fn hookEnvDiffuse( N: vec3f ) -> vec3f {
 		+ envSH[ 4 ].rgb * 1.092548 * d.x * d.y + envSH[ 5 ].rgb * 1.092548 * d.y * d.z
 		+ envSH[ 6 ].rgb * 0.315392 * ( 3.0 * d.z * d.z - 1.0 ) + envSH[ 7 ].rgb * 1.092548 * d.x * d.z
 		+ envSH[ 8 ].rgb * 0.546274 * ( d.x * d.x - d.y * d.y );
-	return max( e, vec3f( 0.0 ) ) * frame.envIntensity;
+	// a camera white-balances shade: keep the sky fill's brightness but pull its blue most of the way back to neutral,
+	// so shaded paint, concrete and brick read as their own colour rather than teal and navy
+	e = max( e, vec3f( 0.0 ) );
+	e = mix( vec3f( dot( e, vec3f( 0.2126, 0.7152, 0.0722 ) ) ), e, 0.3 );
+	return e * frame.envIntensity;
 }
 `,
 		} ) );

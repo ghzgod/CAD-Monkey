@@ -114,7 +114,7 @@ const SURFACE = ( transparent ) => /* wgsl */`
 	} else if ( kind == 8.0 || kind == 12.0 || kind == 13.0 || kind == 15.0 ) {
 		let blinds = 0.72 + 0.08 * sin( uv.x * 128.0 ) + 0.05 * cos( uv.x * 49.0 );
 		col = select( vec3f( 0.13, 0.161, 0.183 ), vec3f( 0.79, 0.78, 0.70 ) * blinds, kind == 12.0 || ( kind == 13.0 && L.z > 0.43 ) );
-		col = col * 0.55;
+		col = col * select( 0.55, 0.85, kind == 12.0 );
 		rough = 0.06; spec = 2.0;
 		if ( kind == 15.0 ) {
 			let shade = step( 0.73, fract( Pz.z * 21.0 ) );

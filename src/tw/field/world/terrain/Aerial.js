@@ -151,7 +151,7 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let ck = 1.0 - smoothstep( -aa, aa, cr );
 	let paved = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz * 0.31 ).rgb, vec3f( 2.2 ) );
 	let joint = 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 0.03, abs( fract( p.y * 0.25 ) - 0.5 ) - 0.49 ) );
-	let conc = ( pow( vec3f( 0.39, 0.405, 0.41 ), vec3f( 2.2 ) ) + paved * 0.4 ) * joint * 0.9;
+	let conc = ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + paved * 0.4 ) * joint * 0.9;
 	c = mix( c, conc, ck );
 	cover = max( cover, ck );
 	let pr = decBox( p, 17.15, 30.7, 7.72, 18.6 );
