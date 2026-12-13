@@ -190,16 +190,20 @@ export function site(){
    lk(0,-.24,.22,.2,.2,.04,trim)
    lk(0,-.24,-.13,.18,.18,.03,trim)
   }
-  // Concrete steps: a landing in the recess, a broad middle step with a rounded west end and a stone birdbath,
-  // and a long bottom step running east toward the walk
+  // Concrete steps traced off real60 and photo 59 (door pair = 1.43 m for scale): the landing fills the recess and runs on
+  // in front of the east brick return; the middle step has a rounded west end under the birdbath, a rough gray block
+  // beside it, and reaches east to the right window's far jamb; the long bottom step starts under the west door leaf
+  // and runs east past that window toward the walk
   const conc='#88857d'
-  draw(extrude([[.78,.62],[-1.59,.62],[-1.59,-.4],[.78,-.4]],0,.63),T(),conc,23)
-  draw(extrude([[1.15,-.4],[-2.3,-.4],[-2.3,-.95],[1.15,-.95]],0,.42),T(),conc,23)
-  draw(extrude([[1.45,-.95],[-2.27,-.95],[-2.27,-1.5],[1.45,-1.5]],0,.21),T(),conc,23)
-  draw(smoothLathe([[0,0,1],[.13,0,1],[.09,.08],[.075,.36],[.1,.42],[.27,.47],[.29,.52,1],[0,.52,1]],28),T(-2.0,-.6,.42),'#a7a399',23)
-  draw(smoothLathe([[0,.5,1],[.24,.5,1],[0,.5,1]],20),T(-2.0,-.6,.42),'#6f7a7c',21)
-  pot(-1.45,-.35,.42,1.1,'#a85a3e','#4f7a3a',60)
-  pot(.75,-.62,.42,1.05,'#a85a3e','#4f7a3a',60)
+  draw(extrude([[.78,.62],[-1.59,.62],[-1.59,-.4],[1.2,-.4],[1.2,0],[.78,0]],0,.63),T(),conc,23)
+  const midW=Array.from({length:13},(_,k)=>{const a=PI/2+k*PI/12;return [-1.025+.275*cos(a),-.675+.275*sin(a)]})
+  draw(extrude([[2.45,-.4],...midW,[2.45,-.95]],0,.42),T(),conc,23)
+  draw(extrude([[3.6,-.95],[-.8,-.95],[-.8,-1.5],[3.6,-1.5]],0,.21),T(),conc,23)
+  cube(-1.52,-.66,0,.32,.4,.4,'#8f8c84',23)
+  draw(smoothLathe([[0,0,1],[.13,0,1],[.09,.08],[.075,.36],[.1,.42],[.27,.47],[.29,.52,1],[0,.52,1]],28),T(-1.02,-.66,.42),'#a7a399',23)
+  draw(smoothLathe([[0,.5,1],[.24,.5,1],[0,.5,1]],20),T(-1.02,-.66,.42),'#6f7a7c',21)
+  pot(-1.38,-.15,.63,1.1,'#a85a3e','#4f7a3a',60)
+  pot(2.15,-.68,.42,1.05,'#a85a3e','#4f7a3a',60)
   // Birdhouse on its post at the sidelight
   const BX=.62,BY=-.28,BZ=.63
   line([BX,BY,BZ],[BX,BY,BZ+1.0],.024,white)
