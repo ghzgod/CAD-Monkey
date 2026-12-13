@@ -559,7 +559,12 @@ export class Graph {
 
 		if ( ! best ) return null;
 		const c = best.c, d = hypot( c.x - t.x, c.y - t.y ) || 1;
-		const E = [ t.x + ( c.x - t.x ) / d * t.crown * 0.7, t.y + ( c.y - t.y ) / d * t.crown * 0.7, best.zc ];
+		// the leap-off spot stays on the open crown, clear of the walls under the eave by a paw's reach
+		let k = t.crown * 0.7;
+		const at = ( k ) => [ t.x + ( c.x - t.x ) / d * k, t.y + ( c.y - t.y ) / d * k, best.zc ];
+		while ( k > t.crown * 0.3 && W.solidAt( at( k )[ 0 ], at( k )[ 1 ], best.zc + 0.03, 0.2 ) > best.zc + 0.03 ) k -= 0.05;
+		const E = at( k );
+		if ( W.solidAt( E[ 0 ], E[ 1 ], best.zc + 0.03, 0.2 ) > best.zc + 0.03 || hypot( c.x - E[ 0 ], c.y - E[ 1 ] ) > MAX_REACH ) return null;
 		return { cell: best.cell, zc: best.zc, E };
 
 	}

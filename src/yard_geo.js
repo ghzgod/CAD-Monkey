@@ -50,8 +50,8 @@ export function orchardAt(x,y){
 // Hip roofs [x, y, base z, width, depth, rise], centered at x,y: house wings, upper block, porch, shed. These are the
 // walking and camera footprints (solid below the roof); yard.js draws the porch and upper hips larger over open ground.
 export const roofs=[
- [4.09,8.35,3.76,21.53,18.87,2.58],[12.43,3.63,3.76,10.3,11.94,1.73],[-7.615,8.785,3.75,9.37,18.63,1.42],
- [-7.65,10.27,6.2,9.3,14.4,1.63],[10.43,8.376,3.667,10.92,7.743,1.306],[6.54,15.6,3.76,19.93,5.03,1.09],
+ [4.09,8.35,3.41,21.53,18.87,2.58],[12.43,3.63,3.61,10.3,11.94,1.73],[-7.615,8.785,3.4,9.37,18.63,.8],
+ [-7.65,10.27,6.2,9.3,14.4,1.63],[10.43,8.376,3.317,10.92,7.743,1.306],[6.54,15.6,3.46,19.93,5.03,1.09],
  [26,30,2.4,5.7,4.3,.8]]
 // roof surface height at (x,y) in meters, or -1 when the point is not over a roof
 export function roofAt(x,y){
@@ -96,14 +96,14 @@ export const solids=[
  {kind:'box',name:'balcony pillar',x0:-1.15,x1:-.85,y0:17.7,y1:18.0,top:3.4},
  ...[-11.1,-7.73,-4.37].map(x=>({kind:'box',name:'balcony post',x0:x-.07,x1:x+.07,y0:19.03,y1:19.17,top:3.04})),
  ...[0,1,2,3].map(i=>({kind:'box',name:'veranda stair',walk:true,x0:2.48,x1:4.26,y0:19.57+i*.29,y1:19.89+i*.29,top:.675-.154*i})),
- {kind:'box',name:'front landing',walk:true,x0:-1.59,x1:.78,y0:-.4,y1:.62,top:.63},
- {kind:'box',name:'front landing',walk:true,x0:.78,x1:1.2,y0:-.4,y1:0,top:.63},
- {kind:'box',name:'front middle step',walk:true,x0:-1.3,x1:2.45,y0:-.95,y1:-.4,top:.42},
- {kind:'box',name:'front bottom step',walk:true,x0:-.8,x1:3.6,y0:-1.5,y1:-.95,top:.21},
- {kind:'circle',name:'porch pot',x:-1.38,y:-.15,r:.25,top:.99},
- {kind:'circle',name:'porch pot',x:2.15,y:-.68,r:.24,top:.78},
- {kind:'circle',name:'birdbath',x:-1.02,y:-.66,r:.29,top:.94},
- {kind:'circle',name:'birdhouse post',x:.62,y:-.28,r:.05,top:1.85},
+ {kind:'box',name:'front landing',walk:true,x0:-.25,x1:2.0,y0:-.4,y1:.62,top:.63},
+ {kind:'box',name:'front landing',walk:true,x0:2.0,x1:2.5,y0:-.4,y1:0,top:.63},
+ {kind:'box',name:'front middle step',walk:true,x0:.07,x1:3.2,y0:-.95,y1:-.4,top:.42},
+ {kind:'box',name:'front bottom step',walk:true,x0:.38,x1:4.6,y0:-1.5,y1:-.95,top:.21},
+ {kind:'circle',name:'porch pot',x:1.02,y:-.22,r:.25,top:.99},
+ {kind:'circle',name:'porch pot',x:2.85,y:-.68,r:.24,top:.78},
+ {kind:'circle',name:'birdbath',x:.35,y:-.66,r:.29,top:.94},
+ {kind:'circle',name:'birdhouse post',x:1.93,y:-.28,r:.05,top:1.85},
  ...[[16.77,11.66],[17.038,12.181],[16.82,13.239],[17.002,14.92],[16.62,15.44]].map(([x,y])=>({kind:'circle',name:'bed pot',x,y,r:.22,top:.5})),
  {kind:'box',name:'hedge',x0:3.3,x1:8.0,y0:-.9,y1:-.2,top:.9,soft:true},
  {kind:'box',name:'bush clump',x0:13.8,x1:16.4,y0:17.4,y1:18.1,top:1,soft:true},
@@ -159,7 +159,7 @@ export const walkDist=(X,Y)=>{
  }
  return best-WALK_W/2
 }
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-1.3,4.7,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
 
 // The yard lawn and the bare orchard floor round it. The lawn is a rounded rectangle traced off the z19 satellite tile
 // (g0.jpg, layout.json: x = (u - u0) / k, y = -(v - v0) / k): dark turf from the west oaks to the shed, the road verge to the
