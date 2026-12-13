@@ -290,6 +290,13 @@ export function site(){
    oval(x-.3-rnd()*.9,y+rnd()*.434,.21+h*.8,.2+rnd()*.1,.26,h,j>5&&j<25?['#c4cfcc','#b6c3c0','#d2dad6'][a%3]:'#4c632f')
   }
  }
+ // the block wall turns west along the bed's north end and closes it against the raised walk; the back walk's concrete
+ // runs right up to it (real58: the walk meets the curved block wall, never the soil or the shrubs)
+ for(let k=0;k<8;k++){
+  const x=13.72+(k+.5)*.2675,c=['#a69a84','#9b8f7a','#ada18b','#968a76'][k%4]
+  cube(x,19.09,.01,.2595,.172,.155,c,14)
+  cube(x,19.09,.165,.2595,.178,.075,'#b3a78f',14)
+ }
  for(const [x,y,c] of [[16.77,11.66,white],[17.038,12.181,'#ba7455'],[16.82,13.239,'#985440'],[17.002,14.92,white],[16.62,15.44,'#a45e37']]){
   pot(x,y,.197,1,c===white?'#ece6d6':c,'#486a3a',50,rnd()<.5?['#e86d8d','#f2c1cf']:null)
  }

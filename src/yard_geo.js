@@ -156,7 +156,7 @@ export const walkDist=(X,Y)=>{
  }
  return best-WALK_W/2
 }
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
 
 // The yard lawn and the bare orchard floor round it. The lawn is a rounded rectangle traced off the z19 satellite tile
 // (g0.jpg, layout.json: x = (u - u0) / k, y = -(v - v0) / k): dark turf from the west oaks to the shed, the road verge to the

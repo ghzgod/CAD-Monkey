@@ -19,6 +19,9 @@ export const concrete=(X,Y)=>min(
  box(X,Y,-.75,1.75,-14.6,1),
  // back walk along the house, its corner slab, and the curved walk to the shed: laid flush, same concrete as the drive
  box(X,Y,-12.25,16.25,19.6,21.8),
+ // and between the raised walk's east end and the corner pillar, up to the bed's closing block wall (real58)
+ box(X,Y,13.7,16.25,19.17,19.6),
+ box(X,Y,15.5,17.2,16.8,19.6),
  box(X,Y,16.2,19.9,18.4,21.8),
  X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
 // Black asphalt runs only east of the garage apron, out to the carport (real52: pale concrete at the garage doors, the dark drive

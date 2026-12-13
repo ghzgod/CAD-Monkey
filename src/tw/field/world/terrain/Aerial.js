@@ -126,6 +126,8 @@ fn decConcrete( p: vec2f ) -> f32 {
 	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
 	d = min( d, decBox( p, -0.75, 1.75, -14.6, 1.0 ) );
 	d = min( d, decBox( p, -12.25, 16.25, 19.6, 21.8 ) );
+	d = min( d, decBox( p, 13.7, 16.25, 19.17, 19.6 ) );
+	d = min( d, decBox( p, 15.5, 17.2, 16.8, 19.6 ) );
 	d = min( d, decBox( p, 16.2, 19.9, 18.4, 21.8 ) );
 	return min( d, decWalk( p ).x );
 }
