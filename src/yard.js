@@ -288,11 +288,36 @@ export function site(){
   piece(.165,.178,.075,'#b3a78f')
   cube((13.763+x)/2,y,.003,x-13.763,.295,.116,'#46372b')
   for(let n=0;n<3;n++)pebble(x-.219-rnd()*.853,y+rnd()*.16,.178,.093+rnd()*.089,.093,.065+rnd()*.132,['#ad8258','#b6ab96','#867564','#b9ac8e'][j%4])
-  // silver-white dusty miller billowing over the block wall along the whole bed (real57), a few dark green clumps at the corner
-  if(j<27)for(let a=0;a<5;a++){
+  // north half: silver-white dusty miller billowing over the block wall toward the privet corner (real57); the middle
+  // carries the big round hollyhock leaves (real56); the south half by the AC is the rock pile (below)
+  if(j>=12&&j<27)for(let a=0;a<5;a++){
    const h=.16+rnd()*.3
-   oval(x-.3-rnd()*.9,y+rnd()*.434,.21+h*.8,.2+rnd()*.1,.26,h,j>5&&j<25?['#c4cfcc','#b6c3c0','#d2dad6'][a%3]:'#4c632f')
+   oval(x-.3-rnd()*.9,y+rnd()*.434,.21+h*.8,.2+rnd()*.1,.26,h,j>16&&j<25?['#c4cfcc','#b6c3c0','#d2dad6'][a%3]:j<17?['#4f7a3a','#5d8a40','#46703a'][a%3]:'#4c632f')
   }
+ }
+ // Photo 56 (pair 5), the bed's south half from the AC to the hollyhocks: a heaped pile of river rocks against the wall,
+ // flat slate pieces leaning on it, a round black pond tub, a coiled green hose, loose red bricks on the block wall, a
+ // white pedestal urn and one tall hollyhock with red blooms
+ {
+  let s2=20251;const r2=()=>{s2=Math.imul(s2,1664525)+1013904223|0;return (s2>>>0)/4294967296}
+  const wallX=y=>y<11.4?15.05:13.88
+  const rockC=['#a89c86','#8d8578','#b5a58a','#7d6e5e','#c2b8a4','#6f6a63','#9a8670']
+  for(let n=0;n<120;n++){
+   const y=10.8+r2()*2.6,w=wallX(y),e=edging(y)-.2,t=Math.sqrt(r2()),x=w+.1+t*(e-w-.1),heap=.12+.5*(1-t)*(1-Math.max(0,y-12.6)/1.2)
+   const a=.05+r2()*.1,b=a*(.7+r2()*.5),c=a*(.55+r2()*.35)
+   draw(lowBall,T(x,y,Math.max(.12,heap*(.5+.5*r2()))).multiply(R(r2()*TAU)).multiply(S(a,b,c)),rockC[n%rockC.length],14)
+  }
+  for(const [x,y,ang] of [[15.25,11.7,.35],[14.15,12.3,-.25],[14.05,12.75,.2]])draw(block,T(x,y,.05).multiply(R(PI/2)).multiply(ry(ang)).multiply(S(.36,.035,.3)),'#4e4c4a',14)
+  draw(smoothLathe([[0,0,1],[.48,0,1],[.56,.2,1],[.6,.22,1],[.6,.24,1],[.53,.24,1],[.47,.06,1],[0,.06,1]],36),T(15.75,13.45,.1),'#1d1f1f',0)
+  draw(smoothLathe([[0,.17,1],[.52,.17,1],[0,.17,1]],36),T(15.75,13.45,.1),'#28322f',21)
+  for(let i=0;i<54;i++){
+   const p=t=>[15.95+.34*cos(t*.3),12.55+.24*sin(t*.3),.34+t*.0012]
+   line(p(i),p(i+1),.012,'#2f6a4f')
+  }
+  for(const [x,y,z,a] of [[17.47,12.75,.24,.1],[17.49,12.98,.24,-.08],[17.46,12.86,.3,.02],[17.45,13.2,.24,.15]])draw(block,T(x,y,z).multiply(R(a)).multiply(S(.1,.2,.06)),'#a5402e',0)
+  draw(smoothLathe([[0,0,1],[.07,0,1],[.05,.1],[.055,.15],[.15,.22],[.17,.27,1],[.15,.27,1],[0,.25,1]],28),T(17.43,13.85,.24),'#ece9e0',21)
+  line([14.25,14.55,.12],[14.2,14.5,1.55],.012,'#4f6a33')
+  for(let k=0;k<7;k++)flower(14.23+(r2()-.5)*.08,14.52+(r2()-.5)*.08,.95+k*.08,.035,k%2?'#b8243a':'#d23c52')
  }
  // the block wall turns west along the bed's north end and closes it against the raised walk; the back walk's concrete
  // runs right up to it (real58: the walk meets the curved block wall, never the soil or the shrubs)
