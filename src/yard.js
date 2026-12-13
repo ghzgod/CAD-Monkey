@@ -240,7 +240,7 @@ export function site(){
  cube(14.364,9.457,0,1.382,3.864,3.95,'#c9b195',10)
  // East wing roof run out to the garage eave line (x 17.58) so one continuous eave crosses the recessed stucco wall (real55, real59)
  hip(11.275,8.376,3.667,12.61,7.743,1.306)
- for(const [X,Y,Z,W,H] of [[15.062,10.684,2.172,.718,.984],[13.899,15.78,1.724,1.574,1.475]]){
+ for(const [X,Y,Z,W,H] of [[15.062,10.783,2.172,.52,.984],[13.899,15.78,1.724,1.574,1.475]]){
   windowAt(X,Y,Z,W,H,PI/2,W<1?12:8)
   cube(X+.089,Y,Z,.043,.039,H,trim)
  }
@@ -409,26 +409,28 @@ export function site(){
   cube(ax0-.06,18.12,0,.12,2.16,top,plaster,10)
   cube(ax1+.06,18.12,0,.12,2.16,top,plaster,10)
   cube(-.99,19.405,0,.45,.45,3.2,'#d6bda3',16) // same pale blend as the porch pillars (p04, p05)
-  // bronze slider in the east wall (p05, p06), facing west into the alcove
-  windowAt(ax1,18.0,.2,1.3,2.15,-PI/2,8,dkf,dkf)
+  // bronze slider in the west wall (p05, p06), facing east into the alcove: seen from the yard it is on the right,
+  // opening onto the aisle between the tub and the wall
+  windowAt(ax0,18.33,.2,.76,2.15,PI/2,8,dkf,dkf)
   // back-wall window beside the slider corner (p05): tall and narrow over the tub's slider end, its top raked up
-  // toward the slider from 2.45 m to 2.95 m; the cut corner is stucco with the dark frame running along the rake
+  // toward the slider from 2.77 m to 3.3 m; the cut corner is stucco with the dark frame running along the rake
   {
-   const wx=ax1-.48,w=.8,z0=.95,lo=2.45,hi=2.95,ang=Math.atan2(hi-lo,w),len=Math.hypot(w,hi-lo)
+   const wx=ax0+.48,w=.8,z0=.95,lo=2.77,hi=3.3,ang=Math.atan2(hi-lo,w),len=Math.hypot(w,hi-lo)
    windowAt(wx,17.04,z0,w,hi-z0,PI,8,dkf,dkf)
    // stucco fills the frame's corner above the rake, flush in the opening (never past the frame), with the dark frame
-   // bar along the rake. The rake rises toward +x (east, the slider); ry(-ang) tips a block's +x end up
+   // bar along the rake. The rake rises toward -x (west, the slider); ry(ang) tips a block's -x end up
    const W=wx-w/2-.03,E=wx+w/2+.03,tp=hi+.04
-   draw(prism([[W,lo],[W,tp],[E,tp]],.11),T(0,17.06,0),plaster,10)
-   draw(block,T(wx,17.1,(lo+hi)/2-.025).multiply(ry(-ang)).multiply(S(len,.04,.05)),dkf,0)
+   draw(prism([[E,lo],[W,tp],[E,tp]],.11),T(0,17.06,0),plaster,10)
+   draw(block,T(wx,17.1,(lo+hi)/2-.025).multiply(ry(ang)).multiply(S(len,.04,.05)),dkf,0)
   }
-  const tx=-2.45,ty=17.9
-  cube(tx,ty,.035,2.1,1.6,.74,'#9a5a30',11)
-  // leather-look vinyl cover: dark brown, soft rounded lip, quilted seams
-  cube(tx,ty,.775,2.16,1.66,.12,'#4a2a1c',0)
-  cube(tx,ty,.895,1.96,1.46,.025,'#523020',0)
-  for(let q=1;q<6;q++)cube(tx-.98+q*.28,ty,.918,.012,1.46,.006,'#2e1a12',0)
-  for(let q=1;q<5;q++)cube(tx,ty-.73+q*.29,.918,1.96,.012,.006,'#2e1a12',0)
+  // the tub stands against the back and east walls (p05), its front at y 18.4, leaving a half-meter aisle along the slider wall
+  const tl=1.92,td=1.33,tx=ax1-tl/2,ty=17.07+td/2
+  cube(tx,ty,.035,tl,td,.74,'#9a5a30',11)
+  // vinyl cover: dark brown and matte (the rubber finish, so it never mirrors the sky), soft lip, quilted seams
+  cube(tx,ty,.775,tl+.06,td+.06,.12,'#4a2a1c',22)
+  cube(tx,ty,.895,tl-.14,td-.14,.025,'#523020',22)
+  for(let q=1;q<5;q++)cube(tx-(tl-.14)/2+q*(tl-.14)/5,ty,.918,.012,td-.14,.006,'#2e1a12',0)
+  for(let q=1;q<4;q++)cube(tx,ty-(td-.14)/2+q*(td-.14)/4,.918,tl-.14,.012,.006,'#2e1a12',0)
  }
  // Rear veranda, viewed facing south. The east portion is raised above
  // the garden path. The cream guardrail follows the stairs beside the pier.
