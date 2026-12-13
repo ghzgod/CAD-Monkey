@@ -219,9 +219,10 @@ fn env(d:vec3f)->vec3f{
    horizon=vec3f(.39,.405,.41)+paved*.51-vec3f(.08)*step(.993,fract(Y*.25));
   }
   if(X>17.15&&X<30.7&&Y>7.72&&Y<18.6){
-    let edge=17.55-.014*pow2(Y-10.7)-.208*pow2(max(0.,Y-16.85));
+    let edge=17.55-.014*pow2(Y-10.7);
     let stone=textureSampleLevel(facade,smp,ground.xy*.32,4,1.).rgb;
-    horizon=select(vec3f(.194,.205,.211)+stone*.21,vec3f(.496,.488,.459)+stone*.26,X<edge+1.49);
+    let walk=vec3f(.39,.405,.41)+textureSampleLevel(facade,smp,ground.xy*.31,4,clamp(log2(dist*.25),0.,6.)).rgb*.51-vec3f(.08)*step(.993,fract(Y*.25));
+    horizon=select(vec3f(.194,.205,.211)+stone*.21,walk,X<edge+1.49);
   }
   if(X> -13.1&&X<17.5&&Y> -2.&&Y<19.){horizon*=.65;}
   let sp=select(select(vec2f(7.8,4.5),vec2f(8.5,4.5),Y> -47.),vec2f(7.25,4.2),X<30.&&Y> -47.);let off=select(vec2f(0.,0.),select(vec2f(46.2,0.),vec2f(-.1,.7),X<30.),Y> -47.);let tree=length(ground.xy-off-round((ground.xy-off)/sp)*sp);

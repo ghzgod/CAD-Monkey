@@ -205,14 +205,15 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	cover = max( cover, ck );
 	let pr = decBox( p, 17.15, 30.7, 7.72, 18.6 );
 	let pk = 1.0 - smoothstep( -aa, aa, pr );
-	let edge = 17.55 - 0.014 * pow( p.y - 10.7, 2.0 ) - 0.208 * pow( max( 0.0, p.y - 16.85 ), 2.0 );
+	// the walk along the bed's block wall is the same jointed concrete as the back walk and the drive (photos 26, 56); its
+	// asphalt edge keeps the bed's gentle bow and runs on straight north past the bed's closing curl to the corner slab
+	let edge = 17.55 - 0.014 * pow( p.y - 10.7, 2.0 );
 	let stone = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz / 1.84 ).rgb, vec3f( 2.2 ) );
-	let pale = terConcrete( xz );
 	// worn black asphalt: near-black binder with a fine aggregate of pale and dark flecks and a faint gray weathering
 	let agg = hash21( floor( p * 64.0 ) );
 	let agg2 = hash21( floor( p * 23.0 ) + 9.1 );
 	let dark = vec3f( 0.021, 0.022, 0.024 ) * ( 0.8 + 0.5 * agg2 ) + stone * 0.045 + vec3f( 0.05 ) * step( 0.95, agg ) + vec3f( 0.012 ) * step( 0.78, agg );
-	c = mix( c, select( dark, pale, p.x < edge + 1.49 ), pk );
+	c = mix( c, select( dark, conc, p.x < edge + 1.49 ), pk );
 	cover = max( cover, pk );
 	let ak2 = 1.0 - smoothstep( -aa, aa, decAsphalt( p ) );
 	c = mix( c, dark, ak2 );

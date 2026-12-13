@@ -6,6 +6,7 @@ import {platform,outdoors,plus,minus,lerp,clamp} from './outdoors.js'
 import {yard,clear,blocked,trees,solids,roofAt,orchardAt} from './yard.js'
 import {up} from './flight.js'
 import {rideFit} from './ride.js'
+import {liveWeather} from './liveWeather.js'
 import {Vector3} from './vendor/tidewater/engine/math/index.js'
 import {attachField} from './tw/surface.js'
 import './field.css'
@@ -80,6 +81,11 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
   az=atan2(aim[0],aim[1]);pitch=atan2(aim[2],hypot(aim[0],aim[1]))
  }
  resetEye()
+ const wx=liveWeather({s,safe:()=>phase==='safe',applied(){ambient(s.wind);weather();remember()}})
+ const wxKeys=new Set(['hour','day','lat','cloud','haze','rain','wind','gust','temp','humidity','alt','pressure'])
+ function wxHtml(){return '<p>'+wx.line()+'</p>'+(wx.isLive()?'':btn('live','','Use live weather','full'))}
+ function wxLine(){const e=$('.wxStatus');if(e)e.innerHTML=wxHtml()}
+ wx.start()
  function audio(){
   silence()
   if(!state.muted)ambient(s.wind)
@@ -314,13 +320,13 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
  }
  function weather(){
   $('.weather').innerHTML=conditions?`<div class="hardware weatherPanel"><div class="bar"><h3>Conditions</h3>${ib('weather','X','Close conditions')}</div>
-  <p>Virtual field</p>
+  <div class="wxStatus">${wxHtml()}</div>
   ${slider('hour',s.hour,'Solar hour',5,20,.25)}${slider('day',s.day,'Day of year',1,365)}${slider('lat',s.lat,'Latitude',-80,80,.001,'°')}
   ${slider('cloud',s.cloud,'Clouds',0,100,1,'%')}${slider('haze',s.haze,'Haze',0,100,1,'%')}${slider('rain',s.rain,'Rain',0,100,1,'%')}
   ${slider('wind',s.wind,'Wind',0,15,.1,' m/s')}${slider('gust',s.gust,'Gusts',0,80,1,'%')}${slider('temp',s.temp,'Temp',-10,46,1,' °C')}${slider('humidity',s.humidity,'Humidity',0,100,1,'%')}
   ${num('alt',s.alt,'Elevation (m)',1,-100,4800)}${num('pressure',s.pressure,'Pressure offset (hPa)',1,-80,80)}${num('seed',s.seed,'Seed',1,1,999999999)}
   ${btn('day','Shuffle','Random day','full')}</div>`:''
-  if(phase!=='safe')$('.weather').querySelectorAll('input,button[data-a=day]').forEach(x=>x.disabled=true)
+  if(phase!=='safe')$('.weather').querySelectorAll('input,button[data-a=day],button[data-a=live]').forEach(x=>x.disabled=true)
  }
  // the 3-2-1 readout: set only when the number changes, one tick on the audio clock per number
  let shown='',liftoffTimer=0,tickTimers=[]
@@ -334,7 +340,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
  function reset(){
   clearTimeout(ignitionTimer);clearReadout()
   phase='safe';holding=null;sizing=false;walk=false;lockRocket=false;elapsed=t=0;speed=1;flightId++;f=null;lastAudio=-1;track=true
-  $('.events').innerHTML='';audio();controls()
+  wx.flush();$('.events').innerHTML='';audio();controls()
  }
  function command(k){
   if(k==='Escape'&&sizing){sizing=false;controls();return}
@@ -441,6 +447,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
    halt();canvas.focus({preventScroll:true})
    const [x,y,a,p,h=1.62]=viewpoints[value];eye=[x,y,h];az=a;pitch=p;zoom=value==='Garage side'?.822:1;track=false;return
   }
+  if(wxKeys.has(k)&&wx.manual())wxLine()
   s[k]=value;if(k==='wind')ambient(s.wind);remember();if(k==='ride'){controls();if(value){unlock();whistle()}} // she whistles him over; pet.js sends him running to the pad
  }
  function scalePreview(v){
@@ -826,12 +833,14 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
   r=state.r;controls()
  }
  return {pad:()=>[...pad],snapshot,rated,action(a,k){
+  if(a==='live'&&phase==='safe'){wx.resume().then(wxLine);wxLine();return}
   if(a==='day'&&phase==='safe'){
+   wx.manual()
    Object.assign(s,{hour:8+Math.round(Math.random()*10),day:1+Math.floor(Math.random()*364),wind:Math.round(Math.random()*65)/10,cloud:Math.round(Math.random()*90),temp:Math.round(9+Math.random()*21),haze:Math.round(Math.random()*45),rain:Math.random()>.8?30:0});ambient(s.wind);weather();remember();return
   }
   action(a,k)
  },change,scalePreview,audio,key:command,close(){
-  ended=true;clearTimeout(ignitionTimer);clearTimeout(liftoffTimer);tickTimers.forEach(clearTimeout);cancelAnimationFrame(raf);if(possessed)pet().possess(false);if(fpState)setFirstPerson(false);surface.close();silence()
+  ended=true;wx.stop();clearTimeout(ignitionTimer);clearTimeout(liftoffTimer);tickTimers.forEach(clearTimeout);cancelAnimationFrame(raf);if(possessed)pet().possess(false);if(fpState)setFirstPerson(false);surface.close();silence()
   window.removeEventListener('resize',resize);document.removeEventListener('pointerdown',outside)
   window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',blur)
  }}
