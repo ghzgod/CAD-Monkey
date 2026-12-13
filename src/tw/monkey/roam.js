@@ -610,6 +610,26 @@ export class Graph {
 
 		}
 
+		// two ground spots near the pad with the pad between them: walk round it on a ring just outside its disc, the short
+		// way when that is clear, instead of out to a far graph node and back
+		if ( pad && from.kind === 'ground' && to.kind === 'ground' && hypot( from.x - pad[ 0 ], from.y - pad[ 1 ] ) < 8 && hypot( to.x - pad[ 0 ], to.y - pad[ 1 ] ) < 8 ) {
+
+			const R = pad[ 2 ] + 0.2, ang = ( p ) => atan2( p.y - pad[ 1 ], p.x - pad[ 0 ] ), a0 = ang( from ), d = wrap( ang( to ) - a0 );
+			for ( const sweep of [ d, d - Math.sign( d || 1 ) * TAU ] ) {
+
+				const n = max( 1, Math.ceil( abs( sweep ) / 0.4 ) ), pts = [ [ from.x, from.y ] ];
+				for ( let k = 0; k <= n; k ++ ) { const a = a0 + sweep * k / n; pts.push( [ pad[ 0 ] + cos( a ) * R, pad[ 1 ] + sin( a ) * R ] ); }
+				pts.push( [ to.x, to.y ] );
+				let ok = true, len = 0;
+				for ( let k = 1; k < pts.length && ok; k ++ ) { ok = W.seg( pts[ k - 1 ], pts[ k ], pad, k === pts.length - 1 ? to.tree ?? - 1 : - 1 ); len += hypot( pts[ k ][ 0 ] - pts[ k - 1 ][ 0 ], pts[ k ][ 1 ] - pts[ k - 1 ][ 1 ] ); }
+				if ( ! ok ) continue;
+				link( S, E, pts.slice( 1 ).map( ( p, k ) => ( { t: 'walk', a: [ pts[ k ][ 0 ], pts[ k ][ 1 ], 0 ], b: [ p[ 0 ], p[ 1 ], 0 ], surf: 'ground' } ) ), len / 3 );
+				break;
+
+			}
+
+		}
+
 		// Dijkstra
 		const dist = new Float64Array( adj.length ).fill( Infinity ), prev = new Int32Array( adj.length ).fill( - 1 ), via = new Array( adj.length ), done = new Uint8Array( adj.length );
 		dist[ S ] = 0;

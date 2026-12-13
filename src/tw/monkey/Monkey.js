@@ -384,8 +384,8 @@ export class Monkey {
 	// hands and feet ON the cylinder: each paw's wrist sits one palm's width off the surface at the axis plane, the hands with
 	// the palm facing the tube and the fingers up and round the front, the feet flat against the sides. The axis in the group's
 	// own frame is vertical at z = R - bodyZ. blend 0..1 overall; `plant` ( optional ) is a 0..1 weight per paw so a climb sets
-	// the paws one after another.
-	gripLimbs( R, blend, phase = 0, amp = 0, plant = null ) {
+	// the paws one after another; `lift` ( optional ) moves a paw up or down the tube by that many meters.
+	gripLimbs( R, blend, phase = 0, amp = 0, plant = null, lift = null ) {
 
 		const zc = R - GRIP.bodyZ;
 		const hy = GRIP.chestY + GRIP.handUp, fy = GRIP.chestY - GRIP.footDown;
@@ -403,7 +403,8 @@ export class Monkey {
 
 			const p = local[ k ];
 			const w = plant ? plant[ k ] : 1;
-			this.reach( k, this.root.localToWorld( _v1.set( p[ 0 ], p[ 1 ], p[ 2 ] ).clone() ), { goal: 0.95 * blend * w, rate: 10, palm: palm[ k ] || null } );
+			const dy = lift ? lift[ k ] || 0 : 0;
+			this.reach( k, this.root.localToWorld( _v1.set( p[ 0 ], p[ 1 ] + dy, p[ 2 ] ).clone() ), { goal: 0.95 * blend * w, rate: 10, palm: palm[ k ] || null } );
 
 		}
 

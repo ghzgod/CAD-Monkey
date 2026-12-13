@@ -22,7 +22,7 @@ const TAU = PI * 2
 const clamp = ( x, a = 0, b = 1 ) => max( a, min( b, x ) )
 const wrap = ( a ) => atan2( sin( a ), cos( a ) )
 const CLIMB_AZ = 3.35 // the gap between two pad legs that faces -x
-const CLIMB_TIME = 3.4
+const CLIMB_TIME = 4.4
 const STAY = 60 // s he stays where the player left him, idling, before his own life resumes
 const CHEER = 2.6
 // helmet transitions: [ seconds, pose ]
@@ -369,7 +369,7 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 			pad: { pos: c.pad, stand: c.stand, az: CLIMB_AZ },
 			near: nearSolids(),
 			climbFrom: [ geo.S[ 0 ], geo.S[ 1 ], 0 ],
-			climb: ridePos && ( P.job === 'board' || P.job === 'descend' ) ? P.climbT : P.job === 'flight' ? 1 : 0, ride: !! c.ride && ( P.job === 'board' || P.job === 'flight' ),
+			climb: ridePos && ( P.job === 'board' || P.job === 'descend' ) ? P.climbT : P.job === 'flight' ? 1 : 0, ride: ( !! c.ride && ( P.job === 'board' || P.job === 'flight' ) ) || P.job === 'descend',
 			helmet, carry: speedCarry, load: b.load, impact: b.impact, landT: b.landed, floorAt: ( x, y ) => { const f = W.floorAt( x, y, b.z ), r = b.on === 'roof' ? W.roofAt( x, y ) : - 1; return r > f.z ? { z: r, on: 'roof' } : f },  eyeSink: P.eye, elev: b.on !== 'ground' && b.state === 'ground', surf: b.on, gaze: P.possessed ? [ b.x + cos( P.view3.yaw ) * cos( P.view3.pitch || 0 ) * 10, b.y + sin( P.view3.yaw ) * cos( P.view3.pitch || 0 ) * 10, b.z + 0.36 + sin( P.view3.pitch || 0 ) * 10 ] : out && out.gaze, act: P.act,
 			tree: b.tree, player: P.possessed, ...extra, flightPos,
 		}

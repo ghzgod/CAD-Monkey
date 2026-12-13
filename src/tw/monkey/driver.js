@@ -33,7 +33,7 @@ const ease = ( u ) => { u = MathUtils.clamp( u, 0, 1 ); return u * u * ( 3 - 2 *
 const toWorld = ( p, out ) => out.set( p[ 0 ], p[ 2 ], - p[ 1 ] );
 const yawOf = ( heading ) => Math.PI / 2 + heading;
 
-const _g = new Vector3(), _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _q = new Quaternion(), _m = new Matrix4();
+const _g = new Vector3(), _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _q = new Quaternion(), _q2 = new Quaternion(), _m = new Matrix4();
 const UP = new Vector3( 0, 1, 0 );
 
 class MonkeyDriver {
@@ -507,7 +507,7 @@ class MonkeyDriver {
 			this.mode = 'ride'; this.fly = null; this.pose = null;
 			mk.gripping = true; mk.airborne = false; mk.lookAt( null ); mk.stance = 0; this.cl = null;
 			mk.lean( 1, 0, 0 );
-			this.climbStart = null;
+			this.climbStart = null; this.prevP = null;
 
 		}
 
@@ -517,7 +517,9 @@ class MonkeyDriver {
 		const gp = new Vector3(), gq = new Quaternion();
 		mk.gripRoot( { position: this.gripPos, quaternion: this.gripQ }, R, gp, gq );
 		const p = MathUtils.clamp( state.climb ?? ( state.pose === 'grip' ? 1 : 0 ), 0, 1 );
-		const b = ease( p );
+		// climbing down when the climb runs backward: the walk off the plate then faces away from the rocket
+		const down = this.prevP != null && p < this.prevP - 1e-6;
+		if ( this.prevP == null || Math.abs( p - this.prevP ) > 1e-6 ) this.prevP = p;
 		if ( ! this.climbStart ) {
 
 			// the foot of the climb is the spot he sets out from on the ground, also when he starts at the top and comes down
@@ -528,45 +530,59 @@ class MonkeyDriver {
 
 		if ( p < 1 ) {
 
-			// start (beside the pad) -> the plate rim -> the grip on the rocket; two short hops, never through the plate
+			// three beats: walk up and step onto the plate rim (A), stand and reach up the tube (B), then pull up it in four
+			// strokes (C). In C the hands hold still on the tube while the body rises and reach up in turn while it holds, the
+			// feet stepping up between the pulls; never a leap, never through the plate.
 			const P = state.pad, st = P ? P.stand || 1 : 1;
 			const rim = P ? toWorld( [ P.pos[ 0 ] + Math.cos( P.az ) * 0.115 * st, P.pos[ 1 ] + Math.sin( P.az ) * 0.115 * st, 0.261 * st ], _a ) : null;
 			if ( rim ) rim.y += gy;
 			const rimPos = rim ? rim.clone() : gp.clone();
 			if ( ! this.rimQ ) this.rimQ = new Quaternion();
-			if ( P ) this.rimQ.setFromAxisAngle( UP, yawOf( P.az + Math.PI ) );
-			if ( p < 0.2 ) {
+			if ( P ) this.rimQ.setFromAxisAngle( UP, yawOf( P.az + Math.PI ) ); else this.rimQ.copy( gq );
+			const A = 0.2, B = 0.36, D = Math.max( 0, gp.y - rimPos.y ), N = 4;
+			// the body's rise in C as a staircase: each stroke holds for its first half and pulls in its second
+			const rise = ( u ) => { u = MathUtils.clamp( u, 0, 1 ) * N; const k = Math.min( N - 1, Math.floor( u ) ); return ( k + ease( ( u - k - 0.5 ) * 2 ) ) / N; };
+			if ( p < A ) {
 
-				// walks up to the plate rim and turns to face the tube: a step up onto the rim, no hop
-				const u = ease( p / 0.2 );
-				mk.root.position.lerpVectors( this.climbStart.pos, rimPos, u );
-				mk.root.position.y += Math.sin( Math.PI * u ) * 0.03;
-				mk.root.quaternion.slerpQuaternions( this.climbStart.q, this.rimQ, Math.min( 1, u * 1.5 ) );
+				const u = p / A, w = ease( u );
+				mk.root.position.lerpVectors( this.climbStart.pos, rimPos, w );
+				// on the ground until the last third, then one step up onto the plate
+				mk.root.position.y = this.climbStart.pos.y + ( rimPos.y - this.climbStart.pos.y ) * ease( ( u - 0.62 ) / 0.3 ) + Math.sin( Math.PI * MathUtils.clamp( ( u - 0.62 ) / 0.3, 0, 1 ) ) * 0.04 * st;
+				const off = down ? _q.copy( this.rimQ ).multiply( _q2.setFromAxisAngle( UP, Math.PI ) ) : this.climbStart.q;
+				mk.root.quaternion.slerpQuaternions( off, this.rimQ, Math.min( 1, u * 1.6 ) );
+				mk.play( 'walk', { fade: 0.2, speed: 1 } );
+				mk.letGo( null, 6 );
 
 			} else {
 
-				// in against the tube at rim height, reaches up, then pulls up it hand over hand with the feet following
-				const u = ( p - 0.2 ) / 0.8, uh = ease( u / 0.3 ), uv = ease( Math.max( 0, ( u - 0.3 ) / 0.7 ) );
-				mk.root.position.lerpVectors( rimPos, gp, uh );
-				mk.root.position.y = rimPos.y + ( gp.y - rimPos.y ) * uv + Math.sin( Math.PI * uv ) * 0.02;
-				mk.root.quaternion.slerpQuaternions( this.rimQ, gq, Math.min( 1, uh * 1.1 ) );
+				const ub = MathUtils.clamp( ( p - A ) / ( B - A ), 0, 1 ), uc = MathUtils.clamp( ( p - B ) / ( 1 - B ), 0, 1 );
+				// in to the tube on the plate, squared up to it, then up it
+				_b.set( gp.x, rimPos.y, gp.z );
+				mk.root.position.lerpVectors( rimPos, _b, ease( ub ) );
+				mk.root.position.y = rimPos.y + D * rise( uc );
+				mk.root.quaternion.slerpQuaternions( this.rimQ, gq, ease( ub ) );
+				mk.play( p < B + 0.04 ? 'stand-tall' : 'grip-ride', { fade: 0.3 } );
+				// where each paw holds, as a fraction of the climb ( 1 = the riding grip ); the hand lifted in stroke k is L, R, L, R
+				const hand = ( first ) => { let a = first ? 0.45 : 0.3; for ( let k = first ? 0 : 1; k < N; k += 2 ) a += ( ( first ? [ 0.3, 0, 0.25 ] : [ 0, 0.4, 0, 0.3 ] )[ k ] || 0 ) * ease( uc * N * 2 - 2 * k ); return Math.min( 1, a ); };
+				const r = rise( uc ), hL = hand( true ), hR = hand( false );
+				const fL = rise( uc + 0.5 / N ), fR = rise( uc + 0.3 / N );
+				const ramp = ( x, a, c ) => ease( ( x - a ) / ( c - a ) );
+				const lift = ( a ) => MathUtils.clamp( D * ( a - r ), - 0.1, 0.22 );
+				mk.gripLimbs( R, 1, 0, 0,
+					{ handL: ramp( ub, 0.2, 0.75 ), handR: ramp( ub, 0.45, 1 ), footL: ramp( uc, 0.06, 0.18 ), footR: ramp( uc, 0.12, 0.24 ) },
+					{ handL: lift( hL ), handR: lift( hR ), footL: lift( fL ), footR: lift( fR ) } );
 
 			}
-
-			const l = mk.play( 'climb-on', { fade: 0.15, loop: false, speed: 0 } );
-			if ( l ) { l.speed = 0; l.ended = false; l.time = p * l.clip.duration; }
 
 		} else {
 
 			mk.root.position.copy( gp );
 			mk.root.quaternion.copy( gq );
 			mk.play( 'grip-ride', { fade: 0.25 } );
+			mk.gripLimbs( R, 1 );
 
 		}
 
-		const ramp = ( a, c ) => ease( ( p - a ) / ( c - a ) );
-		if ( p >= 1 ) mk.gripLimbs( R, 1 );
-		else mk.gripLimbs( R, 1, p * 7, 0.07 * Math.min( 1, ( p - 0.3 ) * 4 ) * ( 1 - p ), { handL: ramp( 0.26, 0.36 ), handR: ramp( 0.34, 0.44 ), footL: ramp( 0.46, 0.58 ), footR: ramp( 0.54, 0.66 ) } );
 		this.lastRoot = this.lastRoot || { pos: new Vector3(), q: new Quaternion() };
 		this.lastRoot.pos.copy( mk.root.position );
 		this.lastRoot.q.copy( mk.root.quaternion );
