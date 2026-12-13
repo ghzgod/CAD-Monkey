@@ -140,7 +140,7 @@ export function site(){
  for(const [y,w,z,h] of [[5.4,1.35,4.55,1.3],[8.2,.95,4.75,.95],[10.3,1.1,3.95,1.75],[15.05,.85,3.95,1.75]])windowAt(-11.73,y,z,w,h,-PI/2,8,'#3a3330','#3a3330')
  // the corner bedroom's west window lines up with its front window: same sill, head and bronze frame (real59, p37)
  windowAt(-11.8,4,1.69,1.64,1.27,-PI/2,12,'#3a3330','#3a3330')
- for(const [x,y,z] of [[-11.36,11.9,7.59],[-3.63,6.7,8.13]]){
+ for(const [x,y,z] of [[-11.36,11.9,7.59]]){
   cube(x,y,3.27,.91,.96,z-3.27,plaster)
   if(x<-10){ // shoulder: the stack projects from the wall, steps back, then slants in as it rises (real53)
    cube(x-.14,y,3.27,1.19,1.2,2.2,plaster)
@@ -402,58 +402,75 @@ export function site(){
  // The balcony floor projects as an overhang: one cream-brick pillar at the east end, three thin tan posts to the west,
  // a tan fascia beam along the deck edge and a flat stucco soffit underneath, no exposed joists (p14)
  const tan='#b9a988',rail='#3a281d'
- cube(-7.35,18,3.29,7.7,2.4,.28,wood)
- cube(-7.35,19.13,3.04,7.7,.14,.25,tan,10)
+ cube(-5.9875,18,3.29,10.425,2.4,.28,wood)
+ cube(-5.9875,19.13,3.04,10.425,.14,.25,tan,10)
  cube(-11.13,18,3.04,.14,2.4,.25,tan,10)
- cube(-7.35,18.05,3.18,7.6,2.02,.03,'#cfccbc',10)
+ cube(-6.0,18.05,3.18,10.3,2.02,.03,'#cfccbc',10)
  // The upper roof runs out over the whole deck (p14, p15, p38). A square stucco post at the deck edge holds its corner,
  // the dark wood railing runs from that post to the west end and wraps it, and east of the post stucco knee walls close
  // the deck's corner nook on its north and east sides, open above them
- const bp=-4.85
+ const bp=-1.0
  cube((-11.2+bp)/2,19.18,4.52,bp+11.2,.13,.12,rail)
  cube((-11.2+bp)/2,19.18,3.57,bp+11.2,.1,.07,rail)
  cube(-11.2,18,4.52,.13,2.4,.12,rail)
  cube(-11.2,18,3.57,.1,2.4,.07,rail)
  for(let x=-11.2;x<bp-.1;x+=.25)cube(x,19.18,3.57,.045,.045,.99,rail)
  for(let y=16.9;y<19.1;y+=.25)cube(-11.2,y,3.57,.045,.045,.99,rail)
+ // the rail turns at the corner post and closes the deck's east end back to the cubby's front wall
+ cube(bp,18.75,4.52,.13,.75,.12,rail);cube(bp,18.75,3.57,.1,.75,.07,rail)
+ for(let y=18.5;y<19.0;y+=.25)cube(bp,y,3.57,.045,.045,.99,rail)
  cube(-11.2,19.18,3.57,.1,.1,1.02,rail)
  cube(bp,19.06,3.57,.3,.3,2.76,plaster,10)
- cube((bp+.15-3.5)/2,19.08,3.57,-3.5-bp-.15,.2,1.05,plaster,10)
- cube((bp+.15-3.5)/2,19.08,4.62,-3.5-bp-.15,.26,.05,'#b9b2a4',10)
- // the east end is open above a knee wall too (p14: you look out east over the porch roof), with a stucco post at the
- // north-east corner under the roof
- cube(-3.6,19.06,3.57,.28,.28,2.76,plaster,10)
- cube(-3.6,17.86,3.57,.2,2.27,1.05,plaster,10)
- cube(-3.6,17.86,4.62,.26,2.27,.05,'#b9b2a4',10)
- cube(-7.4,18.0,6.3,7.8,2.55,.02,'#cfccbc',10) // pale stucco ceiling under the roof over the deck, two recessed lights (p15)
+ // The cubby (p14): east of the corner post, set back over the porch roof, a stucco recess with a deep sill level with
+ // the rail top, open to the north above it, closed east and south, under the upper hip run on east
+ {const c0=-.85,c1=.75,fy=18.4,cc=(c0+c1)/2
+  cube(cc,(16.73+fy)/2,3.4,c1-c0,fy-16.73,1.22,plaster,10)
+  cube(cc,(16.73+fy)/2,4.62,c1-c0-.04,fy-16.73-.04,.05,'#b9b2a4',10)
+  cube(c1-.1,(16.73+fy)/2,4.62,.2,fy-16.73,1.89,plaster,10)
+  cube(cc,fy-.1,6.12,c1-c0,.2,.39,plaster,10)
+  cube((-3.5+c1)/2,16.78,3.57,c1+3.5,.1,2.94,plaster,10)
+  hip(-1.15,17.95,6.51,4.3,3.3,.6)
+ }
+ // the east chimney: a tall stucco chase on the porch roof just east of the cubby, rising well past the upper eave (p14)
+ {const x=1.4,y=17.4,z=8.3
+  cube(x,y,3.6,1.1,1.1,z-3.6,plaster)
+  cube(x,y,z,1.18,1.18,.1,stone);line([x,y,z],[x,y,z+.42],.15,trim)
+  cube(x,y,z+.42,.42,.42,.07,trim)
+ }
+ cube(-5.3,18.0,6.3,12.0,2.55,.02,'#cfccbc',10) // pale stucco ceiling under the roof over the deck, two recessed lights (p15)
  for(const x of [-10,-7.4]){cube(x,18.1,6.272,.3,.3,.028,'#5a5248',0);cube(x,18.1,6.268,.24,.24,.01,'#d9d5c6',0)}
  // the balcony's corner rests on the first porch pillar (pale brick, below): no second pillar inside it
- for(const x of [-11.1,-8.62,-6.13])cube(x,19.1,0,.14,.14,3.04,tan,10)
+ for(const x of [-11.1,-7.73,-4.37])cube(x,19.1,0,.14,.14,3.04,tan,10)
  // the wall under the balcony is plain stucco with no windows (p14); the riding mower is parked there
- // it stands on the porch slab (top 0.18 m) with the twin-bag grass catcher hung off the back (p14)
+ // John Deere style lawn tractor on the porch slab (top 0.18 m), nose to the west, twin-bag catcher on the back (p14, her
+ // note): green body, yellow rims and stripe, black seat, grille and tires, a sloped hood. u runs nose-ward along -x
  {
-  const mx=-7.2,my=18.25,g=.18,body='#2f5d34',blk='#1b1c1d',seat='#222222',bag='#74756f',hop='#2b2d2f'
-  const wheel=(x,y,r,w)=>{draw(rod,align([x,y-w/2,g+r],[x,y+w/2,g+r],r),blk,22);draw(rod,align([x,y-w/2-.005,g+r],[x,y+w/2+.005,g+r],r*.45),'#c9c3b4',0)}
-  for(const sy of [-1,1]){wheel(mx-.5,my+sy*.42,.3,.2);wheel(mx+.55,my+sy*.36,.19,.14)}
-  cube(mx,my,g+.2,1.5,.62,.22,body,17)
-  cube(mx+.58,my,g+.33,.62,.66,.36,body,17)
-  cube(mx+.9,my,g+.42,.06,.5,.14,'#3a3c3d',0)
-  cube(mx-.5,my,g+.42,.5,.95,.06,body,17)
-  for(const sy of [-1,1])cube(mx-.5,my+sy*.42,g+.3,.62,.2,.14,body,17)
-  cube(mx-.45,my,g+.48,.42,.46,.1,seat,22)
-  cube(mx-.66,my,g+.56,.08,.44,.36,seat,22)
-  draw(rod,align([mx+.18,my,g+.5],[mx+.05,my,g+.92],.02),blk,0)
-  draw(rod,align([mx+.05,my,g+.92],[mx+.04,my,g+.95],.15),blk,0)
-  cube(mx-.05,my,g+.06,1.0,.7,.13,'#3b3d3e',0)
-  // catcher: a dark hopper lid over two gray fabric bags side by side, on a frame off the rear, fed by a chute from the deck
+  const mx=-7.0,my=18.25,g=.18,jd='#2f6b2e',ylw='#e3b51e',blk='#1a1b1c',bag='#74756f',hop='#2b2d2f'
+  const X=u=>mx-u
+  const wheel=(u,y,r,w)=>{draw(rod,align([X(u),y-w/2,g+r],[X(u),y+w/2,g+r],r),blk,22);draw(rod,align([X(u),y-w/2-.006,g+r],[X(u),y+w/2+.006,g+r],r*.55),ylw,17)}
+  for(const sy of [-1,1]){wheel(-.42,my+sy*.4,.29,.2);wheel(.62,my+sy*.32,.18,.12)}
+  cube(X(.08),my,g+.07,1.05,.86,.12,jd,17) // mower deck
+  cube(X(.1),my,g+.2,1.5,.42,.1,'#26292a',0) // frame
+  draw(prism([[-.62,.36],[.62,.3],[.98,.3],[.98,.5],[.9,.62],[.28,.7],[-.62,.6]].map(([u,z])=>[-u,g+z]),.6),T(mx,my,0),jd,17) // body and sloped hood
+  cube(X(.985),my,g+.33,.02,.5,.26,blk,0) // grille
   for(const sy of [-1,1]){
-   cube(mx-1.12,my+sy*.22,g+.3,.46,.4,.62,bag,22)
-   draw(rod,align([mx-.75,my+sy*.3,g+.45],[mx-.9,my+sy*.3,g+.45],.02),blk,0)
+   draw(prism([[.3,.6],[.9,.53],[.9,.56],[.3,.64]].map(([u,z])=>[-u,g+z]),.012),T(mx,my+sy*.302,0),ylw,17) // hood stripe
+   cube(X(-.42),my+sy*.33,g+.58,.66,.16,.06,jd,17) // fender over the rear tire
+   cube(X(.12),my+sy*.33,g+.3,.5,.2,.04,'#2a2c2d',22) // footboard
   }
-  cube(mx-1.1,my,g+.9,.56,.92,.2,hop,17)
-  cube(mx-1.1,my,g+1.1,.5,.86,.04,hop,17)
-  cube(mx-1.39,my,g+.98,.03,.12,.06,'#d9d7d0',0)
-  draw(rod,align([mx-.2,my+.4,g+.16],[mx-.95,my+.32,g+.95],.075),hop,0)
+  cube(X(-.36),my,g+.68,.42,.46,.09,blk,22) // seat
+  cube(X(-.58),my,g+.72,.08,.44,.34,blk,22) // seat back
+  draw(rod,align([X(.34),my,g+.68],[X(.2),my,g+.98],.025),blk,0)
+  draw(rod,align([X(.2),my,g+.98],[X(.19),my,g+1.0],.17),blk,0)
+  // catcher: a dark hopper lid over two gray fabric bags, on a frame off the rear, fed by a chute from the deck
+  for(const sy of [-1,1]){
+   cube(X(-1.0),my+sy*.22,g+.3,.46,.4,.62,bag,22)
+   draw(rod,align([X(-.66),my+sy*.3,g+.45],[X(-.8),my+sy*.3,g+.45],.02),blk,0)
+  }
+  cube(X(-.98),my,g+.9,.56,.92,.2,hop,17)
+  cube(X(-.98),my,g+1.1,.5,.86,.04,hop,17)
+  cube(X(-1.27),my,g+.98,.03,.14,.07,'#d9d7d0',0)
+  draw(rod,align([X(.0),my-.44,g+.16],[X(-.85),my-.32,g+.95],.075),hop,0)
  }
  // living room windows beside the alcove (p08): a close pair, each about 1.05 x 1.55 m with a 0.15 m pier between,
  // sill about 1 m up, bronze frames and wood blinds behind the glass
@@ -473,26 +490,29 @@ export function site(){
  // Jacuzzi nook (p04 to p07, p14, her notes): cut 3 m into the rear wall between the two pale brick pillars, so from the
  // yard you see past the west pillar into the open porch under the balcony. Its west wall carries a bronze slider into
  // the office; the back wall a dark-framed window over a cedar-skirted tub with a brown cover. Only the east wall runs on
- // the pillars stand free, so from the yard you walk between them straight under the balcony
+ // the nook opens onto the porch
  {
   const ax0=-3.49,ax1=-1.05,cx=(ax0+ax1)/2,top=3.4,dkf='#3a3330',back=14.04
   cube(cx,(back+19.1)/2,0,ax1-ax0,19.1-back,.18,'#b4b0a6',23) // level with the porch slab
   cube(cx,(back+17.04)/2,top,ax1-ax0,17.04-back,.26,'#cfccbc',10) // the nook's ceiling, flush with the porch soffit
-  cube(-.99,19.405,0,.45,.45,3.2,'#d6bda3',16) // same pale blend as the porch pillars (p04, p05)
-  // two-panel sliding glass door in the west wall (p05, p06, her note): bronze outer frame, two glass panels in their own
-  // stiles on offset tracks with silver meeting stiles, a handle on the south panel, a sill track. 0.4 m from the back
-  // corner: from the yard it is on the right, opening onto the aisle between the tub and the wall
+  // two-panel sliding glass door in the west wall (p05, p06, her notes): bronze frame, two glass panels in their own
+  // stiles with silver meeting stiles, a sill track. Its south edge lines up with the tub's north side, leaving a wide
+  // stretch of wall toward the back window; the north panel slides and sits inset, the south one is forward with the handle
   {
-   const y0=back+.4,y1=y0+1.8,z0=.19,h=2.1,st=.07,sil='#a7a69f'
+   const y0=back+1.31,y1=y0+1.8,z0=.19,h=2.1,st=.07,sil='#a7a69f'
+   cube(ax0-.1,(17.0+y1+.3)/2,0,.2,y1+.3-17.0,3.18,plaster,10) // the wall runs on past the door, under the balcony
    cube(ax0+.01,(y0+y1)/2,z0,.05,y1-y0+.1,h+.05,dkf,0)
-   cube(ax0+.06,(y0+y1)/2,z0,.14,y1-y0,.025,'#7d7a74',0)
-   for(const [a,b,dx] of [[y0,(y0+y1)/2+.04,.05],[(y0+y1)/2-.04,y1,.11]]){
-    const c=(a+b)/2,w=b-a,meet=dx<.1?b:a
+   cube(ax0+.07,(y0+y1)/2,z0,.14,y1-y0,.025,'#7d7a74',0)
+   // jambs and head stand 0.13 m proud of the wall, so the north panel reads set back inside its frame
+   for(const y of [y0-.03,y1+.03])cube(ax0+.065,y,z0,.13,.06,h+.05,dkf,0)
+   cube(ax0+.065,(y0+y1)/2,z0+h-.01,.13,y1-y0+.12,.06,dkf,0)
+   for(const [a,b,dx] of [[y0,(y0+y1)/2+.04,.11],[(y0+y1)/2-.04,y1,.04]]){
+    const c=(a+b)/2,w=b-a,meet=dx>.1?b:a
     cube(ax0+dx,c,z0+.09,.012,w-2*st,h-.2,glass,8)
     for(const z of [z0+.025,z0+h-.08])cube(ax0+dx,c,z,.045,w,.08,dkf,0)
     for(const y of [a+st/2,b-st/2])cube(ax0+dx,y,z0+.025,.045,st,h-.025,Math.abs(y-meet)<st?sil:dkf,0)
    }
-   cube(ax0+.085,(y0+y1)/2+.01,z0+.92,.03,.03,.24,'#cfcdc6',0)
+   cube(ax0+.145,(y0+y1)/2+.005,z0+.92,.03,.03,.24,'#cfcdc6',0)
   }
   // back-wall window beside the slider corner (p05): tall and narrow over the tub's slider end, its top raked up toward
   // the slider. Measured on p05 against the 0.95 m sill and the 3.4 m ceiling: the rake runs from 2.54 m to 3.03 m, so
@@ -528,10 +548,10 @@ export function site(){
  // eave or ceiling hangs past the beam and its gutter is the only gutter; a small hip carries the porch's north-east
  // corner past the house wall to the last pillar (p13, p26). roofs[5] is the walking footprint, cut short at the house
  // line so the porch under these stays open ground
- hip(5.7125,16.39,3.76,18.285,6.6,1.2)
+ hip(6.9775,16.39,3.76,15.755,6.6,1.2)
  hip(14.71,18.345,3.76,2.62,2.69,.55)
  // Porch roof carried over the whole deck on four square brick pillars: stucco beam, brown fascia and gutter, flat stucco soffit
- const pillars=[-3.61,4.52,10.87,15.87],bx0=pillars[0]-.1,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
+ const pillars=[-1.0,4.52,10.87,15.87],bx0=pillars[0]-.1,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
  cube(bcx,19.405,3.2,bl,.45,.42,plaster,10)
  cube(bcx,19.66,3.34,bl,.05,.38,'#5a4030',0)
  cube(bcx,18.3,3.4,bl,2.6,.04,'#cfccbc',10)
@@ -541,6 +561,9 @@ export function site(){
  // square recessed lights along the soffit (p13): pale lenses in a thin dark rim
  for(const x of [-1.6,2.2,6.0,9.8,13.6]){cube(x,18.5,3.372,.3,.3,.028,'#5a5248',0);cube(x,18.5,3.368,.24,.24,.01,'#d9d5c6',0)}
  for(const x of pillars)cube(x,19.405,0,.45,.45,3.2,'#d6bda3',16)
+ // the balcony reaches the jacuzzi's east side, and its two pale brick pillars stand in line with it, one at the corner and
+ // one 1.6 m behind (p14, her notes); you walk between them from the porch in under the balcony
+ cube(-1.0,17.785,0,.45,.45,3.29,'#d6bda3',16)
  cube(16.145,19.5,.03,.09,.09,3.6,'#4a3426',0)
  // Broom-finish slab on the deck, covered barbecue and a white propane tank
  cube(7.68,18.26,deckZ-.012,12.05,2.67,.012,'#aaa69d',23)
