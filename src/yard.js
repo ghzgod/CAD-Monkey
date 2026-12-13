@@ -96,11 +96,16 @@ export function site(){
  // Split-level west wing and low center, recessed entry, garage facing east.
  // The rear wall is notched where the veranda slider sits: the slider runs at 45 degrees (real47, real48, real49), its east
  // end on the wall line at x 6.93 and its west end 1.47 m back at y 15.57, leaving a small pocket beside the brick pillar
- cube(-3.925,8.85,0,15.65,16.3,3.66,plaster)
+ // the jacuzzi nook is cut 3 m into the rear wall between x -3.49 and -1.05 ( p05, p14, her notes ): its slider opens west
+ // into the office, so the house body is three blocks around it
+ cube(-7.62,8.85,0,8.26,16.3,3.66,plaster)
+ cube(-2.27,7.37,0,2.44,13.34,3.66,plaster)
+ cube(1.425,8.85,0,4.95,16.3,3.66,plaster)
  cube(5.415,8.135,0,3.03,14.87,3.66,plaster)
  cube(10.405,8.85,0,6.95,16.3,3.66,plaster)
  draw(extrude([[5.46,15.57],[6.93,17.04],[6.93,15.57]],0,3.66),T(),plaster,10)
- cube(-5.09,7.36,0,6.99,14.7,3.65,brick,6)
+ cube(-6.0675,7.36,0,5.035,14.7,3.65,brick,6)
+ cube(-2.5425,6.995,0,1.895,13.97,3.65,brick,6) // stops behind the jacuzzi nook's back wall
  cube(5.15,7.1,0,7.12,14.2,3.65,brick,6)
  cube(-9.97,.68,0,2.8,.16,1.12,brick,6)
  cube(-11.81,3.14,0,.26,4.93,1.12,brick,6)
@@ -402,8 +407,8 @@ export function site(){
  cube(-11.13,18,3.04,.14,2.4,.25,tan,10)
  for(let x=-10.8;x<-3.6;x+=.6)cube(x,17.93,3.11,.06,2.25,.18,tan,10)
  // The upper roof runs out over the whole deck (p14, p15, p38). A square stucco post at the deck edge holds its corner,
- // the dark wood railing runs from that post to the west end and wraps it, and east of the post a stucco knee wall and
- // the full-height end wall close the deck off beside the porch roof
+ // the dark wood railing runs from that post to the west end and wraps it, and east of the post stucco knee walls close
+ // the deck's corner nook on its north and east sides, open above them
  const bp=-4.85
  cube((-11.2+bp)/2,19.18,4.52,bp+11.2,.13,.12,rail)
  cube((-11.2+bp)/2,19.18,3.57,bp+11.2,.1,.07,rail)
@@ -415,12 +420,31 @@ export function site(){
  cube(bp,19.06,3.57,.3,.3,2.76,plaster,10)
  cube((bp+.15-3.5)/2,19.08,3.57,-3.5-bp-.15,.2,1.05,plaster,10)
  cube((bp+.15-3.5)/2,19.08,4.62,-3.5-bp-.15,.26,.05,'#b9b2a4',10)
- cube(-3.6,17.95,3.57,.2,2.45,2.76,plaster,10)
+ // the east end is open above a knee wall too (p14: you look out east over the porch roof), with a stucco post at the
+ // north-east corner under the roof
+ cube(-3.6,19.06,3.57,.28,.28,2.76,plaster,10)
+ cube(-3.6,17.86,3.57,.2,2.27,1.05,plaster,10)
+ cube(-3.6,17.86,4.62,.26,2.27,.05,'#b9b2a4',10)
  cube(-7.4,18.0,6.3,7.8,2.55,.02,'#cfccbc',10) // pale stucco ceiling under the roof over the deck, two recessed lights (p15)
  for(const x of [-10,-7.4]){cube(x,18.1,6.272,.3,.3,.028,'#5a5248',0);cube(x,18.1,6.268,.24,.24,.01,'#d9d5c6',0)}
  // the balcony's corner rests on the first porch pillar (pale brick, below): no second pillar inside it
  for(const x of [-11.1,-8.62,-6.13])cube(x,19.1,0,.14,.14,3.04,tan,10)
- for(let x of [-8,-6])windowAt(x,17.04,.67,1.65,2.3,PI)
+ // the wall under the balcony is plain stucco with no windows (p14); the riding mower is parked there
+ {
+  const mx=-7.2,my=18.25,body='#2f5d34',blk='#1b1c1d',seat='#222222'
+  const wheel=(x,y,r,w)=>{draw(rod,align([x,y-w/2,r],[x,y+w/2,r],r),blk,22);draw(rod,align([x,y-w/2-.005,r],[x,y+w/2+.005,r],r*.45),'#c9c3b4',0)}
+  for(const sy of [-1,1]){wheel(mx-.5,my+sy*.42,.3,.2);wheel(mx+.55,my+sy*.36,.19,.14)}
+  cube(mx,my,.2,1.5,.62,.22,body,17)
+  cube(mx+.58,my,.33,.62,.66,.36,body,17)
+  cube(mx+.9,my,.42,.06,.5,.14,'#3a3c3d',0)
+  cube(mx-.5,my,.42,.5,.95,.06,body,17)
+  for(const sy of [-1,1])cube(mx-.5,my+sy*.42,.3,.62,.2,.14,body,17)
+  cube(mx-.45,my,.48,.42,.46,.1,seat,22)
+  cube(mx-.66,my,.56,.08,.44,.36,seat,22)
+  draw(rod,align([mx+.18,my,.5],[mx+.05,my,.92],.02),blk,0)
+  draw(rod,align([mx+.05,my,.92],[mx+.04,my,.95],.15),blk,0)
+  cube(mx-.05,my,.02,1.0,.7,.17,'#3b3d3e',0)
+ }
  // living room windows beside the alcove (p08): a close pair, each about 1.05 x 1.55 m with a 0.15 m pier between,
  // sill about 1 m up, bronze frames and wood blinds behind the glass
  for(const x of [.45,1.65])windowAt(x,17.04,1.0,1.05,1.55,PI,15,'#3a3330','#3a3330')
@@ -436,33 +460,34 @@ export function site(){
   for(const z of [z0,z0+h-.07])cube(dx,16.85,z,w,.05,.07,dk,0)
   for(const sx of [-.1,.1])cube(dx+sx,16.895,z0+1.0,.03,.04,.22,'#6d5a3f',0)
  }
- // Plain stucco wall with a window where the photos show no door (p14, p15, real46)
- windowAt(-10.1,17.04,1.0,1.65,1.3,PI,12)
- // Covered jacuzzi alcove east of the balcony pillar (p04 to p07, p13 to p15): stucco side walls under the porch soffit,
- // a bronze slider in the west wall, a dark-framed window in the back wall above a cedar-skirted tub with a brown cover
+ // Jacuzzi nook (p04 to p07, p14, her notes): cut 3 m into the rear wall between the two pale brick pillars, so from the
+ // yard you see past the west pillar into the open porch under the balcony. Its west wall carries a bronze slider into
+ // the office; the back wall a dark-framed window over a cedar-skirted tub with a brown cover. Only the east wall runs on
+ // out to the pillar line under the porch soffit
  {
-  const ax0=-3.49,ax1=-1.05,cx=(ax0+ax1)/2,top=3.4,dkf='#3a3330'
-  cube(cx,18.05,0,ax1-ax0,2.1,.035,'#b4b0a6',23)
-  cube(ax0-.06,18.12,0,.12,2.16,top,plaster,10)
+  const ax0=-3.49,ax1=-1.05,cx=(ax0+ax1)/2,top=3.4,dkf='#3a3330',back=14.04
+  cube(cx,(back+19.1)/2,0,ax1-ax0,19.1-back,.18,'#b4b0a6',23) // level with the porch slab
+  cube(cx,(back+17.04)/2,top,ax1-ax0,17.04-back,.26,'#cfccbc',10) // the nook's ceiling, flush with the porch soffit
   cube(ax1+.06,18.12,0,.12,2.16,top,plaster,10)
   cube(-.99,19.405,0,.45,.45,3.2,'#d6bda3',16) // same pale blend as the porch pillars (p04, p05)
-  // bronze slider in the west wall (p05, p06), facing east into the alcove: seen from the yard it is on the right,
-  // opening onto the aisle between the tub and the wall
-  windowAt(ax0,18.33,.2,.76,2.15,PI/2,8,dkf,dkf)
-  // back-wall window beside the slider corner (p05): tall and narrow over the tub's slider end, its top raked up
-  // toward the slider from 2.77 m to 3.3 m; the cut corner is stucco with the dark frame running along the rake
+  // two-panel bronze slider in the west wall (p05, p06), facing east into the nook, 0.4 m from the back corner: seen
+  // from the yard it is on the right, opening onto the aisle between the tub and the wall
+  windowAt(ax0,back+1.3,.19,1.8,2.1,PI/2,8,dkf,dkf)
+  // back-wall window beside the slider corner (p05): tall and narrow over the tub's slider end, its top raked up toward
+  // the slider. Measured on p05 against the 0.95 m sill and the 3.4 m ceiling: the rake runs from 2.54 m to 3.03 m, so
+  // its point stays about 0.37 m under the ceiling. The cut corner is stucco with the dark frame along the rake
   {
-   const wx=ax0+.48,w=.8,z0=.95,lo=2.77,hi=3.3,ang=Math.atan2(hi-lo,w),len=Math.hypot(w,hi-lo)
-   windowAt(wx,17.04,z0,w,hi-z0,PI,8,dkf,dkf)
+   const wx=ax0+.48,w=.8,z0=.95,lo=2.54,hi=3.03,ang=Math.atan2(hi-lo,w),len=Math.hypot(w,hi-lo)
+   windowAt(wx,back,z0,w,hi-z0,PI,8,dkf,dkf)
    // stucco fills the frame's corner above the rake, flush in the opening (never past the frame), with the dark frame
    // bar along the rake. The rake rises toward -x (west, the slider); ry(ang) tips a block's -x end up
    const W=wx-w/2-.03,E=wx+w/2+.03,tp=hi+.04
-   draw(prism([[E,lo],[W,tp],[E,tp]],.11),T(0,17.06,0),plaster,10)
-   draw(block,T(wx,17.1,(lo+hi)/2-.025).multiply(ry(ang)).multiply(S(len,.04,.05)),dkf,0)
+   draw(prism([[E,lo],[W,tp],[E,tp]],.11),T(0,back+.02,0),plaster,10)
+   draw(block,T(wx,back+.06,(lo+hi)/2-.025).multiply(ry(ang)).multiply(S(len,.04,.05)),dkf,0)
   }
-  // the tub stands against the back and east walls (p05), its front at y 18.4, leaving a half-meter aisle along the slider wall
-  const tl=1.92,td=1.33,tx=ax1-tl/2,ty=17.07+td/2
-  cube(tx,ty,.035,tl,td,.74,'#9a5a30',11)
+  // the tub stands against the back and east walls (p05), leaving a half-meter aisle along the slider wall
+  const tl=1.92,td=1.33,tx=ax1-tl/2,ty=back+.03+td/2
+  cube(tx,ty,.18,tl,td,.6,'#9a5a30',11)
   // vinyl cover: dark brown and matte (the rubber finish, so it never mirrors the sky), soft lip, quilted seams
   cube(tx,ty,.775,tl+.06,td+.06,.12,'#4a2a1c',22)
   cube(tx,ty,.895,tl-.14,td-.14,.025,'#523020',22)
