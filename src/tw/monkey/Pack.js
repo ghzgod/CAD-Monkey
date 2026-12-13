@@ -5,14 +5,14 @@ import { Material } from '../engine/render/Material.js';
 // waist ring of webbing, two shoulder straps that run from the pack over his shoulders into the chest ring, and, once
 // the pack has opened, two risers that rise from the shoulder straps to the links the canopy lines end on.
 //
-// Everything is authored in the model's bind pose ( +Z forward along the spine, +Y up, +X to his left, metres ) and is
+// Everything is authored in the model's bind pose ( +Z forward along the spine, +Y up, +X to his left, meters ) and is
 // carried by the bone that owns that stretch of the body, so it moves with the skin: the pack and the straps on spine1
-// and spine2, the waist ring on the pelvis. The torso is modelled as an ellipse about the spine, which every strap
+// and spine2, the waist ring on the pelvis. The torso is modeled as an ellipse about the spine, which every strap
 // follows, a little outside the fur.
 //
 //   const pack = new Pack( scene, model );  pack.update( groupMatrixWorld, openAmount );  pack.visible = true;
 
-const YC = 0.234; // torso centre height in the bind pose
+const YC = 0.234; // torso center height in the bind pose
 const FUR = 0.016; // the shell fur stands this far off the skin
 const STRAP_W = 0.016, STRAP_T = 0.0035;
 

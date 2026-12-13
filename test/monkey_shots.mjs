@@ -98,7 +98,7 @@ async function app() {
 
 	};
 
-	// his screen position from the engine camera ( the app exposes the field as window.__tw ), for centred crops
+	// his screen position from the engine camera ( the app exposes the field as window.__tw ), for centered crops
 	const monkeyScreen = () => page.evaluate( () => {
 
 		const tw = window.__tw;
@@ -121,7 +121,7 @@ async function app() {
 		const vp = page.viewportSize();
 		const x = m ? Math.max( 0, Math.min( vp.width - w, m.x - w / 2 ) ) : ( vp.width - w ) / 2, y = m ? Math.max( 0, Math.min( vp.height - h, m.y - h / 2 ) ) : ( vp.height - h ) / 2;
 		await page.screenshot( { path: `${ out }/monkey_app_${ label }.png`, clip: { x, y, width: w, height: h } } );
-		console.log( 'shot app', label, m ? `centred on ${ m.x.toFixed( 0 ) },${ m.y.toFixed( 0 ) }` : 'no projection, centred on the frame' );
+		console.log( 'shot app', label, m ? `centered on ${ m.x.toFixed( 0 ) },${ m.y.toFixed( 0 ) }` : 'no projection, centered on the frame' );
 
 	};
 
@@ -199,7 +199,7 @@ async function bootField() {
 		return { x: c.left + ( cx / cw * 0.5 + 0.5 ) * c.width, y: c.top + ( 0.5 - cy / cw * 0.5 ) * c.height };
 
 	} );
-	// a crop centred on him, labelled with the activity name
+	// a crop centered on him, labeled with the activity name
 	const shot = async ( label, w = 640, h = 420 ) => {
 
 		const m = await screen(), vp = page.viewportSize(), txt = await info();

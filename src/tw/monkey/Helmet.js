@@ -5,8 +5,8 @@ import { Material } from '../engine/render/Material.js';
 // sun visor pulled partway up, a low neck collar, two side lamp pods and a plain blue dot decal. It is drawn as a single
 // rigid object with its own transform; whoever holds it ( the ground, his hands, his head ) sets that transform.
 //
-// Local frame: origin at the centre of the collar's bottom edge, +Y up, +Z the way the bubble faces, metres. The shell is
-// a sphere of radius R centred CENTER above the origin.
+// Local frame: origin at the center of the collar's bottom edge, +Y up, +Z the way the bubble faces, meters. The shell is
+// a sphere of radius R centered CENTER above the origin.
 
 export const HELMET_R = 0.088;
 export const HELMET_CENTER = 0.082;
@@ -106,7 +106,7 @@ export class Helmet {
 const _p = new Vector3(), _q = new Quaternion(), _s = new Vector3();
 const _a = { p: new Vector3(), q: new Quaternion() }, _b = { p: new Vector3(), q: new Quaternion() };
 
-// the pose halfway between two world matrices ( position lerp, rotation slerp ), lifted by `lift` metres at the middle
+// the pose halfway between two world matrices ( position lerp, rotation slerp ), lifted by `lift` meters at the middle
 export function blendMatrices( A, B, u, lift, out ) {
 
 	A.decompose( _a.p, _a.q, _s );

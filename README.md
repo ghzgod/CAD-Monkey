@@ -14,7 +14,7 @@ The project ZIP is separate. It includes a working dist folder, source and the d
 
 ## Explore
 
-Drop the STL or choose the sample. STL and OBJ values are interpreted in millimetres. ZIP and split ZIP files are transport containers. Extract them before importing. The app reads your files in a browser worker. Preferences, per-model edits and up to 20 flight records are stored in browser local storage. Return to the start screen with the monkey logo and choose Resume to continue.
+Drop the STL or choose the sample. STL and OBJ values are interpreted in millimeters. ZIP and split ZIP files are transport containers. Extract them before importing. The app reads your files in a browser worker. Preferences, per-model edits and up to 20 flight records are stored in browser local storage. Return to the start screen with the monkey logo and choose Resume to continue.
 
 Drag the model to orbit. Shift-drag pans. Scroll to zoom. Click a component in the list for pose and material controls. The motor library, filament and flight configuration are in the setup panel. Run Fly 100 to simulate a distribution of landings. Enter the field to see the yard.
 

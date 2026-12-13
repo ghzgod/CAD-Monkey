@@ -2,15 +2,15 @@
 //
 //   node tools/fetch_town.mjs [--raw file.json] [--save file.json] [--imagery dir]
 //
-// One Overpass query (a bounding box and nothing else, a generic User-Agent). Everything is projected to local metres
-// (equirectangular tangent plane at the origin, WGS84 metres per degree, +X east, +Y north), simplified and written as
+// One Overpass query (a bounding box and nothing else, a generic User-Agent). Everything is projected to local meters
+// (equirectangular tangent plane at the origin, WGS84 meters per degree, +X east, +Y north), simplified and written as
 // decimetre integers. Polylines and rings are delta coded: [x0, y0, dx1, dy1, ...].
 //
 //   town.json = { v, r (half extent, m),
 //     b: [ [ type, heightDm, roof, levels, ring ] ]          type 0 house 1 commercial 2 shed/industrial 3 civic 4 other
 //                                                            roof 0 default 1 hip 2 gable 3 flat 4 skillion
 //     h: [ [ class, widthDm, lanes, flags, line ] ]          class 0 primary 1 secondary 2 street 3 service 4 farm track 5 path 6 rural road
-//                                                            flags 1 oneway 2 gravel 4 bridge 8 yard road (no centre line)
+//                                                            flags 1 oneway 2 gravel 4 bridge 8 yard road (no center line)
 //     r: [ line ]                                            railways
 //     l: [ [ kind, ring, angleMrad, rowDm, phaseDm, stepDm ] ]   kind 0 orchard 1 residential 2 commercial 3 farmland 4 wood 5 water
 //     o: [ [ angleMrad, rowDm, phaseDm, stepDm, x0, y0, x1, y1 ] ]   96 m aerial windows with measured orchard rows (OSM maps few)

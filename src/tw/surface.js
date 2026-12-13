@@ -29,7 +29,7 @@ import { createTown, townTrees, townInfo } from './town.js';
 // app's own mesh list is drawn lit inside the same frame (items.js). Same surface contract as renderer.js:
 //   const surface = attachField( gpu, canvas );  await surface.meadow();
 //   const project = surface.render( { eye, target, origin, s, list, fov, time, wind, up, moving } );
-// Coordinates in are z-up metres relative to the floating origin; the world is y-up, absolute.
+// Coordinates in are z-up meters relative to the floating origin; the world is y-up, absolute.
 
 const HAZE_BASE = 0.55;
 const _color = new Color();

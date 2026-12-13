@@ -1,4 +1,4 @@
-// Flight results for the game, from the six degree of freedom model in ./sim. The model works in metres with y up and
+// Flight results for the game, from the six degree of freedom model in ./sim. The model works in meters with y up and
 // the pad at the origin; the game world is z up with +x the way the wind blows. This file builds the model's spec and
 // launch from the rated rocket, runs it, and returns the track, events and summary in the shape the field reads.
 import './sim/library.js'
@@ -94,7 +94,7 @@ export function simulate(r,s,mode='flight'){
 
 // The monkey rides to a seeded release between burnout and the last safe opening height, then steers its own
 // canopy toward the pad. The model runs in the scaled world's units here: samples and events are put into world
-// metres and seconds, and the air and wind stay the real ones.
+// meters and seconds, and the air and wind stay the real ones.
 function ride(result,res,spec,launch,s,world,clock,force=null){
  const n=res.samples.length/N,iL=min(n-1,res.detail.landIdx)
  let samples=res.samples.subarray(0,(iL+1)*N),events=res.events,failures=res.failures

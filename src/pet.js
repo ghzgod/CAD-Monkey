@@ -11,7 +11,7 @@ import { MonkeyBody } from './tw/monkey/body.js'
 //   const out = pet.frame( c )      // once per drawn frame, from outdoors.js
 //   pet.possess( true );  pet.input( intent );  pet.view();  pet.consumeEvents();
 //
-// Coordinates are the app's: z-up metres, absolute ( the yard frame ).
+// Coordinates are the app's: z-up meters, absolute ( the yard frame ).
 //
 // The helmet exists exactly once and is always in one place: on the ground at `spot`, in his hands, on his head or in his
 // carry hand. It moves only through the transitions below, so it never pops and is never in two places.

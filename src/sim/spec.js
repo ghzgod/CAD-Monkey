@@ -1,6 +1,6 @@
 // Flight spec from the app's rated rocket: the printed parts with their roles and measured geometry become the body
-// profile, fin sets, mount, recovery bay and mass properties the flight model reads. Metres, kilograms, stations from
-// the nose tip. Parts carry millimetres and grams; z runs from the base up.
+// profile, fin sets, mount, recovery bay and mass properties the flight model reads. Meters, kilograms, stations from
+// the nose tip. Parts carry millimeters and grams; z runs from the base up.
 import { hinge } from '../physics.js';
 import { segmentProfile, ogive } from './profile.js';
 
@@ -54,7 +54,7 @@ export function buildSpec(r, parts, s) {
   }
   const finSets = [...sets.values()];
 
-  // mass properties of the printed airframe about its own centre (the rating's lumped model)
+  // mass properties of the printed airframe about its own center (the rating's lumped model)
   const pos = (m) => m.z + hinge(m.centroid, m)[2];
   const dryG = all.reduce((a, m) => a + grams(m), 0), cgZ = all.reduce((a, m) => a + grams(m) * pos(m), 0) / max(dryG, 1e-9);
   const rEff = (m) => (m.r || m.radius || 0) * (m.role === 'Fin' ? 1.4 : 0.8);

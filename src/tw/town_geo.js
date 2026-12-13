@@ -1,7 +1,7 @@
 // Town geometry as plain typed arrays, batched by block and material kind (no GPU, no engine): walls and roofs
 // extruded from the footprints, window and storefront glass, road ribbons with lane markings, rail and ballast.
-// Everything is built in the yard's z-up metres and turned into the engine's y-up frame ( x, y, z ) -> ( x, z, -y )
-// when a buffer is finalised. src/tw/town.js puts the buffers on the GPU.
+// Everything is built in the yard's z-up meters and turned into the engine's y-up frame ( x, y, z ) -> ( x, z, -y )
+// when a buffer is finalized. src/tw/town.js puts the buffers on the GPU.
 
 import { townBuildings, townRoads, townRails, townWater, townRoadEdge, hash2 } from '../town.js';
 
@@ -299,7 +299,7 @@ export function addBuilding( B, b ) {
 
 // ------------------------------------------------------------------------------------------------ roads
 
-// a little extra lift with range: the terrain mesh gets coarser, a few centimetres keep the ribbons on top
+// a little extra lift with range: the terrain mesh gets coarser, a few centimeters keep the ribbons on top
 const liftOf = ( x, y, base ) => { const r = min( hypot( x, y ) / 1100, 1.2 ); return base + 0.12 * r * r; };
 
 // resample a polyline so no segment is longer than step

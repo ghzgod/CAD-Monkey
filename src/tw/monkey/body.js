@@ -1,5 +1,5 @@
 // The capuchin's one physical body: a character controller that either the roaming brain or the player drives with
-// the same intent. z-up metres, absolute. Nothing else moves him.
+// the same intent. z-up meters, absolute. Nothing else moves him.
 //
 //   const body = new MonkeyBody( world, { x, y } );
 //   body.step( intent, dt );
@@ -64,7 +64,7 @@ export class MonkeyBody {
 
 	get speed() { return this.moving; }
 
-	// the highest support under his footprint ( the centre and a ring of 6 cm ): the body never ends inside a tread's edge
+	// the highest support under his footprint ( the center and a ring of 6 cm ): the body never ends inside a tread's edge
 	support( x, y, z ) {
 
 		let f = this.W.floorAt( x, y, z );
@@ -222,7 +222,7 @@ export class MonkeyBody {
 		const dir = m > 0.1 ? atan2( dy, dx ) : sp > 0.3 ? atan2( this.vy, this.vx ) : this.heading;
 		// a hop of a 3 kg capuchin: a standing one clears about 0.3 m, a running one about 0.5 m, so the take-off speed comes from
 		// the apex under the gravity in use ( vz = sqrt( 2 g h ) ) and the run's own horizontal speed carries through, unboosted.
-		// Holding the key ( inAir ) adds a few centimetres at most.
+		// Holding the key ( inAir ) adds a few centimeters at most.
 		const vh = m > 0.1 ? max( sp, 1.2 * min( 1, m ) ) : sp * 0.8;
 		const apex = 0.27 + 0.2 * min( 1, sp / SPEED[ 1 ] );
 		const vz = Math.sqrt( 2 * G * apex );

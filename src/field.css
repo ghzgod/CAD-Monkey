@@ -69,12 +69,12 @@ html body[data-page=field] footer{padding:0 max(var(--gut),env(safe-area-inset-r
 .camMenu.cols button{white-space:nowrap}
 .fieldBtn.armed{background:#c8261a;border-color:#a01513;color:#fff}.fieldBtn.armed svg{color:#fff}
 /* field footer: status and readout on the left, key chips in the middle, frame rate on the right; numbers never shift width */
-body[data-page=field] footer{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:24px;text-transform:none;letter-spacing:0;font:500 12px/1 'Inter Variable',Arial,sans-serif;color:var(--mid)}
+body[data-page=field] footer{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:24px;text-transform:none;letter-spacing:0;font:500 12px/1 'Inter Variable',Arial,sans-serif;color:var(--mid)}
 body[data-page=field] footer>div{min-width:0;white-space:nowrap}
 footer .fStat{gap:9px;justify-self:start}footer .fStat>span{color:var(--ink);font-weight:600}
 footer #where{font:500 12px var(--mono);font-variant-numeric:tabular-nums;color:var(--mid);padding-left:10px;border-left:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
 footer #where:empty{display:none}
-footer .footHint{justify-self:center;gap:16px}footer .footHint span{display:inline-flex;align-items:center;gap:6px;color:var(--mid)}
+footer .footHint{justify-self:center;gap:16px;max-width:100%;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}footer .footHint span{display:inline-flex;align-items:center;gap:6px;color:var(--mid)}
 footer .footHint kbd{font:600 10.5px/1 var(--mono);color:var(--ink);background:var(--solid);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:3px 5px 2px;min-width:18px;text-align:center}
 footer .fEnd{justify-self:end;gap:14px}footer .built{font:500 11px var(--mono);color:var(--faint)}footer .built i,footer .built b{font-style:normal;font-weight:inherit}
 @media(max-width:560px){footer .built b,body[data-page=field] footer #fps{display:none}}
@@ -96,3 +96,9 @@ footer #fps{gap:5px;font:500 11px var(--mono);font-variant-numeric:tabular-nums;
 /* the new-version bar sits above the canvas and every field panel, clear of the top buttons and the camera menu */
 body[data-page=field] .update{z-index:30;top:auto;bottom:calc(var(--foot) + 24px);box-shadow:0 8px 30px #0006;border:1px solid #fff3}
 @media(max-width:850px){body[data-page=field] .update{bottom:auto;top:calc(var(--head) + 58px)}}
+
+.rocketCue{position:absolute;left:0;top:0;z-index:2;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px;margin:-14px 0 0 -14px}
+.rocketCue[hidden]{display:none}
+.rocketCue i{display:block;width:28px;height:28px;border:2px solid var(--accent);border-radius:50%;box-shadow:0 0 0 1px #0007}
+.rocketCue.off i{border:0;border-radius:0;box-shadow:none;background:var(--accent);clip-path:polygon(100% 50%,10% 6%,30% 50%,10% 94%);filter:drop-shadow(0 0 1px #000a)}
+.rocketCue b{font:600 11px var(--mono);color:#fff;background:#000a;padding:2px 6px;border-radius:4px;white-space:nowrap}

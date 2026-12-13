@@ -4,7 +4,7 @@ import { generateMipmaps } from '../../../engine/gpu/Mipmaps.js';
 import { ShaderModule } from '../../../engine/gpu/Shader.js';
 
 // Ground imagery beyond the hand-built yard: public-domain USDA NAIP orthoimagery, baked offline into two static
-// square mosaics (tools/bake_imagery.mjs) beside layout.json, which holds the placement in metres. No network
+// square mosaics (tools/bake_imagery.mjs) beside layout.json, which holds the placement in meters. No network
 // service is contacted and no geographic coordinate is needed here.
 //   NEAR  about +-2.4 km (~1.85 m/px)
 //   FAR   about +-15 km (~14.8 m/px)
@@ -38,7 +38,7 @@ export function imageryModule() {
 			terrainImageryFarTex: { texture: farTex },
 		},
 		code: /* wgsl */`
-// near / far = ( u of the origin, v of the origin, uv per metre ); rgb = linear colour, a = coverage.
+// near / far = ( u of the origin, v of the origin, uv per meter ); rgb = linear color, a = coverage.
 // +x east, xz.y = -north, so v grows with xz.y.
 fn terImagery( xz: vec2f, near: vec3f, far: vec3f ) -> vec4f {
 	let un = vec2f( near.x + xz.x * near.z, near.y + xz.y * near.z );

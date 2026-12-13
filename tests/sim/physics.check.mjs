@@ -223,7 +223,7 @@ let first;
   near('NDRT 2020 apogee vs measured 1320.37 m (3 %), motor impulse from the accelerometer', nd.apogee, m.ndrt, 0.03);
   near('NDRT 2020 time to apogee vs measured 17.1 s (3 %)', nd.timeToApogee, 17.15, 0.03);
   const nom = flyNdrt().r.summary.apogee;
-  ok('NDRT 2020 with the nominal catalogue curve overshoots (documented, about +16 %)', nom > m.ndrt * 1.10 && nom < m.ndrt * 1.20, `ours ${nom.toFixed(1)}`);
+  ok('NDRT 2020 with the nominal catalog curve overshoots (documented, about +16 %)', nom > m.ndrt * 1.10 && nom < m.ndrt * 1.20, `ours ${nom.toFixed(1)}`);
   loadAll();
   const c = flyTechdoc(0.091, 'Estes_C6_18', 3);
   near('OpenRocket techdoc 6.1 C6-3 flight vs measured 151.5 m (3 %), mass fitted to the B4-4 flight', c, 151.5, 0.03);

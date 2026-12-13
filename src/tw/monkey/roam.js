@@ -5,7 +5,7 @@
 //   const roamer = new Roamer( { world, seed, start: [ x, y ] } );
 //   const out = roamer.update( dt, { mode, pad, stand, nose, target } );
 //
-// Everything is z-up metres, absolute. mode: 'free' roams on his own; 'recall' goes to the pad's climbing spot by the
+// Everything is z-up meters, absolute. mode: 'free' roams on his own; 'recall' goes to the pad's climbing spot by the
 // shortest route and waits there; 'watch' goes to a spot to watch the launch from and holds; 'chase' follows ctx.target
 // like a dog after a frisbee and stops short of it; 'hold' stays put.
 //
@@ -121,7 +121,7 @@ export function makeWorld( { trees = [], roofAt = null, eaves = null, solids: ra
 		for ( const t of W.trees ) if ( hypot( x - t.x, y - t.y ) < t.trunk + 0.3 ) return false;
 		for ( const s of solids ) {
 
-			if ( s.h <= 0.22 || under( s, 0 ) ) continue; // a kerb or slab he steps onto, or one raised clear of the ground
+			if ( s.h <= 0.22 || under( s, 0 ) ) continue; // a curb or slab he steps onto, or one raised clear of the ground
 			if ( s.r !== undefined && hypot( x - s.x, y - s.y ) < s.r + 0.3 ) return false;
 			if ( s.x0 !== undefined && x > s.x0 - 0.3 && x < s.x1 + 0.3 && y > s.y0 - 0.3 && y < s.y1 + 0.3 ) return false;
 
@@ -174,7 +174,7 @@ export function makeWorld( { trees = [], roofAt = null, eaves = null, solids: ra
 			const o = cells.get( ( c.i + di ) + ',' + ( c.j + dj ) );
 			if ( ! o ) { if ( di === 0 || dj === 0 ) { c.edge = true; c.out = [ di, dj ]; } continue; }
 			const d = hypot( di, dj ) * step;
-			// every quarter metre along the way must be walkable: a wall ( a step in the roof surface ) is not
+			// every quarter meter along the way must be walkable: a wall ( a step in the roof surface ) is not
 			let ok = true, prev = c.z;
 			for ( let q = 1; q <= 4 && ok; q ++ ) {
 
@@ -859,7 +859,7 @@ export class Roamer {
 
 					if ( this.after && this.after.hops > 0 && b.on === 'crown' ) {
 
-						// a hop to a neighbouring crown
+						// a hop to a neighboring crown
 						this.after = { ...this.after, hops: this.after.hops - 1 };
 						const nb = this.graph.adj[ this.graph.treeNode[ b.tree ].c ].filter( ( e ) => this.graph.nodes[ e.to ].kind === 'crown' && e.segs.length === 3 );
 						if ( nb.length ) { const e = nb[ Math.floor( this.rand() * nb.length ) ]; this.plan = e.segs.map( ( s ) => ( { ...s } ) ); this.speed = SPEEDS.amble; this.after.dur = this.randIn( 5, 12 ); }

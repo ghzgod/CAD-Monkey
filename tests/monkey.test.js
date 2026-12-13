@@ -79,11 +79,11 @@ test( 'a tall planter blocks a walk and he circles it without entering', () => {
 	}
 
 	assert.ok( b.z < 0.05, 'he did not climb a 0.5 m edge without a jump' );
-	// a low kerb ( 0.2 m ) he does step onto
+	// a low curb ( 0.2 m ) he does step onto
 	const W2 = build( [ { ...planter, top: 0.2 } ] );
 	const c = new MonkeyBody( W2, { x: 8, y: 22.6, z: 0, heading: 0 } );
 	for ( let i = 0; i < 90; i ++ ) c.step( { move: [ 1, 0 ], yaw: 0, run: 0 }, 1 / 60 );
-	assert.ok( Math.abs( c.z - 0.2 ) < 1e-6, 'stood on the kerb, z ' + c.z );
+	assert.ok( Math.abs( c.z - 0.2 ) < 1e-6, 'stood on the curb, z ' + c.z );
 	assert.deepEqual( bad.slice( 0, 5 ), [] );
 
 } );

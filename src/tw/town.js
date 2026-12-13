@@ -20,7 +20,7 @@ import { buildTownGeometry, BLOCK } from './town_geo.js';
 
 export { townTrees, townSolids, townRoofAt, townSolidsNear, townSolidAt, townBlocked, townInfo, loadTown, parseTown, setTownGround } from '../town.js';
 
-// metres from the camera to a block's edge past which each kind of mesh is skipped, and the range it starts at
+// meters from the camera to a block's edge past which each kind of mesh is skipped, and the range it starts at
 const RANGE = { detail: [ 0, 600 ], marks: [ 0, 450 ], ties: [ 0, 120 ], main: [ 0, 1200 ], simple: [ 1200, Infinity ], always: [ 0, Infinity ] };
 const DISCARD = /\n[^\n]*if \( in\.P\.y < - 0\.01[^\n]*\n/;
 

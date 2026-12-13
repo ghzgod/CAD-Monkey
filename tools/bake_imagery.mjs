@@ -1,7 +1,7 @@
 // One-off: bake the ground orthoimagery (USDA NAIP via the USGS National Map, public domain) into static files,
 // so the game makes no map-server requests and ships no coordinates.
 //   node tools/bake_imagery.mjs [--lat <deg> --lon <deg>]      (default: tools/site.local.json = { "lat0": .., "lon0": .. })
-// Writes public/field/aerial/tiles/g0.jpg (near), g1.jpg (far) and layout.json (placement in metres, no coordinates).
+// Writes public/field/aerial/tiles/g0.jpg (near), g1.jpg (far) and layout.json (placement in meters, no coordinates).
 // The site file is untracked (.gitignore); the output holds no lat/lon.
 import fs from 'node:fs';
 import os from 'node:os';

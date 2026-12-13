@@ -11,7 +11,7 @@ import { Pack } from './Pack.js';
 // aim the head, close the limbs on a cylinder and hang under a handle. What he does and where he is comes from
 // driver.js, frame by frame.
 //
-// Conventions of the model: the group origin is on the ground between his feet, +Z forward, +Y up, metres. The
+// Conventions of the model: the group origin is on the ground between his feet, +Z forward, +Y up, meters. The
 // engine world is y-up and absolute, so everything here is in engine world space; the z-up app is converted once,
 // in driver.js, at the root transform.
 //

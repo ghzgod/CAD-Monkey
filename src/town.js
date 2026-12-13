@@ -1,5 +1,5 @@
 // The town around the launch field as plain data (no GPU, no DOM): buildings with footprints and roof shapes, roads,
-// railways, water and trees, all in the yard's frame ( z-up metres, +X east, +Y north, origin at the doorway ),
+// railways, water and trees, all in the yard's frame ( z-up meters, +X east, +Y north, origin at the doorway ),
 // loaded from public/town.json (see tools/fetch_town.mjs).
 //
 //   await loadTown( base + 'town.json' )          or  parseTown( jsonObject ) in tests
@@ -12,7 +12,7 @@
 //   townTrees         [ { x, y, kind, h, crown } ]   OSM trees, woods, and orchard rows read off the aerial
 //
 // The arrays are filled in place, so a reference taken before the load stays valid. Heights are above the flat ground
-// (the field is exactly flat to 380 m; beyond it the terrain rolls a few metres and the renderer follows it).
+// (the field is exactly flat to 380 m; beyond it the terrain rolls a few meters and the renderer follows it).
 
 const { abs, sqrt, hypot, min, max, floor, ceil, atan2, cos, sin, PI } = Math;
 

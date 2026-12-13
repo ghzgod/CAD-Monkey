@@ -202,14 +202,14 @@ test('adapter result carries every field the field and sound read',()=>{
  assert.equal(f.log[0].load,0);assert.ok(f.open>f.apogee&&f.t>f.open)
  assert.ok(f.log.every((a,i)=>!i||a.t>=f.log[i-1].t))
 })
-test('merged motor catalogue offers the old library with unique ids, classes and fitting mounts',()=>{
+test('merged motor catalog offers the old library with unique ids, classes and fitting mounts',()=>{
  assert.ok(motors.length>300&&new Set(motors.map(m=>m.id)).size===motors.length)
  assert.ok(motors.every(m=>/^[A-M]$/.test(m.cls)))
  assert.ok(['F50','H180','M1500','E12','K700'].every(id=>motors.some(m=>m.id===id)))
  assert.ok(motors.filter(m=>m.dia===29).length>20)
 })
 
-test('rating reports the flight model\'s own centre of gravity, pressure and margin',()=>{
+test('rating reports the flight model\'s own center of gravity, pressure and margin',()=>{
  const s={...defaults,motor:'F50'},r=rate(parts,s),spec=specFor(r,parts,s),st=stability(spec,'F50',1,(r.cloth+5)/1000)
  near(r.margin,st.margin,1e-9)
  near(r.cg,spec.topZ-st.cg*1000,1e-6);near(r.cp,spec.topZ-st.cp*1000,1e-6)

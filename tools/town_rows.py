@@ -1,6 +1,6 @@
 # Orchard row direction, spacing and phase read off the z17 aerial.
 #   python3 -I tools/town_rows.py <z17.jpg> <lat0> <lon0> <mLat> <mLon> <bbox-json W,E,S,N>
-# stdin:  { "rings": [ [[x, y], ...] | null ], "scan": true | false }   rings in local metres
+# stdin:  { "rings": [ [[x, y], ...] | null ], "scan": true | false }   rings in local meters
 # stdout: { "rings": [ null | [angle_mrad, row_dm, phase_dm, step_dm] ], "cells": [ [angle, row, phase, step, x0, y0, x1, y1] ] }
 # "cells" are 96 m windows of the aerial where a strong orchard row pattern shows (OSM maps few orchards here).
 import sys, json, math

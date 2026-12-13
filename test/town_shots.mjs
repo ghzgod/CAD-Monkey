@@ -28,7 +28,7 @@ await page.waitForTimeout( 2500 );
 
 console.log( 'town', JSON.stringify( await page.evaluate( () => window.__tw && window.__tw.town ? window.__tw.town.stats : null ) ) );
 
-// z-up metres, absolute ( origin 0 ): eye and target; the frame wrapper replaces the app's own camera
+// z-up meters, absolute ( origin 0 ): eye and target; the frame wrapper replaces the app's own camera
 const place = ( eye, target, fov = 0.9, ortho = false ) => page.evaluate( ( [ e, t, f, o ] ) => {
 
 	const tw = window.__tw;

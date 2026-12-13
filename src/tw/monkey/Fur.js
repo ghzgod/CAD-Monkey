@@ -26,7 +26,7 @@ export const FUR_MAX_LEN = 0.046; // m, a full-length (1.0) strand in fur_map
 
 const VERTEX = /* wgsl */`
 	let furH = f32( v.instance + 1u ) / mat.furShells;
-	// level of detail by projected size: metres to pixels at this vertex (orthographic or perspective), so the
+	// level of detail by projected size: meters to pixels at this vertex (orthographic or perspective), so the
 	// fur never stands more than about a pixel off the skin once the monkey is small on screen
 	let wp0 = ( v.model * vec4f( v.position, 1.0 ) ).xyz;
 	let vz = ( frame.view * vec4f( wp0, 1.0 ) ).z;
@@ -39,7 +39,7 @@ const VERTEX = /* wgsl */`
 	let hcen = vec3f( 0.0, 0.298, 0.2205 );
 	let hax = vec3f( 0.0, 1.0, 0.0 );
 	let hdep = 0.059;
-	// dome: a sphere of 56 mm over the head with a straight skirt below it (axis hax, depth hdep below the centre)
+	// dome: a sphere of 56 mm over the head with a straight skirt below it (axis hax, depth hdep below the center)
 	let tt = clamp( dot( v.position - hcen, hax ), - hdep, 0.0 );
 	let hd0 = distance( v.position, hcen + hax * tt );
 	var furLenH = furLen;
@@ -62,7 +62,7 @@ const VERTEX_POST = /* wgsl */`
 const SURFACE = /* wgsl */`
 	let fm = textureSample( chFur, smpAnisoRepeat, in.uv );
 	let H = in.vs.vShell;
-	// slow clumping noise: neighbouring strands share a tuft height and width
+	// slow clumping noise: neighboring strands share a tuft height and width
 	let cp = in.uv * mat.furStrands * 0.11;
 	let ci = floor( cp ); let cf = fract( cp ); let cu = cf * cf * ( 3.0 - 2.0 * cf );
 	let c00 = fract( sin( dot( ci, vec2f( 12.9, 78.2 ) ) ) * 43758.5 );
@@ -74,8 +74,8 @@ const SURFACE = /* wgsl */`
 	let warp = vec2f( mix( c00, c11, cu.x ) - 0.5, mix( c10, c01, cu.y ) - 0.5 ) * 3.2;
 	let uv0 = in.uv * mat.furStrands + warp;
 	// far off a strand is under a pixel wide and the strand grid only aliases: the shell becomes a clean solid coat
-	// (no dither, no flyaways) of the same length and colour
-	// ( from about 140 px per metre up the coat is strands: a monkey a few metres off reads furry, not painted )
+	// (no dither, no flyaways) of the same length and color
+	// ( from about 140 px per meter up the coat is strands: a monkey a few meters off reads furry, not painted )
 	let solid = f32( in.vs.vP < 140.0 );
 	// per-strand tilt: the root cell picks a random lean, and the lookup cell is shifted back along it with shell height
 	let cell0 = floor( uv0 );
@@ -112,7 +112,7 @@ const SURFACE = /* wgsl */`
 	// wisps are fainter: a share of their shells drops out
 	let wispFade = mix( 1.0, f32( dither < 0.6 ), isWisp );
 	s.alpha = select( keep * taper * grazing * wispFade, keep, solid > 0.5 );
-	// colour: root darker, tip lighter, per-strand tint
+	// color: root darker, tip lighter, per-strand tint
 	let tint = 0.85 + 0.3 * h1;
 	let ao = mix( mix( 1.0, 0.28, smoothstep( 0.04, 0.35, fm.r ) ), 1.0, pow( H, 0.7 ) );
 	s.albedo = s.albedo * tint * ao * mix( 1.0, 1.18, H * H );

@@ -3,14 +3,14 @@ import { Monkey, HANG_Y } from './Monkey.js';
 import { harness } from './harness.js';
 
 // Adapter between the app's per-frame monkey state (outdoors.js) and the capuchin. The app is z-up and works in
-// metres, absolute (pad plus the pad-relative monkey); the engine world is y-up, (x, y, z) -> (x, z, - y). That turn
+// meters, absolute (pad plus the pad-relative monkey); the engine world is y-up, (x, y, z) -> (x, z, - y). That turn
 // happens here and nowhere else: a point goes through `toWorld`, a heading through `yawOf`, a rocket orientation
 // through the basis built in `gripFrame`.
 //
 //   const driver = await createMonkey( twField, { base } );    // twField: { scene, camera, terrainData, windVector }
 //   driver.update( state, dt );                                  // once per frame, before the field renders; state null hides him
 //
-// state (all z-up, absolute metres unless noted; heading and lean in radians):
+// state (all z-up, absolute meters unless noted; heading and lean in radians):
 //   pose      'idle' 'walk' 'amble' 'gallop' 'hop' 'flinch' 'look' 'climb' 'grip' 'steer' 'celebrate'
 //   pos       [ x, y, z ]  where he stands, feet on the ground at z 0; z above 0 is a hop or the height under the canopy
 //   heading   atan2( dy, dx ) of the way he faces
@@ -175,7 +175,7 @@ class MonkeyDriver {
 
 	}
 
-	// the helmet rig: where the one helmet is, or which way it is travelling
+	// the helmet rig: where the one helmet is, or which way it is traveling
 	rig( state ) {
 
 		const h = state.helmet;
@@ -391,8 +391,9 @@ class MonkeyDriver {
 		mk.root.quaternion.multiply( _q );
 		if ( this.runLeap ) {
 
-			// the stride keeps its phase at the speed he is really covering the ground
-			mk.locomote( Math.max( 0.3, this.speed ), dt );
+			// in the air the stride holds where it left the ground: no running legs mid-air, and the landing picks the stride
+			// straight back up from the same foot
+			mk.locomote( Math.max( 0.3, this.speed ), 0 );
 			return;
 
 		}

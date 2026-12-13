@@ -74,7 +74,7 @@ export function outdoors(state){
    padLine([.005,0,.24],[.005,0,.323],.005,black)
   }
   if(dist<54*k){
-   // launch controller, twin lead and clipped igniter, in true metres (the pad scale 'stand' only moves where the lead meets the pad)
+   // launch controller, twin lead and clipped igniter, in true meters (the pad scale 'stand' only moves where the lead meets the pad)
    const gz=o[2],ctl=pet.controller({pad,stand}),cx=ctl[0]-pad[0],cy=ctl[1]-pad[1],ch=hypot(cx,cy)||1
    const ux=cx/ch,uy=cy/ch,wx=-uy,wy=ux
    const pt=(a,b,z)=>[o[0]+ux*a+wx*b,o[1]+uy*a+wy*b,z]
@@ -148,19 +148,19 @@ export function outdoors(state){
    }
   }
   if(walking)draw(ring,T(...minus(place,origin)),valid?'#ff8b38':'#bf2a1c',3)
-  let centre=plus(o,a.p);centre[2]+=padHeight
+  let center=plus(o,a.p);center[2]+=padHeight
   const Q=new Matrix4().makeRotationFromQuaternion(new Quaternion(...a.q).normalize())
 
   if(phase==='landed'){
    const fall=clamp(settle*2.7),ease=fall*fall*(3-2*fall)
-   centre[2]=o[2]+max(.03,r.finSpan*k)+max(0,padHeight-max(.03,r.finSpan*k))*(1-ease)
+   center[2]=o[2]+max(.03,r.finSpan*k)+max(0,padHeight-max(.03,r.finSpan*k))*(1-ease)
    const from=new Quaternion(...a.q).normalize()
    Q.makeRotationFromQuaternion(from.slerp(new Quaternion().setFromAxisAngle(new V(0,1,0),PI*.49),ease))
   }
-  const base=T(...centre).multiply(Q)
+  const base=T(...center).multiply(Q)
   const distance=hypot(...minus(plus(pad,a.p),eye))
   let detached=a.nose&&plus(plus(o,a.nose),[0,0,padHeight])
-  if(detached&&settle)detached=lerp(detached,plus(centre,[.72*r.L*k,.27*r.L*k,0]),settle)
+  if(detached&&settle)detached=lerp(detached,plus(center,[.72*r.L*k,.27*r.L*k,0]),settle)
   if(quick&&distance>8*k){
    draw(rod,base.clone().multiply(S(r.d*k/2,r.d*k/2,r.L*k)), '#eeeef0')
   }else if(distance<155*k||cam===0){
@@ -173,7 +173,7 @@ export function outdoors(state){
    if(phase==='landed'&&f.impact>8){
     for(let i=0;i<39;i++){
      const angle=i*2.3999,radius=.087+.51*(sin(i*7)+1)*.5
-     draw(lowBall,T(centre[0]+radius*cos(angle),centre[1]+radius*sin(angle),o[2]+.004).multiply(S(.012+.02*(i%3),.028,.017)),'#553b25')
+     draw(lowBall,T(center[0]+radius*cos(angle),center[1]+radius*sin(angle),o[2]+.004).multiply(S(.012+.02*(i%3),.028,.017)),'#553b25')
     }
     for(const piece of modelView)if(model.parts[piece.part]?.role==='Body tube'){
      const angle=piece.part*2.11
@@ -227,7 +227,7 @@ export function outdoors(state){
    }
   }
   if(flying&&f.open>=0&&t>=f.open&&t<f.open+2){
-   const age=t-f.open;draw(lowBall,T(...centre).multiply(S((.038+.068*age)*k)),'#eedfcd',5,.32*(1-age*.5))
+   const age=t-f.open;draw(lowBall,T(...center).multiply(S((.038+.068*age)*k)),'#eedfcd',5,.32*(1-age*.5))
   }
   // q2: a second line anchor ( the monkey's two risers ): each rim line goes to the anchor on its own side
   function canopy(p,q,D,inflate,col,flatten=1,upAxis,q2){
@@ -250,7 +250,7 @@ export function outdoors(state){
    const axis=unitOrUp(dir)
    let junction=plus(top,axis,-min(.72*D,.57*hypot(...dir)))
    if(settle){
-    const landing=plus(centre,[r.L*k+D,.55*D,0])
+    const landing=plus(center,[r.L*k+D,.55*D,0])
     landing[2]=o[2]+.025
     junction=lerp(junction,landing,settle)
     top=lerp(top,plus(landing,[0,0,.018]),settle)
