@@ -4,12 +4,13 @@ import { ShaderModule } from '../../../engine/gpu/Shader.js';
 import { Material } from '../../../engine/render/Material.js';
 import { mulberry32 } from '../../util/Noise.js';
 import { aerialModule } from '../terrain/Aerial.js';
+import { ditchModule } from '../terrain/Ditch.js';
 import { vegModule, uCamPos, C, f } from './VegNodes.js';
 
 // Camera-following ground flora: tall meadow grass (knee to waist high), dune grass, sea oats and
 // beach creeper.
 //
-// The world is divided into CELL x CELL metre cells. Every visible cell near the camera draws one
+// The world is divided into CELL x CELL meter cells. Every visible cell near the camera draws one
 // instance of a "patch": a fixed blue-noise set of clump slots. In the vertex shader each slot is
 // placed at cellOrigin + slot offset, its height comes from the terrain heightmap (manual bilinear
 // textureLoad) and its presence / size from an RGBA density mask (R dune grass, G meadow grass,
@@ -112,7 +113,7 @@ class PatchBuilder {
 
 	}
 
-	// blade: centre-line points with half widths; tip row has zero width (single vertex).
+	// blade: center-line points with half widths; tip row has zero width (single vertex).
 	// w4: aBlade.w (grass: tier)
 	blade( slot, kind, rows, width, dirX, dirZ, lean, height, curve, rnd, base = [ 0, 0 ], w4 = 0 ) {
 
@@ -159,7 +160,7 @@ class PatchBuilder {
 
 	}
 
-	// small leaf / flower lying on the ground: triangle fan around a centre point.
+	// small leaf / flower lying on the ground: triangle fan around a center point.
 	// outline(a) gives the radius factor for angle a (0 = pointing along dir).
 	fan( slot, kind, center, radius, dirX, dirZ, tilt, sides, outline, rnd, lift, hf = 0.1 ) {
 
@@ -634,7 +635,7 @@ const srgb = ( r, g, b ) => `vec3f( ${ _lin( r ).toFixed( 6 ) }, ${ _lin( g ).to
 // ---- temperate meadow (tall fescue, cock's-foot and timothy; reworked from the tropical guinea grass)
 // Local copy of TerrainShading.js's MEADOW / meadowTone (the terrain stream has not ported it yet):
 // switch to the terrain module's function once it exists. The tone is shared by the terrain and
-// the grass field (blade base colour): both evaluate it from the same inputs, so the geometric
+// the grass field (blade base color): both evaluate it from the same inputs, so the geometric
 // grass fades into the ground without a visible boundary.
 const MEADOW = {
 	lush: srgb( 0.11, 0.21, 0.06 ),
@@ -706,7 +707,7 @@ function createGrassMaterial( field ) {
 		metalness: 0,
 		// a torn-up patch of turf (crash divot): x, z, radius, seed. Radius 0 = none. Blades inside shrink to stubble.
 		uniforms: { clearDisc: [ 'vec4f', new THREE.Vector4( 0, 0, 0, 0 ) ], flatDisc: [ 'vec4f', new THREE.Vector4( 0, 0, 0, 0 ) ] },
-		modules: [ vegModule, grassModule, aerialModule() ],
+		modules: [ vegModule, grassModule, aerialModule(), ditchModule() ],
 		textures: {
 			grassHeights: field.heightTex,
 			grassMask: field.maskTex,
@@ -715,7 +716,7 @@ function createGrassMaterial( field ) {
 		varyings: {
 			vVegGrass: 'vec4f', // hf, kind, dune fraction, rand
 			vVegGrassTone: 'vec4f', // meadow tone (shared with the terrain), dryness
-			vVegGrass2: 'vec4f', // density, leaf / flower centre flag, across, dry blade
+			vVegGrass2: 'vec4f', // density, leaf / flower center flag, across, dry blade
 			vVegGust: 'f32', // current gust bend (wind sheen)
 		},
 		vertex: /* wgsl */`
@@ -747,7 +748,7 @@ function createGrassMaterial( field ) {
 	let flowerOk = select( 1.0, select( 0.0, 1.0, r2 < 0.35 ), kind > 3.5 );
 	// no clump on the concrete: the walks are narrower than the 1 m mask texels, so test their exact shapes too
 	let pv = vec2f( xz.x, -xz.y );
-	let paveD = min( decConcrete( pv ), decBox( pv, 17.15, 30.7, 7.72, 18.6 ) );
+	let paveD = min( min( decConcrete( pv ), decBox( pv, 17.15, 30.7, 7.72, 18.6 ) ), decAsphalt( pv ) );
 	let present = select( 0.0, 1.0, r < density ) * flowerOk * step( 0.3, paveD );
 
 	// meadow tone at the clump: the same function and inputs as the terrain's meadow shading
@@ -796,7 +797,8 @@ function createGrassMaterial( field ) {
 	let hc = textureLoad( grassHeights, ij + vec2i( 0, 1 ), 0 ).x;
 	let hd = textureLoad( grassHeights, ij + vec2i( 1, 1 ), 0 ).x;
 	let ground = mix( mix( ha, hb, hfr.x ), mix( hc, hd, hfr.x ), hfr.y );
-	let base = vec3f( xz.x, ground - 0.03, xz.y );
+	// the lawn's ditch is dug analytically (terrain/Ditch.js), the blades stand in it
+	let base = vec3f( xz.x, ground - terDitchDepth( xz ) - 0.03, xz.y );
 	let pl = vec3f( P.x * spread, P.y, P.z * spread );
 	// divot: a ragged-edged disc where the turf was torn out, blades pressed to stubble at the middle and bent low at the edge
 	let cdv = xz - mat.clearDisc.xy;
@@ -810,7 +812,7 @@ function createGrassMaterial( field ) {
 	let fK = select( 1.0, mix( 0.16, 1.0, smoothstep( mat.flatDisc.z * 0.75, mat.flatDisc.z * 1.25, fdl ) ), mat.flatDisc.z > 0.0 );
 	let o0 = vec3f( pl.x * cy - pl.z * sy, pl.y, pl.x * sy + pl.z * cy ) * scale * cK * fK;
 
-	// wind: travelling gusts bend blades downwind (length preserving), plus flutter
+	// wind: traveling gusts bend blades downwind (length preserving), plus flutter
 	let w = vegWindStrength();
 	let g = vegGustAt( xz );
 	let tm = frame.time;
@@ -834,11 +836,11 @@ function createGrassMaterial( field ) {
 	let sideDir = normalize( sideR + vec3f( 1e-5, 0.0, 0.0 ) );
 	let nR = vec3f( N.x * cy - N.z * sy, N.y, N.x * sy + N.z * cy );
 
-	// a share of the blades is dead / straw coloured (more in the dry patches)
+	// a share of the blades is dead / straw colored (more in the dry patches)
 	let dk = bRnd * 13.7 + r * 3.1;
 	let dryBlade = select( 0.0, 1.0, dk - floor( dk ) < mt.dry * 0.3 + 0.08 + 0.4 * smoothstep( 0.6, 0.85, vegHash12( floor( xz * 0.7 ) + 5.3 ) ) );
 	o.vVegGrass = vec4f( hf, kind, duneF, bRnd );
-	// ground colour from the orthophoto at the clump, with per-clump hue, value and dryness variance
+	// ground color from the orthophoto at the clump, with per-clump hue, value and dryness variance
 	let aerT = terAerialLod( xz, 1.5 );
 	let ch = vegHash12( floor( xz * 1.6 ) + 11.7 );
 	let chu = vegHash12( floor( xz * 0.45 ) + 3.1 );
@@ -881,11 +883,11 @@ function createGrassMaterial( field ) {
 	let grass = mix( grass0, grass0 * vec3f( 1.3, 1.28, 1.1 ) + vec3f( 0.03, 0.03, 0.015 ), in.vs.vVegGust * smoothstep( 0.15, 0.9, hf ) * 0.6 );
 	let oatStalk = mix( ${ C( 0x6f8a3c ) }, ${ C( 0xb4b070 ) }, hf );
 	let oatHead = mix( ${ C( 0xb9a86c ) }, ${ C( 0x8f7f55 ) }, rnd );
-	let centre = in.vs.vVegGrass2.y; // 1 at leaf / flower centre
-	let vine = mix( mix( ${ C( 0x2f5a1b ) }, ${ C( 0x4c7c2a ) }, rnd ), ${ C( 0x86a350 ) }, centre * 0.25 );
+	let heart = in.vs.vVegGrass2.y; // 1 at leaf / flower center
+	let vine = mix( mix( ${ C( 0x2f5a1b ) }, ${ C( 0x4c7c2a ) }, rnd ), ${ C( 0x86a350 ) }, heart * 0.25 );
 	let fk = fract( rnd * 7.31 );
 	let petal = select( select( select( ${ C( 0xf3efe2 ) }, ${ C( 0xe7c52a ) }, fk > 0.45 ), ${ C( 0x8d6cc4 ) }, fk > 0.7 ), ${ C( 0xd57b98 ) }, fk > 0.88 );
-	let flower = mix( petal, ${ C( 0xe3b52a ) }, smoothstep( 0.55, 0.9, centre ) * select( 0.0, 1.0, fk < 0.45 ) );
+	let flower = mix( petal, ${ C( 0xe3b52a ) }, smoothstep( 0.55, 0.9, heart ) * select( 0.0, 1.0, fk < 0.45 ) );
 	let c = select( select( select( select( flower, vine, kind < 3.5 ), oatHead, kind < 2.5 ), oatStalk, kind < 1.5 ), grass, kind < 0.5 );
 	let albedo = c * select( 1.0, ao, kind < 2.5 ) * select( vec3f( 1.0 ), vec3f( 0.76, 1.0, 0.93 ), kind < 0.5 );
 	s.albedo = albedo;

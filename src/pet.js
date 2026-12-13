@@ -2,6 +2,7 @@ import { trees, roofAt, eaves, solids, clear, orchardAt } from './yard_geo.js'
 import { makeWorld, Roamer } from './tw/monkey/roam.js'
 import { townInfo, townForMonkey } from './town.js'
 import { MonkeyBody } from './tw/monkey/body.js'
+import { gripHeight } from './ride.js'
 
 // The capuchin as a living thing on the property. One MonkeyBody moves; either the roaming brain ( Roamer ) or the player
 // drives it with the same intent. This layer also runs the jobs around the rocket: fetch the one helmet, board the pad,
@@ -298,6 +299,8 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 	// where on the rocket he holds: the tail position plus the grip height up the axis ( same numbers the renderer uses )
 	P.gripHeight = ( c ) => {
 
+		// from the rocket's own geometry: hands just under the nose cone shoulder, body hanging down the tube
+		if ( c.shoulder > 0 ) return gripHeight( c.shoulder, 0.261 * c.stand - c.padHeight )
 		const L = c.length, need = 0.63 + 0.261 * c.stand + 0.07 - c.padHeight
 		return max( min( 0.24 * L, 0.6 ), min( need, 0.85 * L ) )
 

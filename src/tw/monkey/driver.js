@@ -90,7 +90,7 @@ class MonkeyDriver {
 		this.rig( state );
 		const aloft = state.pose === 'grip' || state.pose === 'steer' || state.pose === 'celebrate' || state.pose === 'climb';
 		const far = cam && cam.position.distanceTo( world ) > ( aloft ? 4000 : FAR ); // a rider is drawn at any range the rocket is
-		if ( far ) { mk.root.visible = false; mk.model.hold(); mk._updateHelmet( 0 ); if ( mk.pack ) mk.pack.visible = false; harness.worn = harness.valid = false; this.last = null; return; }
+		if ( far ) { mk.root.visible = false; mk.model.hold(); mk._updateHelmet( 0 ); this.parkHelmet( state ); if ( mk.pack ) mk.pack.visible = false; harness.worn = harness.valid = false; this.last = null; return; }
 		mk.root.visible = true;
 
 		const pose = state.pose;
@@ -108,6 +108,15 @@ class MonkeyDriver {
 		mk.step( dt, { look: this.looking } );
 		this.shareHarness( state );
 		this.eye( state );
+
+	}
+
+	// out of range he is not drawn and his bones are frozen: a helmet that travels with him (on his head, in his hands, in
+	// transit) is hidden with him instead of hanging in the air where he last was; one set down on the ground stays drawn
+	parkHelmet( state ) {
+
+		const H = this.monkey.helmetObj, h = state.helmet;
+		if ( H && ! ( h && h.from === 'ground' && h.to === 'ground' ) ) H.visible = false;
 
 	}
 

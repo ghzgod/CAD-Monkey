@@ -4,13 +4,14 @@ import { Texture } from './engine/gpu/Texture.js';
 import { generateMipmaps } from './engine/gpu/Mipmaps.js';
 import { LAYERS } from './field/core/SceneRenderer.js';
 
-// The app's mesh list (kind, colour, alpha, matrix per item) drawn by the lit engine. Items stay in their own
+// The app's mesh list (kind, color, alpha, matrix per item) drawn by the lit engine. Items stay in their own
 // z-up local space; the matrix handed to the engine carries the z-up to y-up turn (x, y, z) -> (x, z, -y), so
 // vertex positions and flat normals are the app's own. One InstancedMesh per (geometry, kind, alpha): the
 // geometry is uploaded once per `p` array, instances are written only when a matrix changed.
 //
 // Kinds (see scene.wgsl): 0 painted plastic, 3 unlit paint, 4 fur, 5 smoke puff, 6 and 16 brick, 7 roof tile,
-// 8 12 13 15 glass and blinds, 9 leaf mass, 10 plaster, 11 wood, 14 stone, 17 white trim.
+// 8 12 13 15 glass and blinds, 9 leaf mass, 10 plaster, 11 wood, 14 tinted stone, 17 white trim, 23 concrete (one
+// albedo for every slab, step and riser: the same formula as the ground's concrete decals, Aerial.js terConcrete).
 
 const FACADE = [ 'brick_wall_001', 'grey_roof_01', 'white_stucco', 'fine_grained_wood', 'brushed_concrete' ];
 
@@ -52,15 +53,15 @@ const SURFACE = ( transparent ) => /* wgsl */`
 	if ( in.P.y < - 0.01 && kind != 3.0 && kind != 5.0 ) { discard; }
 
 	let uv = vec2f( select( Pz.x, Pz.y, abs( Nz.x ) > 0.7 ), - Pz.z );
-	// metres per pixel on the facade, for the brick joints and screen weave to fade out before they alias
+	// meters per pixel on the facade, for the brick joints and screen weave to fade out before they alias
 	let mpp = max( length( fwidth( uv ) ), 1e-4 );
 	var layer = 0;
 	var tuv = uv / vec2f( 1.73, 1.15 );
 	if ( kind == 7.0 ) {
 		layer = 1;
 		tuv = vec2f( select( Pz.x, Pz.y, abs( Nz.x ) > abs( Nz.y ) ) * 0.21, - Pz.z * 1.35 );
-	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 ) {
-		layer = select( 2, select( 3, 4, kind == 14.0 ), kind != 10.0 );
+	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 || kind == 23.0 ) {
+		layer = select( 2, select( 3, 4, kind == 14.0 || kind == 23.0 ), kind != 10.0 );
 		tuv = select( uv, Pz.xy, abs( Nz.z ) > 0.65 ) / 1.84;
 	}
 	let tex = textureSample( facadeTex, smpAniso4Repeat, tuv, layer ).rgb;
@@ -73,7 +74,7 @@ const SURFACE = ( transparent ) => /* wgsl */`
 	var alpha = in.vs.vAlpha;
 	var lit = true;
 	if ( kind == 6.0 || kind == 16.0 ) {
-		// running-bond modular brick ( 203 x 68 mm with the joint ), each brick its own fired colour: the front blend is
+		// running-bond modular brick ( 203 x 68 mm with the joint ), each brick its own fired color: the front blend is
 		// red-orange with about one cream brick in four, the garage and pillar blend is cream with red mixed in
 		let zc = - uv.y / 0.0677;
 		let row = floor( zc );
@@ -87,20 +88,33 @@ const SURFACE = ( transparent ) => /* wgsl */`
 		let h1 = f32( hh & 0xffffu ) / 65536.0;
 		let h2 = f32( ( hh >> 16u ) & 0xffu ) / 256.0;
 		let h3 = f32( hh >> 24u ) / 256.0;
-		let edge = min( min( fract( su ), 1.0 - fract( su ) ) * 0.2032, min( fract( zc ), 1.0 - fract( zc ) ) * 0.0677 );
-		// joints narrower than a pixel become their mortar share; the brick colours hold until the bricks themselves shrink
-		let joint = mix( 1.0 - smoothstep( 0.0048 - mpp * 0.5, 0.0048 + mpp * 0.5, edge ), 0.18, smoothstep( 0.004, 0.012, mpp ) );
+		// Filtered per axis: at a grazing angle one pixel spans many bricks along the wall but a fraction of one up it,
+		// so a single isotropic footprint keeps the per-brick colors long after they alias into pixel noise.
+		let pu = max( fwidth( uv.x ), 1e-5 );
+		let pz = max( fwidth( uv.y ), 1e-5 );
+		let du = min( fract( su ), 1.0 - fract( su ) ) * 0.2032;
+		let dz = min( fract( zc ), 1.0 - fract( zc ) ) * 0.0677;
+		// a joint narrower than a pixel becomes its mortar share of the wall in that axis (9.6 mm of each brick module)
+		let jU = mix( 1.0 - smoothstep( 0.0048 - pu * 0.5, 0.0048 + pu * 0.5, du ), 0.0096 / 0.2032, smoothstep( 0.003, 0.01, pu ) );
+		let jZ = mix( 1.0 - smoothstep( 0.0048 - pz * 0.5, 0.0048 + pz * 0.5, dz ), 0.0096 / 0.0677, smoothstep( 0.003, 0.01, pz ) );
+		let joint = 1.0 - ( 1.0 - jU ) * ( 1.0 - jZ );
 		let cream = select( 0.2, 0.78, kind == 16.0 );
+		let flash = select( 0.5, 0.72, kind == 16.0 );
 		let red = mix( vec3f( 0.56, 0.26, 0.18 ), vec3f( 0.70, 0.38, 0.26 ), h2 ) * mix( 0.8, 1.05, h3 );
 		let pale = mix( vec3f( 0.74, 0.67, 0.57 ), vec3f( 0.88, 0.83, 0.74 ), h2 );
+		// fine grain fades first, then each brick's own color fades to the blend's average once a brick is under
+		// about three pixels in either axis (the average of the formula below, so the fade never shifts the tone)
+		let bricksPerPx = max( pu / 0.2032, pz / 0.0677 );
+		let grain = 0.08 * perlin3( Pz * 13.0 ) + 0.05 * perlin3( Pz * 41.0 ) * ( 1.0 - smoothstep( 0.05, 0.15, bricksPerPx ) );
 		// a pale brick is often only partly flashed: some red still shows through it
-		let face = mix( red, pale, select( 0.0, select( 0.5, 0.72, kind == 16.0 ) + ( 1.0 - select( 0.5, 0.72, kind == 16.0 ) ) * h3, h1 < cream ) ) * ( 0.93 + 0.08 * perlin3( Pz * 13.0 ) + 0.05 * perlin3( Pz * 41.0 ) );
+		let face = mix( red, pale, select( 0.0, flash + ( 1.0 - flash ) * h3, h1 < cream ) ) * ( 0.93 + grain );
+		let redAvg = vec3f( 0.63, 0.32, 0.22 ) * 0.925;
+		let faceAvg = mix( redAvg, mix( redAvg, vec3f( 0.81, 0.75, 0.655 ), flash + ( 1.0 - flash ) * 0.5 ), cream ) * 0.93;
 		let mortar = vec3f( 0.74, 0.72, 0.68 );
-		let mean = mix( mix( vec3f( 0.63, 0.32, 0.22 ), vec3f( 0.85, 0.80, 0.71 ), cream ), mortar, 0.15 );
-		col = mix( mix( face, mortar, joint ), mean, smoothstep( 0.04, 0.1, mpp ) );
+		col = mix( mix( face, faceAvg, smoothstep( 0.18, 0.5, bricksPerPx ) ), mortar, joint );
 		rough = 0.88; spec = 0.35;
 	} else if ( kind == 7.0 ) {
-		// heavy weathered shakes: dark charcoal, the lighter grey wear only on the exposed butts
+		// heavy weathered shakes: dark charcoal, the lighter gray wear only on the exposed butts
 		col = pow( tex * 1.15, vec3f( 1.35 ) ) * vec3f( 0.44, 0.44, 0.45 );
 		rough = 0.9; spec = 0.3;
 	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 ) {
@@ -109,6 +123,11 @@ const SURFACE = ( transparent ) => /* wgsl */`
 		col = paintD * mix( vec3f( 1.0 ), mix( texL, tex, 0.15 ) * ratio, 0.73 );
 		if ( kind == 10.0 ) { col = col * ( 1.0 - 0.17 * smoothstep( 2.85, 3.55, Pz.z % 3.6 ) ); }
 		rough = select( 0.85, 0.6, kind == 11.0 ); spec = 0.4;
+	} else if ( kind == 23.0 ) {
+		// concrete: the paint color is ignored; the same gray and the same brushed texture as the ground decals (1.84 m tile)
+		let cl = ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + pow( tex, vec3f( 2.2 ) ) * 0.4 ) * 0.9;
+		col = pow( cl, vec3f( 0.4545 ) );
+		rough = 0.85; spec = 0.4;
 	} else if ( kind == 17.0 ) {
 		rough = 0.5;
 	} else if ( kind == 8.0 || kind == 12.0 || kind == 13.0 || kind == 15.0 ) {
@@ -159,13 +178,16 @@ const SURFACE = ( transparent ) => /* wgsl */`
 		alpha = alpha * min( 1.0, o ) * f;
 		rough = 1.0; spec = 0.0;
 	}
-	// shaded masonry and paint pick up the sky and lawn bounce; warm them back toward the colour they are painted
+	// shaded masonry and paint pick up the sky and lawn bounce; warm them back toward the color they are painted
 	if ( kind == 6.0 || kind == 16.0 || kind == 11.0 ) { col = col * mix( vec3f( 1.0 ), vec3f( 1.18, 1.0, 0.84 ), 1.0 - smoothstep( 0.0, 0.35, diff ) ); }
-	if ( kind == 10.0 || kind == 17.0 ) { col = col * mix( vec3f( 1.0 ), select( vec3f( 1.3, 1.02, 0.86 ), vec3f( 1.15, 1.0, 0.9 ), kind == 17.0 ), 1.0 - smoothstep( 0.0, 0.35, diff ) ) * mix( vec3f( 1.0 ), vec3f( 1.4, 0.85, 0.85 ), smoothstep( 0.2, 0.8, - Nw.y ) ); }
+	if ( ( kind == 10.0 || kind == 17.0 ) && Nw.y > - 0.5 ) { col = col * mix( vec3f( 1.0 ), select( vec3f( 1.12, 1.02, 0.93 ), vec3f( 1.08, 1.0, 0.95 ), kind == 17.0 ), 1.0 - smoothstep( 0.0, 0.35, diff ) ); }
 	col = col + vec3f( grain * 0.02 ) * select( 0.0, 1.0, kind >= 6.0 && kind != 9.0 );
 
 	s.albedo = select( vec3f( 0.0 ), pow( max( col, vec3f( 0.0 ) ), vec3f( 2.2 ) ), lit );
 	s.emissive = select( pow( paint, vec3f( 2.2 ) ) * 1.15, vec3f( 0.0 ), lit );
+	// a stucco ceiling under the porch roof is lit by the sunlit deck and lawn just past its edge, finer than the 4 m
+	// bounce map resolves (p13: the soffit reads pale); stands in for that local bounce on down-facing plaster
+	if ( kind == 10.0 ) { s.emissive = s.emissive + s.albedo * vec3f( dot( frame.sunColor, vec3f( 0.2126, 0.7152, 0.0722 ) ) ) * ( 0.03 * smoothstep( 0.5, 0.95, - Nw.y ) ); }
 	s.roughness = rough;
 	s.specularIntensity = select( 0.0, spec, lit );
 	s.normal = Nw;
@@ -256,7 +278,7 @@ export class Items {
 	}
 
 	// list: the app's items; origin: the floating origin ( z-up ), added back so everything is absolute.
-	// An item flagged `stable` never changes its matrix, colour or kind, so a bucket whose members are the same
+	// An item flagged `stable` never changes its matrix, color or kind, so a bucket whose members are the same
 	// stable objects as last frame (and the origin held) has nothing to rewrite.
 	update( list, origin ) {
 

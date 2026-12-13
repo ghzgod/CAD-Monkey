@@ -16,7 +16,7 @@ import { SceneLighting } from './SceneLighting.js';
 // environment map's own ground (the atmosphere's dark planet surface) already gives, then blurred
 // (binomial 5x5, ~4 m). Alpha: height of the bouncing surface (ground or sea level).
 //
-// Shading: irradiance = sun colour x cloud shadow x map(xz) x lower-hemisphere view factor of the
+// Shading: irradiance = sun color x cloud shadow x map(xz) x lower-hemisphere view factor of the
 // normal ((1 - N.y) / 2) x fade with height above the bouncing surface, added to the indirect
 // diffuse light (so the diffuse albedo, the material AO and the underwater tint all apply). One
 // bilinear lookup via texel loads (no sampler) and only for normals that face down or sideways.
@@ -172,10 +172,26 @@ fn hookBounce( P: vec3f, Nw: vec3f ) -> vec3f {
 		// a face turned away from a low sun looks at the ground its object shades (a long shadow)
 		let Lh = frame.sunDir.xz / max( length( frame.sunDir.xz ), 1e-3 );
 		let selfShade = 1.0 - sat( -dot( Nw.xz, Lh ) ) * sat( 1.0 - frame.sunDir.y ) * 0.6;
-		E = s.xyz * frame.sunColor * cloud * ( view * fade * selfShade * groundBounceParams.strength * ${ SURROUND } );
+		// the 4 m map knows only the terrain's own shading: a porch ceiling or a wall under a roof looks at ground its
+		// roof shades (concrete in shadow, not sunlit lawn). Test the ground patch the face looks at against the sun
+		// shadow map (two hard taps, out along the face's horizontal normal by about its height above that ground).
+		let hgt = clamp( above, 0.3, 6.0 );
+		let nh = Nw.xz * ( 1.0 - view * 0.6 );
+		let gy = s.w + 0.05;
+		// a face turned down sees ground all round it, so it also gets four taps spread around the point below it
+		let sp = view * hgt * 1.2;
+		let seen = ( sunShadowHard( vec3f( P.x + nh.x * hgt * 0.5, gy, P.z + nh.y * hgt * 0.5 ) )
+			+ sunShadowHard( vec3f( P.x + nh.x * hgt * 1.5, gy, P.z + nh.y * hgt * 1.5 ) )
+			+ sunShadowHard( vec3f( P.x + nh.x * hgt + sp, gy, P.z + nh.y * hgt ) )
+			+ sunShadowHard( vec3f( P.x + nh.x * hgt - sp, gy, P.z + nh.y * hgt ) )
+			+ sunShadowHard( vec3f( P.x + nh.x * hgt, gy, P.z + nh.y * hgt + sp ) )
+			+ sunShadowHard( vec3f( P.x + nh.x * hgt, gy, P.z + nh.y * hgt - sp ) ) ) / 6.0;
+		E = s.xyz * frame.sunColor * cloud * ( view * fade * selfShade * groundBounceParams.strength * ${ SURROUND } ) * mix( 0.2, 1.0, seen );
+		// a lawn's bounce reads as a faint warm-neutral fill beside the skylight, not a green cast: keep a third of its tint
+		E = mix( vec3f( dot( E, vec3f( 0.2126, 0.7152, 0.0722 ) ) ), E, 0.35 );
 
 	}
-	// the lighting adds hookBounce * diffuse colour: irradiance / PI (three: E * diffuse / PI)
+	// the lighting adds hookBounce * diffuse color: irradiance / PI (three: E * diffuse / PI)
 	return E * INV_PI;
 #endif
 }

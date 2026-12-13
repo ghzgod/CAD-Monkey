@@ -4,7 +4,7 @@ import { ShaderModule } from '../../../engine/gpu/Shader.js';
 import { commonModule } from '../../../engine/render/wgsl/common.js';
 import { walkLine, WALK_W } from '../../../../yard_geo.js';
 
-// the shed walk's centre line, handed to WGSL as a constant array
+// the shed walk's center line, handed to WGSL as a constant array
 const WALK_PTS = walkLine.map( ( [ x, y ] ) => `vec2f( ${ x.toFixed( 3 ) }, ${ y.toFixed( 3 ) } )` ).join( ', ' );
 
 // Ground data of the launch yard:
@@ -82,7 +82,7 @@ export function loadAerial( base = ( ( import.meta.env && import.meta.env.BASE_U
 }
 
 const AERIAL_WGSL = /* wgsl */`
-// image centre in world metres: the doorway origin sits at uv ( .5418, .4807 ) of the photograph
+// image center in world meters: the doorway origin sits at uv ( .5418, .4807 ) of the photograph
 const AERIAL_CENTRE: vec2f = vec2f( -87.7, 40.5 );
 const LAWN_LINEAR: vec3f = vec3f( 0.062, 0.118, 0.030 );
 
@@ -129,11 +129,29 @@ fn decConcrete( p: vec2f ) -> f32 {
 	d = min( d, decBox( p, 16.2, 19.9, 18.4, 21.8 ) );
 	return min( d, decWalk( p ).x );
 }
+// one concrete for the whole yard: the walks, the apron, the porch slab and (items.js kind 23) every step, riser and slab mesh
+fn terConcrete( xz: vec2f ) -> vec3f {
+	return ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz / 1.84 ).rgb, vec3f( 2.2 ) ) * 0.4 ) * 0.9;
+}
+// the drive's black asphalt: the drive loop and the drive east of the garage, less the concrete apron along the garage doors and the front walk
+// (same shape as decals.js driveAsphalt)
+fn decDriveAsphalt( p: vec2f ) -> f32 {
+	var d = max( max( decRing( p, vec2f( 6.0, -36.0 ), 20.7, 2.0 ), p.x - 6.0 ), max( -39.5 - p.y, p.y + 12.5 ) );
+	d = min( d, decBox( p, 6.0, 14.5, -17.4, -13.3 ) );
+	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.2 ), 14.5 - p.x ), p.y + 7.0 ) );
+	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
+	d = max( d, -decBox( p, 16.9, 21.2, -7.0, 9.3 ) );
+	return max( d, -decBox( p, -0.75, 1.75, -14.6, 1.0 ) );
+}
+// the dark asphalt apron under the solar carport, east of the patio's concrete strip (same box as decals.js carportAsphalt)
+fn decAsphalt( p: vec2f ) -> f32 {
+	return decBox( p, 30.0, 34.4, 8.4, 18.0 );
+}
 // the curved walk to the shed: x = signed distance to its edge, y = distance along it (for the slab joints)
 const WALK_N = ${ walkLine.length }u;
 const WALK = array<vec2f, ${ walkLine.length }>( ${ WALK_PTS } );
 fn decWalk( p: vec2f ) -> vec2f {
-	if ( p.x < 17.0 || p.x > 26.5 || p.y < 18.0 || p.y > 33.0 ) { return vec2f( 1e3, 0.0 ); }
+	if ( p.x < 17.0 || p.x > 26.5 || p.y < 18.0 || p.y > 34.0 ) { return vec2f( 1e3, 0.0 ); }
 	var best = 1e9;
 	var along = 0.0;
 	var run = 0.0;
@@ -148,7 +166,7 @@ fn decWalk( p: vec2f ) -> vec2f {
 	}
 	return vec2f( best - ${ WALK_W / 2 }, along );
 }
-// ground with the yard's flat features painted on: rgb = colour (linear), a = coverage
+// ground with the yard's flat features painted on: rgb = color (linear), a = coverage
 fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let p = vec2f( xz.x, -xz.y );
 	let aa = max( fwidth( p.x ) + fwidth( p.y ), 0.004 );
@@ -174,24 +192,32 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	cover = max( cover, ak );
 	let cr = decConcrete( p );
 	let ck = 1.0 - smoothstep( -aa, aa, cr );
-	let paved = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz * 0.31 ).rgb, vec3f( 2.2 ) );
 	// control joints run across each slab: every 4 m on the drive, every 1.5 m on the back walk and the shed walk
 	let wk = decWalk( p );
 	var ju = p.y * 0.25;
 	if ( p.y > 19.6 && p.y < 21.8 && p.x > -12.25 && p.x < 16.25 ) { ju = ( p.x + 12.25 ) / 1.5 + 0.5; }
 	if ( wk.x < 0.0 ) { ju = wk.y / 1.5 + 0.5; }
 	let joint = 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 0.03, abs( fract( ju ) - 0.5 ) - 0.49 ) );
-	let conc = ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + paved * 0.4 ) * joint * 0.9;
+	let conc = terConcrete( xz ) * joint;
 	c = mix( c, conc, ck );
 	cover = max( cover, ck );
 	let pr = decBox( p, 17.15, 30.7, 7.72, 18.6 );
 	let pk = 1.0 - smoothstep( -aa, aa, pr );
 	let edge = 17.55 - 0.014 * pow( p.y - 10.7, 2.0 ) - 0.208 * pow( max( 0.0, p.y - 16.85 ), 2.0 );
-	let stone = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz * 0.32 ).rgb, vec3f( 2.2 ) );
-	let pale = pow( vec3f( 0.496, 0.488, 0.459 ), vec3f( 2.2 ) ) + stone * 0.22;
-	let dark = pow( vec3f( 0.194, 0.205, 0.211 ), vec3f( 2.2 ) ) + stone * 0.16;
+	let stone = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz / 1.84 ).rgb, vec3f( 2.2 ) );
+	let pale = terConcrete( xz );
+	// worn black asphalt: near-black binder with a fine aggregate of pale and dark flecks and a faint gray weathering
+	let agg = hash21( floor( p * 64.0 ) );
+	let agg2 = hash21( floor( p * 23.0 ) + 9.1 );
+	let dark = vec3f( 0.021, 0.022, 0.024 ) * ( 0.8 + 0.5 * agg2 ) + stone * 0.045 + vec3f( 0.05 ) * step( 0.95, agg ) + vec3f( 0.012 ) * step( 0.78, agg );
 	c = mix( c, select( dark, pale, p.x < edge + 1.49 ), pk );
 	cover = max( cover, pk );
+	let ak2 = 1.0 - smoothstep( -aa, aa, decAsphalt( p ) );
+	c = mix( c, dark, ak2 );
+	cover = max( cover, ak2 );
+	let dk2 = 1.0 - smoothstep( -aa, aa, decDriveAsphalt( p ) );
+	c = mix( c, dark, dk2 );
+	cover = max( cover, dk2 );
 	return vec4f( c, cover );
 }
 

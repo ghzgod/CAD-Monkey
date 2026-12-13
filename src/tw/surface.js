@@ -123,25 +123,18 @@ class TwField {
 
 		const out = [];
 		if ( ! t ) return out;
-		const kinds = {
-			conifer: { conifer: true, species: [ 'cedar_a', 'cedar_b' ] },
-			shade: { conifer: false, species: [ 'bur_oak', 'bur_oak_b', 'hackberry' ] },
-			walnut: { conifer: false, species: [ 'hackberry', 'hackberry_b', 'bur_oak' ] },
-			stone: { conifer: false, species: [ 'hackberry_b', 'osage_orange' ] },
-		};
-		// yard trees by species; cut drops the photo's own trunk below the crown, where the climbable mesh trunk stands
-		const species = { spruce: [ 'cedar_b' ], cypress: [ 'cedar_b' ], oak: [ 'bur_oak', 'bur_oak_b' ], elm: [ 'siberian_elm', 'hackberry' ], magnolia: [ 'osage_orange' ], birch: [ 'cottonwood' ] };
-		if ( t.trees ) for ( const k of t.trees ) out.push( { x: k.x, y: 0, z: - k.y, h: k.h, w: k.crown * 2, ...( kinds[ k.kind ] || kinds.shade ), ...( species[ k.sp ] ? { species: species[ k.sp ], cut: k.crownBase * 0.85 } : {} ) } );
-		else for ( const [ x, y ] of t.firs || [] ) out.push( { x, y: 0, z: - y, h: 9, w: 5.5, conifer: true } );
+		// yard trees are grown one by one to their yard_geo size ( exact: trunk radius set ), the rest by species
+		if ( t.trees ) for ( const k of t.trees ) out.push( { x: k.x, y: 0, z: - k.y, h: k.h, w: k.crown * 2, trunk: k.trunk, sp: k.sp || ( k.kind === 'conifer' ? 'spruce' : 'oak' ), conifer: k.kind === 'conifer' } );
+		else for ( const [ x, y ] of t.firs || [] ) out.push( { x, y: 0, z: - y, h: 9, w: 5.5, conifer: true, sp: 'spruce' } );
 		const dims = { walnut: [ 9, 5.6 ], stone: [ 4.6, 3.8 ] };
 		for ( const [ x, y, r, kind ] of t.orchard || [] ) {
 
 			const d = dims[ kind ] || [ 6, 5.5 ], k = 1 + ( ( r ?? 0.5 ) - 0.5 ) * 0.16;
-			out.push( { x, y: 0, z: - y, h: d[ 0 ] * k, w: d[ 1 ] * k, ...( kinds[ kind ] || kinds.walnut ) } );
+			out.push( { x, y: 0, z: - y, h: d[ 0 ] * k, w: d[ 1 ] * k, sp: kind === 'stone' ? 'stone' : 'walnut', conifer: false } );
 
 		}
-		for ( const [ x, y ] of t.birches || [] ) out.push( { x, y: 0, z: - y, h: 6.5, w: 3.4, conifer: false } );
-		if ( this.townTreesOn !== false ) for ( const k of townTrees ) out.push( { x: k.x, y: 0, z: - k.y, h: k.h, w: k.crown * 2, ...( kinds[ k.kind ] || kinds.shade ) } );
+		for ( const [ x, y ] of t.birches || [] ) out.push( { x, y: 0, z: - y, h: 6.5, w: 3.4, conifer: false, sp: 'birch' } );
+		if ( this.townTreesOn !== false ) for ( const k of townTrees ) out.push( { x: k.x, y: 0, z: - k.y, h: k.h, w: k.crown * 2, sp: k.kind === 'conifer' ? 'spruce' : k.kind === 'walnut' || k.kind === 'stone' ? k.kind : 'oak', conifer: k.kind === 'conifer' } );
 		return out;
 
 	}
@@ -151,7 +144,7 @@ class TwField {
 		this.trees = trees;
 		if ( this.vegetation ) {
 
-			this.vegetation.setTrees( this.aerial.trees, this.treeRecords( trees ) );
+			this.vegetation.setTrees( this.treeRecords( trees ) );
 
 		}
 

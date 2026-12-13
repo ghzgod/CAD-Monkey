@@ -2,7 +2,7 @@
 // painted into the terrain albedo (Terrain.js, `terDecal`) from the same shapes as these distance
 // functions, so the grass is cleared exactly where they lie.
 //
-// App coordinates: X east, Y north, doorway origin, metres. World (y up) coordinates are x = X, z = -Y.
+// App coordinates: X east, Y north, doorway origin, meters. World (y up) coordinates are x = X, z = -Y.
 import {walkDist} from '../yard_geo.js'
 const {hypot,abs,max,min}=Math
 const box=(X,Y,x0,x1,y0,y1)=>max(x0-X,X-x1,y0-Y,Y-y1)
@@ -20,12 +20,25 @@ export const concrete=(X,Y)=>min(
  // back walk along the house, its corner slab, and the curved walk to the shed: laid flush, same concrete as the drive
  box(X,Y,-12.25,16.25,19.6,21.8),
  box(X,Y,16.2,19.9,18.4,21.8),
- X>17&&X<26.5&&Y>18&&Y<33?walkDist(X,Y):1e3)
+ X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
+// The drive is black asphalt (photos 04, real52, real54: concrete only on the garage apron and the walks). The apron is the concrete
+// strip along the garage doors, the front walk keeps its concrete where it meets the drive. Same shape as Aerial.js decDriveAsphalt.
+export const driveAsphalt=(X,Y)=>max(
+ min(
+  max(ring(X,Y,6,-36,20.7,2),X-6,-39.5-Y,Y+12.5),
+  box(X,Y,6,14.5,-17.4,-13.3),
+  max(ring(X,Y,14.5,-7,8.3,2.2),14.5-X,Y+7),
+  box(X,Y,16.9,26.5,-7,9.3)),
+ -box(X,Y,16.9,21.2,-7,9.3),
+ -box(X,Y,-.75,1.75,-14.6,1))
 export const patio=(X,Y)=>box(X,Y,17.15,30.7,7.72,18.6)
+// dark asphalt apron under the solar carport (photo 04: pale concrete along the garage, then black asphalt out under the panels); the
+// patio's dark half runs to x 30.7, this box carries it to the carport's far edge. Same shape as Aerial.js decAsphalt.
+export const carportAsphalt=(X,Y)=>box(X,Y,30,34.4,8.4,18)
 export const gravel=(X,Y)=>min(abs(Y-ROAD_Y)-4.2+(X>-332&&X<234.2?0:100),box(X,Y,26,37,-43,11))
 // signed distance (negative inside) to the nearest flat feature, world coordinates
 export function decalDistance(x,z){
  const X=x,Y=-z
  if(Y>14&&Y<35&&X<16)return 1e3
- return min(gravel(X,Y),concrete(X,Y),patio(X,Y))
+ return min(gravel(X,Y),concrete(X,Y),patio(X,Y),carportAsphalt(X,Y))
 }

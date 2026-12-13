@@ -179,7 +179,10 @@ const TERRAIN_SURFACE = /* wgsl */`
 
 	// ---- data maps (normal xz + mown + cavity AO; track body, verge, hedge base)
 	let nr = terrainNormalRock( xz );
-	let N0 = normalize( vec3f( nr.x, sqrt( max( 1.0 - nr.x * nr.x - nr.y * nr.y, 0.0025 ) ), nr.y ) );
+	let N00 = normalize( vec3f( nr.x, sqrt( max( 1.0 - nr.x * nr.x - nr.y * nr.y, 0.0025 ) ), nr.y ) );
+	// the yard lawn's ditch is dug analytically (terrain/Ditch.js): its slope tilts the baked normal
+	let dtS = terDitchSlope( xz );
+	let N0 = normalize( N00 + vec3f( dtS.x, 0.0, dtS.y ) );
 	let sp = terrainSplat( xz );
 	let slope = 1.0 - N0.y;
 	let camDist = length( frame.cameraPos - p );
@@ -197,8 +200,8 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let dG = terDetail( ${ rot2( 'xz', 0.3 ) } / 0.17 + 0.13 );
 	let clump = dM.w * 0.6 + dN.y * 0.4;
 
-	// ---- ground colour: the real orthophoto is the albedo everywhere (macro tone, field boundaries, tracks,
-	// pale dry knolls); photoscanned grass and soil supply the micro structure from a few metres in.
+	// ---- ground color: the real orthophoto is the albedo everywhere (macro tone, field boundaries, tracks,
+	// pale dry knolls); photoscanned grass and soil supply the micro structure from a few meters in.
 	let aer = terAerial( xz );
 	let aerLum = dot( aer, vec3f( 0.2126, 0.7152, 0.0722 ) );
 	let aerCoarse = terAerial( xz * 0.999 + vec2f( 3.0, 1.0 ) );
@@ -219,6 +222,13 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let soilMask = smoothstep( 0.62, 0.88, dryM + ( terDetail( xz / 0.9 + 0.2 ).y - 0.5 ) * 0.25 ) * texK;
 	let soil = terSoilTex( xz / 1.3 ) * ( 0.8 + 0.5 * aerLum / 0.2 );
 	ground = mix( ground, soil, soilMask * 0.85 );
+	// the orchard floor is bare dirt: soil albedo, a few dry weeds, no sward (the grass mask is empty there too)
+	let orch = terOrchardFloor( xz );
+	let dirt = terSoilTex( xz / 1.3 ) * ( 0.7 + 0.5 * dN.w ) * vec3f( 1.12, 1.0, 0.86 );
+	let weedH = hash21( floor( xz / 0.45 ) + 17.3 );
+	let weed = step( 0.93, weedH ) * ( 1.0 - smoothstep( 0.1, 0.2, length( fract( xz / 0.45 ) - 0.5 ) ) ) * ( 1.0 - smoothstep( 6.0, 30.0, camDist ) );
+	let dryWeed = ${ S( 0.46, 0.4, 0.2 ) } * ( 0.7 + 0.6 * hash21( floor( xz / 0.45 ) + 3.3 ) );
+	ground = mix( ground, mix( dirt, dryWeed, weed * 0.8 ), orch * 0.95 );
 	let dryGrass = smoothstep( 0.52, 0.7, dN.w * 0.5 + macroB * 0.5 + ( dM.z - 0.5 ) * 0.2 ) * ( 1.0 - soilMask );
 	ground = mix( ground, ground * vec3f( 1.3, 1.2, 0.8 ) + vec3f( 0.01, 0.008, 0.0 ), dryGrass * 0.45 * texK );
 	// clover and flowers
@@ -231,13 +241,13 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let gd = length( ( fract( gp ) - ( 0.25 + 0.5 * gj ) ) * 0.33 );
 	let fl = ( 1.0 - smoothstep( 0.006, 0.009, gd ) ) * step( 0.965, gh ) * ( 1.0 - smoothstep( 25.0, 60.0, camDist ) );
 	ground = mix( ground, select( ${ S( 0.95, 0.95, 0.9 ) }, ${ S( 0.95, 0.78, 0.1 ) }, gh > 0.985 ), fl );
-	// beyond a few hundred metres the photo's own pixels carry the look
+	// beyond a few hundred meters the photo's own pixels carry the look
 	ground = mix( ground, aer * ( 0.9 + 0.2 * dN.w ), smoothstep( 120.0, 420.0, camDist ) );
 
 	// inside the grass field the ground between the blades is the shaded base of the sward
 	let grassK = 1.0 - smoothstep( ${ GRASS_FADE[ 0 ].toFixed( 1 ) }, ${ GRASS_FADE[ 1 ].toFixed( 1 ) }, length( p - frame.cameraPos ) );
 	let swardBase = ground * 0.62 * ( ( dF.y - 0.4 ) * 0.3 + 1.0 );
-	ground = mix( ground, swardBase, grassK * near * 0.8 * ( 1.0 - soilMask ) );
+	ground = mix( ground, swardBase, grassK * near * 0.8 * ( 1.0 - soilMask ) * ( 1.0 - orch ) );
 	// travelling gusts flatten the grass: the paler blade backs show as waves
 	let windStrength = max( frame.windSpeed * 0.1, 0.03 );
 	let gust = terGustAt( xz, mat.gustOffset ) * sat( windStrength * 0.5 );
@@ -249,7 +259,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let ip = terImagery( xz, mat.imgNear, mat.imgFar );
 	let ipL = dot( ip.rgb, vec3f( 0.2126, 0.7152, 0.0722 ) );
 	let ipC = mix( vec3f( ipL ), ip.rgb, 0.85 ) * 0.9;
-	let ipW = smoothstep( 150.0, 320.0, length( xz ) ) * mat.imgReady * ip.a;
+	let ipW = smoothstep( 150.0, 320.0, length( xz ) ) * mat.imgReady * ip.a * ( 1.0 - orch );
 	ground = mix( ground, ipC, ipW );
 	let trackW = 0.0;
 	let hedgeW = 0.0;
@@ -260,7 +270,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let wet = mat.wet * ( 0.75 + 0.25 * dN.y );
 	ground = ground * mix( 1.0, mat.wetDarken, wet );
 	var rough = mix( 0.95, 0.86, texK ) * mix( 1.0, 0.8 + 0.2 * gA.a, texK ) - 0.25 * pow( 1.0 - NdV, 3.0 ) * mix( 0.5, 1.0, mown );
-	rough = mix( rough, 0.8, soilMask );
+	rough = mix( rough, 0.8, max( soilMask, orch ) );
 	rough = mix( rough, 0.3, wet );
 	rough = mix( rough, 0.85, decK );
 	outRough = rough;
@@ -276,7 +286,8 @@ const TERRAIN_SURFACE = /* wgsl */`
 
 	outN = terrainPerturbNormal( p, N0, hd, 1.0 );
 	let tn = terGroundNormals( ${ rot2( 'xz', 0.4 ) } / 1.7, xz / 1.3 );
-	outN = normalize( outN + vec3f( mix( tn.x, tn.z, soilMask ), 0.0, - mix( tn.y, tn.w, soilMask ) ) * 0.55 * texK * near * ( 1.0 - decK ) );
+	let soilN = max( soilMask, orch );
+	outN = normalize( outN + vec3f( mix( tn.x, tn.z, soilN ), 0.0, - mix( tn.y, tn.w, soilN ) ) * 0.55 * texK * near * ( 1.0 - decK ) );
 
 	s.albedo = albedoOut;
 	s.roughness = outRough;

@@ -8,6 +8,7 @@ import { G } from '../../engine/render/Frame.js';
 import { bakeTerrainMaps, buildShadowHeights } from './terrain/TerrainBake.js';
 import { getDetailTexture } from './terrain/DetailTextures.js';
 import { detailBinding } from './terrain/TerrainShading.js';
+import { ditchModule } from './terrain/Ditch.js';
 
 // GPU-side terrain data shared by every shader that needs ground height: the terrain mesh, grass,
 // plants, particles, smoke. Reworked for the launch field: no shore field; the height lookup blends the
@@ -64,7 +65,7 @@ export class TerrainGPU {
 		this.farHeightTexture = dataTexture( terrain.far.heights, terrain.far.res, terrain.far.res, 'r32float', 'terrainFarHeights' );
 
 		const maps = bakeTerrainMaps( terrain );
-		// trilinear, clamp to edge (smpLinearClamp), linear data (no colour space)
+		// trilinear, clamp to edge (smpLinearClamp), linear data (no color space)
 		this.normalTexture = dataTexture( maps.normal, res, res, 'rgba8unorm', 'terrainNormalRockAO', true );
 		this.splatTexture = dataTexture( maps.splat, res, res, 'rgba8unorm', 'terrainSplat', true );
 		this.detailTexture = getDetailTexture();
@@ -100,7 +101,7 @@ export class TerrainGPU {
 
 		this.module = new ShaderModule( {
 			name: 'terrain',
-			deps: [ commonModule ],
+			deps: [ commonModule, ditchModule() ],
 			uniforms: this.uniforms,
 			bindings: {
 				terrainHeightTex: { texture: this.heightTexture, sampleType: 'unfilterable-float' },
@@ -204,7 +205,7 @@ fn terrainUvOf( xz: vec2f ) -> vec2f {
 	return ( xz - terrainParams.origin ) / terrainParams.size;
 }
 
-// 1 inside the near grid, easing to 0 over its outer 12 % (square distance from the centre)
+// 1 inside the near grid, easing to 0 over its outer 12 % (square distance from the center)
 fn terrainInsideNear( xz: vec2f ) -> f32 {
 	let q = abs( ( xz - terrainParams.origin ) / terrainParams.size - 0.5 ) * 2.0;
 	return 1.0 - smoothstep( 0.86, 0.985, max( q.x, q.y ) );
@@ -239,11 +240,15 @@ fn terrainBilinearFar( xz: vec2f ) -> f32 {
 }
 
 // height at world xz: the exact near grid inside, the far grid outside (matches TerrainData.heightAt)
-fn terrainHeightAt( xz: vec2f ) -> f32 {
+fn terrainGridAt( xz: vec2f ) -> f32 {
 	let w = terrainInsideNear( xz );
 	if ( w >= 1.0 ) { return terrainBilinearNear( xz ); }
 	if ( w <= 0.0 ) { return terrainBilinearFar( xz ); }
 	return mix( terrainBilinearFar( xz ), terrainBilinearNear( xz ), w );
+}
+// the grid plus the yard lawn's ditch, dug analytically because it is narrower than a 2 m texel (Ditch.js)
+fn terrainHeightAt( xz: vec2f ) -> f32 {
+	return terrainGridAt( xz ) - terDitchDepth( xz );
 }
 
 // macro normal (xz components) from the far grid heights, central differences over one far texel

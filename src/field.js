@@ -5,6 +5,7 @@ import {footsteps} from './footsteps.js'
 import {platform,outdoors,plus,minus,lerp,clamp} from './outdoors.js'
 import {yard,clear,blocked,trees,solids,roofAt,orchardAt} from './yard.js'
 import {up} from './flight.js'
+import {rideFit} from './ride.js'
 import {Vector3} from './vendor/tidewater/engine/math/index.js'
 import {attachField} from './tw/surface.js'
 import './field.css'
@@ -98,7 +99,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
   <div class="switches"><div class="cage">
   <button class="fire" aria-label="Hold Launch for 3 seconds" data-a="launch" ${!ready?'disabled':''}>LAUNCH</button>
   </div><div class="holdText"><strong>Hold 3 sec</strong><small>to launch</small></div></div>
-  <div class="ride">${toggle('ride',s.ride,'Monkey ride',!safe)}</div>`}</div>`
+  <div class="ride">${rideRow()}</div>`}</div>`
   if(count){
    $('#statusName').textContent='Countdown'
    $('.lamp').classList.add('lit')
@@ -154,6 +155,10 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
   const r=t.getBoundingClientRect(),shown=r.height>0&&getComputedStyle(t).visibility!=='hidden'
   u.style.bottom=(shown?max(base,f.bottom-r.top+12):base)+'px'
  }
+ // can he grip this rocket at its current scale: the switch is off-limits with the reason beside it when he cannot
+ function rideFits(){return rideFit({L:r.L,d:r.d,noseLen:r.noseLen,size:s.size})}
+ function rideRow(){const fit=rideFits();return toggle('ride',s.ride,'Monkey ride',phase!=='safe'||!fit.ok)+(fit.ok?'':`<small class="why">${fit.why}</small>`)}
+ function rideNow(){return !!s.ride&&rideFits().ok}
  // holding on to the rocket: on the pad before the climb is done, or in flight until his own release
  function riding(){const p=scene.pet;return !!p&&((p.job==='board'&&p.gripped)||(p.job==='flight'&&!(f&&f.release>=0&&t>=f.release)))}
  let wasRiding=false,letting=false
@@ -224,9 +229,19 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
    if(o.tree||o.pad||z>=o.top+m)continue
    if(o.kind==='box'?x>o.x0-m&&x<o.x1+m&&y>o.y0-m&&y<o.y1+m:hypot(x-o.x,y-o.y)<o.r+m)return false
   }
-  for(const t of trees)if(z<t.h+m&&(t.kind==='conifer'||z>t.crownBase*.5)&&hypot(x-t.x,y-t.y)<t.crown+m)return false
+  // conifers are cones (wide at the skirt, narrow at the tip); the broadleaf crowns are rounded
+  for(const t of trees)if(z<t.h+m&&(t.kind==='conifer'||z>t.crownBase*.5)&&hypot(x-t.x,y-t.y)<(t.kind==='conifer'?t.crown*max(.2,1-.8*z/t.h):t.crown)+m)return false
   const o=orchardAt(x,y)
   return !(o&&z<o.block.h+m&&o.d<o.block.crown+m)
+ }
+ // far from the rocket the pad's controls step aside (launch card, telemetry, scale, motor, walk, hangar, conditions)
+ // and come back on the way in; the 20% band keeps them from flickering at the edge. Countdown and flight keep them up
+ let far=false
+ function farCheck(eyeAt,rocketAt,scale){
+  const reach=max(15,r.L*scale*8),d=hypot(...minus(eyeAt,rocketAt))
+  const next=phase!=='count'&&phase!=='flight'&&(far?d>reach*.8:d>reach)
+  if(next===far)return
+  far=next;$('.field').classList.toggle('far',far);liftArc()
  }
  // keeps the monkey views behind him: a critically damped swing toward his heading, paused while the player looks
  // In the free camera the rocket is marked on screen: a ring over it when it is in view, an arrow at the edge pointing the way when it is not
@@ -387,6 +402,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
  function bindLaunch(button){
   const begin=id=>{
    if(phase!=='safe'||!ready||walk||holding!=null)return
+   if(s.ride&&!rideFits().ok)toast(rideFits().notice) // he stays on the ground for this one
    holding=id
    unlock()
    const job=++flightId
@@ -430,6 +446,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
  function scalePreview(v){
   if(phase!=='safe')return
   s.size=v;setCam(GROUND);resetEye();track=true;sizeInfo();canvas.dataset.size=String(v)
+  if($('.ride'))$('.ride').innerHTML=rideRow()
   $('[data-a=size]').innerHTML=I('Expand')+v+'×'
  }
  function menuKey(e,k){
@@ -743,7 +760,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
    }
    if(body){
     const fx=target[0]-position[0],fy=target[1]-position[1],fl=hypot(fx,fy)||1
-    steps({body,loco:mkey?._loco,dt:dt,cam:position,right:[fy/fl,-fx/fl],silent:phase==='flight'&&!!s.ride})
+    steps({body,loco:mkey?._loco,dt:dt,cam:position,right:[fy/fl,-fx/fl],silent:phase==='flight'&&rideNow()})
    }
   }
   if(result){
@@ -751,6 +768,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
    const rd=riding();if(rd!==wasRiding){wasRiding=rd;petSig=null;petUi();hint()}
   }
   rocketCue(cam===FREE&&!walk&&flying?aim:null,fov,aspect)
+  farCheck(position,rocketNow,scale)
   if(result&&!held1)surface.render({near:cam===EYES?(pv&&pv.riding&&/^flight/.test(pv.activity||'')?.06:.02):undefined,eye:minus(position,origin),target:minus(target,origin),origin,s,moving,list:result.list,monkey:result.monkeyState,fov,time,wind:a.wind?.[0]??s.wind,up:vertical})
   // the cover stays up until a reload has put him and the camera back, so the first visible frame is the saved view
   if(canvas.dataset.ready&&!coverAt)coverAt=now

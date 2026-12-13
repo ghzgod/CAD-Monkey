@@ -181,3 +181,32 @@ test( 'left alone for five minutes he roams, finite and never inside a solid', (
 	}
 
 } );
+
+// ride range: a capuchin's hand spans about 6.5 cm, so he grips tubes of 2 to 8 cm and hangs from at least half a meter of airframe
+test( 'ride fit: diameter and length limits, scaled by the game size', async () => {
+
+	const { rideFit, shoulderOf, gripHeight, RIDE } = await import( '../src/ride.js' );
+	const sample = { L: 0.7035, d: 0.0366, noseLen: 44.5 };
+	assert.equal( rideFit( sample ).ok, true, 'the sample rocket is rideable at 1x' );
+	assert.equal( rideFit( { ...sample, size: 2 } ).ok, true, 'and at 2x (7.3 cm)' );
+	const wide = rideFit( { ...sample, size: 3 } );
+	assert.equal( wide.ok, false );
+	assert.equal( wide.notice, 'Too wide to grip: he\'ll watch from the ground.' );
+	assert.equal( rideFit( { ...sample, size: 100 } ).ok, false );
+	assert.equal( rideFit( { ...sample, d: 0.012 } ).ok, false, 'thinner than 2 cm' );
+	assert.match( rideFit( { ...sample, d: 0.012 } ).why, /thin/ );
+	assert.equal( rideFit( { L: 0.4, d: 0.04, noseLen: 60 } ).ok, false, 'too little airframe below the shoulder' );
+	assert.match( rideFit( { L: 0.4, d: 0.04, noseLen: 60 } ).why, /short/ );
+	assert.equal( rideFit( { L: 1.2, d: 0.08, noseLen: 100 } ).ok, true, 'the edge of the range' );
+	assert.equal( rideFit( { L: 1.2, d: 0.081, noseLen: 100 } ).ok, false );
+	// the grip is just under the nose cone shoulder, from the rocket's own geometry
+	for ( const [ L, nose ] of [ [ 0.7035, 44.5 ], [ 1.2, 150 ], [ 0.9, 0 ] ] ) {
+
+		const sh = shoulderOf( L, nose ), h = gripHeight( sh );
+		assert.ok( sh <= 0.97 * L && sh >= 0.51 * L );
+		assert.ok( Math.abs( h + RIDE.hand + 0.03 - sh ) < 1e-9 || h > sh - 0.18, 'hands sit 3 cm under the shoulder' );
+		assert.ok( h + RIDE.hand <= sh, 'hands never above the shoulder' );
+
+	}
+
+} );

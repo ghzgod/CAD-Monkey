@@ -5,6 +5,7 @@ import {site,yard} from './yard.js'
 import {stillYard} from './yard_still.js'
 import {createPet} from './pet.js'
 import {harness} from './tw/monkey/harness.js'
+import {rideFit,shoulderOf} from './ride.js'
 const {sin,cos,hypot,PI,min,max,atan2,abs,sign,sqrt}=Math
 const TAU=2*PI
 export const plus=(a,b,k=1)=>a.map((v,i)=>v+b[i]*k)
@@ -243,7 +244,7 @@ export function outdoors(state){
    }
   }
   if(a.chute){
-   const hook=new V(0,0,clamp(r.L-r.noseLen*.001,.51*r.L,.97*r.L)*k).applyMatrix4(base).toArray()
+   const hook=new V(0,0,shoulderOf(r.L,r.noseLen)*k).applyMatrix4(base).toArray()
    let top=plus(plus(o,a.chute),[0,0,padHeight])
    const D=r.chute*.001*k
    const dir=minus(top,hook)
@@ -260,7 +261,8 @@ export function outdoors(state){
    canopy(top,junction,D,max(.055,a.inflated),orange,1-.94*settle)
   }
   // the capuchin lives in pet.js ( where he is, what he does, the helmet ); this draws the canopy and hands over the frame
-  const fp=s.ride&&a.monkey?[...a.monkey]:null
+  const rides=!!s.ride&&rideFit({L:r.L,d:r.d,noseLen:r.noseLen,size:k}).ok // too wide, thin or short: he watches from the ground
+  const fp=rides&&a.monkey?[...a.monkey]:null
   const down=!!fp&&(fp[2]<=.06||phase==='landed')
   if(fp&&down&&touchAt<0){touchAt=time;touchBase=[...fp];touchBase[2]=0}
   if(!fp||!down){touchAt=-1;touchBase=null}
@@ -290,13 +292,13 @@ export function outdoors(state){
     canopy(lerp(finalTop,drape,e),lerp(left,plus(ground,[.05,0,0]),e),D,1,'#138aca',1-.94*e,[0,0,1],lerp(right,plus(ground,[-.05,0,0]),e))
    }
   }
-  const monkeyState=pet.frame({dt:frameTime,time,phase,ride:!!s.ride,flying,counting,pad,stand,padHeight,
-   nose:plus(plus(pad,a.p),[0,0,padHeight+r.L*k]),q:a.q,rocketPos:plus(plus(pad,a.p),[0,0,padHeight]),length:r.L*k,radius:r.d*k/2,
+  const monkeyState=pet.frame({dt:frameTime,time,phase,ride:rides,flying,counting,pad,stand,padHeight,
+   nose:plus(plus(pad,a.p),[0,0,padHeight+r.L*k]),q:a.q,rocketPos:plus(plus(pad,a.p),[0,0,padHeight]),length:r.L*k,radius:r.d*k/2,shoulder:shoulderOf(r.L,r.noseLen)*k,
    landing:f&&f.landing?plus(pad,f.landing):null,afterApogee:flying&&f&&t>f.apogee,t,release:f?.release??-1,flightPos:fp,down})
   monkey=minus(monkeyState.pos,pad)
   return {list,pose:monkeyState.pose,monkey,monkeyState,
    // what the field reads: hold the countdown until he grips, the text to show, the player's steering under the canopy, and his own events
-   monkeyReady:!s.ride||pet.gripped,monkeyStatus:pet.status,monkeyAct:pet.act,steer:pet.steer,petEvents:pet.consumeEvents(),
+   monkeyReady:!rides||pet.gripped,monkeyStatus:pet.status,monkeyAct:pet.act,steer:pet.steer,petEvents:pet.consumeEvents(),
    fuse:counting?clamp(elapsed/3):0,puff:flying&&f.open>=0&&t>=f.open&&t<f.open+2?.038+.068*(t-f.open):0}
  }
  scene.trees=siteObjects.trees

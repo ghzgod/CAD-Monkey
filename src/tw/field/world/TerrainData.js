@@ -1,7 +1,7 @@
 import { Noise2D, smoothstep, clamp } from '../util/Noise.js';
 import { WORLD } from './WorldLayout.js';
 import { decalDistance } from '../../decals.js';
-import { paved } from '../../../yard_geo.js';
+import { paved, ditchDepth } from '../../../yard_geo.js';
 
 // distance from (x, z) to the polyline `pts` ( [ [ x, z ], ... ] ), and the arc position of the nearest point
 export function polylineDistance( pts, x, z ) {
@@ -82,7 +82,7 @@ export class TerrainData {
 		const r = Math.hypot( x, z );
 		// launch area: dead flat to the mown radius, easing into the roll by ~150 m
 		const flat = 1 - smoothstep( WORLD.flatRadius, WORLD.flatRadius + WORLD.flatFade, r );
-		// the roll: long gentle swells (300 - 400 m) with a few metres of height, and low swales
+		// the roll: long gentle swells (300 - 400 m) with a few meters of height, and low swales
 		const roll = this.noise.fbm( x / 360 + 7.1, z / 360 - 3.3, 3 ) * 1.1 + this.noise2.noise( x / 97 - 1.9, z / 97 + 5.2 ) * 0.12;
 		// the hills: 4 - 8 km swells rising with distance; keeps a horizon line a few km out
 		const hv = this.noise3.fbm( x / 6200 + 2.3, z / 6200 - 8.7, 4 );
@@ -95,8 +95,16 @@ export class TerrainData {
 
 	// ------------------------------------------------------------------ queries
 
-	// bilinear, the same surface the GPU samples. Outside the near domain: the analytic function
+	// the grid surface with the yard lawn's ditch dug into it: the same surface the GPU draws (TerrainGPU terrainHeightAt)
+	// and the grass stands on; the monkey and the plants read the ground from here
 	heightAt( x, z ) {
+
+		return this.gridAt( x, z ) - ditchDepth( x, - z );
+
+	}
+
+	// bilinear, the same surface the GPU samples. Outside the near domain: the analytic function
+	gridAt( x, z ) {
 
 		const { res, texel, origin, heights } = this;
 		const fx = ( x - origin ) / texel - 0.5, fz = ( z - origin ) / texel - 0.5;
@@ -127,7 +135,7 @@ export class TerrainData {
 
 	}
 
-	// distance to the nearest hedgerow centre line (m)
+	// distance to the nearest hedgerow center line (m)
 	hedgeDistance( x, z ) {
 
 		let best = Infinity;

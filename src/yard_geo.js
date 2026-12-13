@@ -1,9 +1,9 @@
 // Pure yard geometry (no rendering imports): trees, orchard blocks, roofs, solids, collision.
-// Local metres, +X east, +Y north, origin at the front doorway.
+// Local meters, +X east, +Y north, origin at the front doorway.
 const {hypot,abs,max,min}=Math
 export const yard=[-16,-14,0]
 // Yard trees read off leaf-on (June) and leaf-off (March) imagery. kind: 'conifer' (narrow dark cypress type),
-// 'shade' (broad dark evergreen shade tree). crown and trunk are radii in metres, crownBase the height where
+// 'shade' (broad dark evergreen shade tree). crown and trunk are radii in meters, crownBase the height where
 // the canopy starts. The orchards are separate: see orchardBlocks and orchardAt.
 export const trees=[
  // the three dark spruces in the drive-loop island: dense, foliage nearly to the ground (2000 photo p34, aerial crowns 7 m across)
@@ -47,12 +47,12 @@ export function orchardAt(x,y){
  }
  return null
 }
-// Hip roofs [x, y, base z, width, depth, rise], centred at x,y: house wings, upper block, porch, shed.
+// Hip roofs [x, y, base z, width, depth, rise], centered at x,y: house wings, upper block, porch, shed.
 export const roofs=[
  [4.09,8.35,3.76,21.53,18.87,2.58],[12.43,2.84,3.76,10.3,10.36,1.73],[-7.615,8.785,3.75,9.37,18.63,1.42],
  [-7.65,10.27,6.51,9.3,14.4,1.63],[10.43,8.376,3.667,10.92,7.743,1.306],[6.54,15.6,3.76,19.93,5.03,1.09],
- [28.6,30.25,2.45,8.3,6.9,1.65]]
-// roof surface height at (x,y) in metres, or -1 when the point is not over a roof
+ [26,30,2.4,5.7,4.3,.8]]
+// roof surface height at (x,y) in meters, or -1 when the point is not over a roof
 export function roofAt(x,y){
  let best=-1
  for(const [cx,cy,z,w,d,h] of roofs){
@@ -77,7 +77,7 @@ for(const [cx,cy,z,w,d] of roofs){
 // tree:true marks trunks (the monkey may climb these).
 export const solids=[
  {kind:'box',name:'house',x0:-12.3,x1:17.8,y0:-2.2,y1:18.1,top:3.8},
- {kind:'box',name:'shed',x0:24.45,x1:32.75,y0:26.8,y1:33.7,top:3.45},
+ {kind:'box',name:'shed',x0:23.15,x1:28.85,y0:27.85,y1:32.15,top:3.2},
  {kind:'box',name:'solar array',x0:22.7,x1:33.3,y0:9.1,y1:16.9,top:3.5,pad:true},
  {kind:'box',name:'rv body',x0:28.98,x1:31.42,y0:-1.15,y1:6.7,top:3.05},
  {kind:'box',name:'rv air conditioner',x0:29.6,x1:30.8,y0:2.2,y1:3.0,top:3.35},
@@ -135,9 +135,9 @@ export function clear(x,y,pad=false){
 
 // Paved or bare ground added by the yard build (veranda walk and deck, front porch and steps, small array bed): signed distance, negative inside
 const pbox=(X,Y,x0,x1,y0,y1)=>Math.max(x0-X,X-x1,y0-Y,Y-y1)
-// Curved concrete walk from the back walk's east end to the shed's west door (photos real51, p21 to p23)
+// Curved concrete walk from the back walk's east end, round the shed's west end (the lattice face) to its north door (photos real51, p21 to p23)
 export const WALK_W=1.2
-const walkCtl=[[18.9,19.6],[19.4,21.6],[20.2,23.6],[21.2,25.6],[22.3,27.9],[23.4,30.1],[24.3,31.5],[25.0,31.8]]
+const walkCtl=[[18.9,19.6],[19.5,21.8],[20.4,24.2],[21.1,26.6],[21.5,29.0],[21.7,31.0],[22.6,32.4],[24.7,32.75]]
 export const walkLine=(()=>{
  const out=[],n=walkCtl.length,P=i=>walkCtl[Math.max(0,Math.min(n-1,i))]
  for(let i=0;i<n-1;i++)for(let k=0;k<8;k++){
@@ -156,4 +156,35 @@ export const walkDist=(X,Y)=>{
  }
  return best-WALK_W/2
 }
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<33?walkDist(X,Y):1e3)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
+
+// The yard lawn and the bare orchard floor round it. The lawn is a rounded rectangle traced off the z19 satellite tile
+// (g0.jpg, layout.json: x = (u - u0) / k, y = -(v - v0) / k): dark turf from the west oaks to the shed, the road verge to the
+// back-lawn elms. Its edge is a shallow field ditch (1.2 m wide, 0.25 m deep, cosine section) on the west, north and east
+// sides; the south edge is the road and the east edge below y 12 is the gravel drive, so the ditch fades out there.
+// Everything outside the lawn and inside an orchard block is bare dirt (no grass blades, soil albedo, sparse dry weeds).
+export const LAWN={x0:-25.4,x1:33.2,y0:-38.5,y1:41,r:3.5}
+export const DITCH={half:.6,depth:.25}
+const sstep=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
+// signed distance to the lawn edge, negative on the lawn
+export function lawnSd(X,Y){
+ const {x0,x1,y0,y1,r}=LAWN,qx=abs(X-(x0+x1)/2)-(x1-x0)/2+r,qy=abs(Y-(y0+y1)/2)-(y1-y0)/2+r
+ return hypot(max(qx,0),max(qy,0))+min(max(qx,qy),0)-r
+}
+// how far the ground is dug at (X,Y), meters (0 away from the ditch); the shader copies this (terrain/Ditch.js)
+export function ditchDepth(X,Y){
+ const d=abs(lawnSd(X,Y)),{half,depth}=DITCH
+ if(d>=half)return 0
+ const on=X<(LAWN.x0+LAWN.x1)/2?sstep(-36,-30,Y):sstep(12,17,Y)
+ return depth*.5*(1+Math.cos(Math.PI*d/half))*on
+}
+// the orchard blocks' extents plus the strip between the west and east blocks north of the lawn
+export const orchardFloorBoxes=[...orchardBlocks.map(b=>b.bounds),[29.5,33,41,141]]
+// signed distance to the bare orchard floor, negative on it (the lawn is cut out of the blocks)
+export const orchardFloorSd=(X,Y)=>max(Math.min(...orchardFloorBoxes.map(([x0,x1,y0,y1])=>pbox(X,Y,x0,x1,y0,y1))),-lawnSd(X,Y))
+// 1 on the lawn, 0.4 down in the ditch, 0 on the orchard floor: scales every grass channel of the sward mask
+export function grassKeep(X,Y){
+ const s=lawnSd(X,Y),inFloor=Math.min(...orchardFloorBoxes.map(([x0,x1,y0,y1])=>pbox(X,Y,x0,x1,y0,y1)))<0
+ if(!inFloor)return 1
+ return (1-.6*sstep(-1.2,-.4,s))*(1-sstep(.3,.9,s))
+}

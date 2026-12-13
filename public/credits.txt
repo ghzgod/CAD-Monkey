@@ -19,6 +19,10 @@ https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer
 Distant ground imagery, baked into static files: Imagery: USDA, USGS The National Map (public domain)
 https://www.usgs.gov/the-national-map-data-delivery
 
+EZ-Tree by Daniel Greenheck, MIT
+https://github.com/dgreenheck/ez-tree
+Tree generation (branch recursion, leaf placement, meshing) ported to plain JS in src/tw/field/world/vegetation/TreeGen.js. EZ-Tree's own texture images are not used: bark and leaf textures are generated procedurally at load.
+
 Original capuchin rig and motion clips in tools/capuchin.py and cebus.cm are dedicated to CC0 1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 
@@ -29,7 +33,7 @@ https://www.thrustcurve.org/info/api.html
 Equations and background
 US Standard Atmosphere, 1976. NOAA-S/T 76-1562.
 Picard et al. Metrologia 45, 149 (2008), CIPM-2007.
-Barrowman normal force and centre of pressure, NASA NTRS 20010047838.
+Barrowman normal force and center of pressure, NASA NTRS 20010047838.
 Martin, Summary of Flutter Experiences as a Guide to the Preliminary Design of Lifting Surfaces on Missiles, NACA TN 4197.
 Niskanen, Development of an Open Source model rocket simulation software, https://openrocket.sourceforge.net/techdoc.pdf
 Dormand and Prince, A family of embedded Runge-Kutta formulae, 1980.

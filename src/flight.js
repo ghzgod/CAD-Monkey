@@ -8,6 +8,7 @@ import {makeWind} from './sim/wind.js'
 import {flyMonkey} from './sim/monkey.js'
 import {SAMPLE_STRIDE as N,SAMPLE_DT as DT,S} from './sim/sample.js'
 import {specFor} from './sim/margin.js'
+import {rideFit} from './ride.js'
 import {atmosphere} from './physics.js'
 const {min,max,sqrt,hypot,PI,round}=Math
 const G=9.80665,clamp=(v,l=0,h=1)=>max(l,min(v,h))
@@ -84,7 +85,7 @@ export function simulate(r,s,mode='flight'){
  result.log=log
  result.maxG=max(...log.filter(a=>a.t<=result.apogee).map(a=>a.acc))
  result.t=log.at(-1).t
- if(s.ride){
+ if(s.ride&&rideFit({L:r.L,d:r.d,noseLen:r.noseLen,size:s.size}).ok){
   ctx=mode==='flight'?{base:{...result,events:result.events.map(e=>({...e})),log:log.map(a=>({...a}))},res,spec,launch,s,world,clock}:null
   ride(result,res,spec,launch,s,world,clock)
  }
