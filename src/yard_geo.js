@@ -23,7 +23,7 @@ export const trees=[
  {x:-10,y:31,kind:'shade',sp:'elm',h:11,crown:4.4,trunk:.42,crownBase:2.6},
  {x:-3,y:38.5,kind:'shade',sp:'elm',h:6,crown:2,trunk:.16,crownBase:1.8},
  {x:10,y:39,kind:'shade',sp:'elm',h:6.5,crown:2.2,trunk:.17,crownBase:1.9},
- {x:18.6,y:29.8,kind:'shade',sp:'magnolia',h:5,crown:2,trunk:.16,crownBase:.9},
+ {x:19.9,y:34.2,kind:'shade',sp:'smag',h:6.5,crown:1.1,trunk:.09,crownBase:1.1},
  // white birches off the west wing (p28) and the dense evergreen in the bed east of the front walk (satellite)
  {x:-14.6,y:-6.8,kind:'shade',sp:'birch',h:8,crown:2.2,trunk:.13,crownBase:2.4},
  {x:-13.3,y:-5.6,kind:'shade',sp:'birch',h:7,crown:1.9,trunk:.11,crownBase:2.2},
@@ -145,16 +145,33 @@ export function clear(x,y,pad=false){
 const pbox=(X,Y,x0,x1,y0,y1)=>Math.max(x0-X,X-x1,y0-Y,Y-y1)
 // Curved concrete walk from the back walk's east end, round the shed's west end (the lattice face) to its north door (photos real51, p21 to p23)
 export const WALK_W=1.2
-const walkCtl=[[18.9,19.6],[19.5,21.8],[20.4,24.2],[21.1,26.6],[21.5,29.0],[21.7,31.0],[22.6,32.4],[24.7,32.75]]
-export const walkLine=(()=>{
- const out=[],n=walkCtl.length,P=i=>walkCtl[Math.max(0,Math.min(n-1,i))]
+const walkCtl=[[18.9,19.6],[20.5,20.8],[22.2,22.6],[23.3,23.9],[22.9,25.5],[22.35,27.4],[21.75,29.1],[21.6,30.6],[22.6,32.4],[24.7,32.75]]
+// Catmull-Rom through control points, 8 samples per span
+const spline=ctl=>{
+ const out=[],n=ctl.length,P=i=>ctl[Math.max(0,Math.min(n-1,i))]
  for(let i=0;i<n-1;i++)for(let k=0;k<8;k++){
   const t=k/8,t2=t*t,t3=t2*t,a=P(i-1),b=P(i),c=P(i+1),d=P(i+2)
   out.push([0,1].map(j=>.5*(2*b[j]+(-a[j]+c[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t2+(-a[j]+3*b[j]-3*c[j]+d[j])*t3)))
  }
- out.push(walkCtl[n-1])
+ out.push(ctl[n-1])
  return out
-})()
+}
+export const walkLine=spline(walkCtl)
+// Flower bed north of the shed walk behind a curved concrete edging strip (p21 marks 1 to 4, back-projected through the photo
+// camera); its back edge is where the soil meets the lawn in the same photo. bedEdge runs west to east along the edging.
+export const bedEdge=spline([[18.6,37.4],[19.4,36.1],[21.06,35.34],[21.78,33.64],[23.16,33.31]])
+export const bedPoly=[...bedEdge,[23.6,33.45],[23.0,34.0],[22.3,35.0],[22.2,36.1],[21.9,38.0],[21.3,39.4],[20.0,39.4]]
+// signed distance to the bed, negative inside (even-odd polygon distance)
+export const bedSd=(X,Y)=>{
+ let d=1e9,s=1
+ for(let i=0,j=bedPoly.length-1;i<bedPoly.length;j=i++){
+  const [ax,ay]=bedPoly[j],[bx,by]=bedPoly[i],ex=bx-ax,ey=by-ay,wx=X-ax,wy=Y-ay
+  const t=Math.max(0,Math.min(1,(wx*ex+wy*ey)/(ex*ex+ey*ey)))
+  d=Math.min(d,hypot(wx-ex*t,wy-ey*t))
+  if((ay>Y)!==(by>Y)&&X<ax+ex*(Y-ay)/ey)s=-s
+ }
+ return s*d
+}
 export const walkDist=(X,Y)=>{
  let best=1e9
  for(let i=0;i<walkLine.length-1;i++){
@@ -164,7 +181,7 @@ export const walkDist=(X,Y)=>{
  }
  return best-WALK_W/2
 }
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-1.3,4.7,-3.4,.8),pbox(X,Y,4.0,7.7,33.7,36.0),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-1.3,4.7,-3.4,.8),pbox(X,Y,4.0,7.7,33.7,36.0),X>18&&X<24&&Y>33&&Y<40?bedSd(X,Y):1e3,pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
 
 // The yard lawn and the bare orchard floor round it. The lawn is a rounded rectangle traced off the z19 satellite tile
 // (g0.jpg, layout.json: x = (u - u0) / k, y = -(v - v0) / k): dark turf from the west oaks to the shed, the road verge to the

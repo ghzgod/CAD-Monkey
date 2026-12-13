@@ -22,6 +22,8 @@ const NOMINAL = {
 	spruce: { h: 12.5, crown: 3.4, trunk: 0.4 }, cypress: { h: 12, crown: 1.6, trunk: 0.24 }, oak: { h: 10, crown: 4.5, trunk: 0.42 },
 	elm: { h: 10, crown: 4.2, trunk: 0.35 }, magnolia: { h: 6, crown: 2.8, trunk: 0.2 }, birch: { h: 7.5, crown: 2.1, trunk: 0.12 },
 	walnut: { h: 9, crown: 2.8, trunk: 0.3 }, stone: { h: 4.6, crown: 1.9, trunk: 0.15 },
+	// keep new species last: generic seeds use the key order
+	smag: { h: 6, crown: 1.5, trunk: 0.09 },
 };
 const VARIANTS = 4;
 // distance (m) where level 1 and level 2 take over; yard trees keep detail longer
@@ -221,8 +223,10 @@ function materials() {
 	var c = in.color.rgb * ( 0.45 + 0.9 * t.r );
 	c = c * ca + cross( k, c ) * sa + k * dot( k, c ) * ( 1.0 - ca );
 	s.albedo = max( c, vec3f( 0.0 ) ) * in.vs.vI.y;
-	s.roughness = 0.8;
-	s.translucency = vec3f( 0.05, 0.09, 0.03 ) * in.vs.vI.y;`,
+	// atlas cell 3 (x < 1/3, lower row) is the magnolia's thick waxy leaf: glossier, and little light comes through it
+	let waxy = select( 0.0, 1.0, in.uv.x < 0.334 && in.uv.y > 0.5 );
+	s.roughness = mix( 0.8, 0.6, waxy );
+	s.translucency = vec3f( 0.05, 0.09, 0.03 ) * in.vs.vI.y * mix( 1.0, 0.2, waxy );`,
 		shadow: /* wgsl */`
 	return textureSample( treeLeaves, smpLinearClamp, in.uv ).a > 0.32;`,
 	} );

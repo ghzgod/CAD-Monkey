@@ -13,8 +13,9 @@ export const ROAD_Y=-43
 // front walk, runs east past it, then turns north into the garage apron; the front walk meets it from the door
 export const concrete=(X,Y)=>min(
  max(ring(X,Y,6,-36,20.7,2),X-6,-39.5-Y,Y+12.5),
- box(X,Y,6,14.5,-17.4,-13.3),
- max(ring(X,Y,14.5,-7,8.3,2.2),14.5-X,Y+7),
+ // flush with both curves' inner and outer edges (radius 18.7 and 22.7 round 6, -36; 6.3 and 10.3 round 14.5, -7), so its seams run straight across (p28)
+ box(X,Y,6,14.5,-17.3,-13.3),
+ max(ring(X,Y,14.5,-7,8.3,2),14.5-X,Y+7),
  box(X,Y,16.9,26.5,-7,9.3),
  box(X,Y,-.75,1.75,-14.6,1),
  // back walk along the house, its corner slab, and the curved walk to the shed: laid flush, same concrete as the drive
@@ -24,10 +25,10 @@ export const concrete=(X,Y)=>min(
  box(X,Y,15.5,17.2,16.8,19.6),
  box(X,Y,16.2,19.9,18.4,21.8),
  X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
-// Black asphalt runs only east of the garage apron, out to the carport (real52: pale concrete at the garage doors, the dark drive
-// behind the truck). The front loop is pale jointed concrete (2000 photos p34 to p36, the owner's top-down satellite image).
-// Same shape as Aerial.js decDriveAsphalt.
-export const driveAsphalt=(X,Y)=>max(box(X,Y,16.9,26.5,-7,9.3),-box(X,Y,16.9,21.2,-7,9.3))
+// Black asphalt starts north of the garage apron: the pale concrete in front of both doors runs east to the dirt edge and the
+// seam lines up with the north face of the wide brick return, y 7.64 (p26 marks 1 to 3); the walk round the bed stays concrete.
+// The front loop is pale jointed concrete (2000 photos p34 to p36, the owner's top-down satellite image). Same shape as Aerial.js decDriveAsphalt.
+export const driveAsphalt=(X,Y)=>max(box(X,Y,16.9,26.5,7.64,9.3),17.55-.014*(Y-10.7)**2+1.49-X)
 export const patio=(X,Y)=>box(X,Y,17.15,30.7,7.72,18.6)
 // dark asphalt apron under the solar carport (photo 04: pale concrete along the garage, then black asphalt out under the panels); the
 // patio's dark half runs to x 30.7, this box carries it to the carport's far edge. Same shape as Aerial.js decAsphalt.

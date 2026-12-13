@@ -5,7 +5,7 @@ import {block,T,S,R,rx,ry,align} from './renderer.js'
 import {lathe,prism,smoothLathe,extrude,loft,leaf} from './shapes.js'
 const {cos,sin,PI,hypot,abs,max,min}=Math
 export * from './yard_geo.js'
-import {trees,firs,orchardBlocks,roofs,inBox,roofAt} from './yard_geo.js'
+import {trees,firs,orchardBlocks,roofs,inBox,roofAt,bedEdge,bedSd} from './yard_geo.js'
 const TAUc=Math.PI*2
 const lowBall=smoothLathe(Array.from({length:13},(_,i)=>[sin(PI*i/12),-cos(PI*i/12)]),28)
 const stick=smoothLathe([[0,0,1],[1,0,1],[.7,1,1],[0,1,1]],10)
@@ -113,7 +113,9 @@ export function site(){
  cube(-11.81,3.14,0,.26,4.93,1.12,brick,6)
  cube(-11.67,.76,0,.6,.48,3.33,brick,6)
  cube(12.5,2.95,0,8.8,9.3,3.55,plaster)
- cube(12.54,-1.695,0,8.96,.14,1.08,brick,6)
+ // the garage wing's brick wainscot is notched under both windows (p27 marks 1 to 3): it steps down, across and back up, and
+ // the windows run down into the notch onto a rowlock sill
+ for(const [a,b,h] of [[8.06,10.03,1.08],[10.03,11.07,.78],[11.07,13.83,1.08],[13.83,14.87,.78],[14.87,17.02,1.08]])cube((a+b)/2,-1.695,0,b-a,.14,h,brick,6)
  for(let x of [8.14,16.94])cube(x,-1.61,0,.38,.38,3.55,brick,6)
  // main roof stops short of the balcony deck at the rear; the porch hip carries the rear eave (p14, real46)
  // its east eave runs .575 m out from the north stretch of the east wall; a short hip carries the eave out the same
@@ -161,14 +163,23 @@ export function site(){
  // Front wall: tall openings behind dark solar screens between wide and narrow brick piers, as photo 59 spaces them
  for(const [x,w] of [[-6.224,.632],[-5.564,.421],[-4.776,.724],[-3.924,.724],[-3.118,.724],[-2.311,.724],[-1.679,.211],[-1.175,.541]])windowAt(x,-.026,1.0,w,2.05,0,19)
  for(let i=0;i<5;i++)windowAt(3.392+i*.874,-.04,1.0,.683,2.05,0,19)
- for(const x of [10.55,14.35])windowAt(x,-1.72,1.08,.96,2.09,0,13)
+ for(const x of [10.55,14.35])windowAt(x,-1.72,.9,.96,2.27,0,13,trim,tint(brick,.9))
  windowAt(-9.3,.69,1.69,1.5,1.27,0,12,'#3a3330','#3a3330')
  cube(-9.3,.6,1.55,1.98,.24,.12,plaster) // projecting stucco ledge under the west wing window
- // Brick soldier courses, sills, scuppers, and front roof skylight.
- for(const [x,y,z,w] of [[-3.6,-.035,.87,6.7],[5.055,-.035,.87,6.11],[-9.16,.62,1.075,4.42],[12.52,-1.77,1.047,8.77]]){
-  cube(x,y,z,w,.16,.135,brick,6)
-  cube(x,y-.071,z+.13,w,.058,.022,'#c7af91')
+ // Brick rowlock courses (her p27 note): the ledge bricks stand on their long edge with their ends facing out, so the lip reads
+ // as a row of short upright units over the running bond. Mortar bed behind, each unit's shade varied, a pale weathered top.
+ // (x0, x1) along the wall, yf the course's front face, z its bottom, h its height
+ const rowlock=(x0,x1,yf,z,h=.135,d=.16)=>{
+  cube((x0+x1)/2,yf+d/2+.006,z,x1-x0,d,h-.004,'#a39687',0)
+  const n=Math.max(1,Math.round((x1-x0)/.068)),u=(x1-x0)/n
+  for(let i=0;i<n;i++){const v=Math.sin(i*91.7+x0*13.1)*43758.5;cube(x0+u*(i+.5),yf+d/2,z+.004,u-.012,d,h-.012,tint(brick,.8+.32*(v-Math.floor(v))),0)}
+  cube((x0+x1)/2,yf+.029,z+h-.01,x1-x0,.058,.022,'#c7af91')
  }
+ for(const [x,y,z,w] of [[-3.6,-.035,.87,6.7],[5.055,-.035,.87,6.11],[-9.16,.62,1.075,4.42]])rowlock(x-w/2,x+w/2,y-.08,z)
+ for(const [a,b] of [[8.135,10.03],[11.07,13.83],[14.87,16.905]])rowlock(a,b,-1.85,1.047)
+ // the notch sills, one course lower and a little prouder, under the two garage-wing windows
+ for(const x of [10.55,14.35])rowlock(x-.52,x+.52,-1.87,.78,.12,.18)
+ // Scuppers and front roof skylight.
  for(const [x,y,z] of [[-11.35,.43,3.37],[-6.92,-.15,3.37],[8.02,-1.85,3.57],[16.77,-1.85,3.57],[-11.18,4.03,6.2],[-11.18,16.62,6.2]]){
   const b=z>5?3.42:.13
   line([x,y,b],[x,y,z],.05,'#725248')
@@ -795,7 +806,7 @@ export function site(){
   for(let y=y0+.2;y<y1;y+=.305)for(const [x,s] of [[x0,-1],[x1,1]])cube(x+s*.012,y,.12,.026,.045,wh-.12,batten,0)
   hip(...roofs[6])
   // two tall narrow single-hung windows with a meeting rail across the middle (her shed notes)
-  for(const wx of [x0+1.45,x0+3]){windowAt(wx,y0,.85,.62,1.4,0,12,'#cfcabd','#cfcabd');cube(wx,y0-.075,1.52,.62,.05,.045,'#cfcabd',0)}
+  for(const wx of [x0+1.5,x0+3.43]){windowAt(wx,y0,1.1,.72,1.12,0,12,'#cfcabd','#cfcabd');cube(wx,y0-.075,1.64,.72,.05,.045,'#cfcabd',0)}
   // lattice panel with hanging pots on the west end, 0.5 m in from the south corner and 2.5 m wide (p21 to p23, real51); it
   // stops well under the roof (her note), with a small wall light above its south end
   const lw=2.5,lh=1.2,ly=y0+.5,lz=.8,lx=x0-.02
@@ -1007,13 +1018,32 @@ export function site(){
  pot(arborX-1.62,arborY+.1,.033,1.05,'#e9e5dc','#3f6a35',50,['#e0457b','#f07aa0'])
  pot(arborX+1.62,arborY+.75,.033,1.05,'#e9e5dc','#4f7a3a',50)
 
- // three-globe cast-iron lamp post, dark green (her p23 note): fluted flared base, a collar under the arms, scrolled arms
- {const lg='#22372b'
-  draw(lathe([[0,0],[.16,0],[.16,.06],[.1,.14],[.085,.42],[.06,.5],[0,.5]],12),T(17,22,0),lg,0)
-  line([17,22,.45],[17,22,2.6],.045,lg)
-  draw(lathe([[0,0],[.07,0],[.09,.04],[.07,.08],[0,.08]],12),T(17,22,2.22),lg,0)
-  for(const x of [16.68,17,17.32]){line([17,22,2.27],[x,22,2.57],.023,lg);if(x!==17)line([x,22,2.57],[x+(x-17)*.15,22,2.47],.014,lg);draw(lowBall,T(x,22,(x===17?2.89:2.65)+.1).multiply(S(.14,.14,.16)),'#f4f1e6',21);draw(rod,align([x,22,(x===17?2.89:2.65)-.07],[x,22,(x===17?2.89:2.65)-.02],.05),lg,0)}
+ // four-globe cast-iron lamp post, dark green, beside the shed walk (her p23 note 7). Sized and placed off p23: the column is about
+ // 1.9 m from that camera (its 11 cm column and 34 cm globes span 30 and 85 px), so the globes sit at about 2.7 m (2.3 m from the camera on the render check). A fluted
+ // flared base, a collar under three scrolled arms at 120 degrees (one points away from the p23 camera) and a fourth globe on top
+ {const lg='#22372b',LX=23.0,LY=21.88,f0=.95,ball=(x,y,z)=>{draw(lowBall,T(x,y,z+.17).multiply(S(.17,.17,.19)),'#f4f1e6',21);draw(lathe([[0,0],[.06,0],[.08,.05],[0,.05]],10),T(x,y,z-.02),lg,0)}
+  draw(lathe([[0,0],[.18,0],[.18,.06],[.12,.16],[.095,.5],[.07,.6],[0,.6]],12),T(LX,LY,0),lg,0)
+  line([LX,LY,.55],[LX,LY,2.62],.055,lg)
+  for(const z of [1.2,2.2])draw(lathe([[0,0],[.075,0],[.085,.04],[.075,.08],[0,.08]],12),T(LX,LY,z),lg,0)
+  for(let i=0;i<3;i++){const a=f0+i*2*PI/3,dx=sin(a),dy=cos(a),ax=LX+dx*.33,ay=LY+dy*.33
+   line([LX,LY,2.3],[LX+dx*.18,LY+dy*.18,2.36],.025,lg);line([LX+dx*.18,LY+dy*.18,2.36],[ax,ay,2.5],.025,lg)
+   line([LX+dx*.12,LY+dy*.12,2.32],[LX+dx*.2,LY+dy*.2,2.24],.014,lg);ball(ax,ay,2.52)}
+  ball(LX,LY,2.68)
  }
+ // curved concrete edging strip along the front of the flower bed north of the shed walk, low dark shrubs in the soil (p21)
+ for(let i=0;i<bedEdge.length-1;i++){
+  const [ax,ay]=bedEdge[i],[bx,by]=bedEdge[i+1],l=hypot(bx-ax,by-ay),ux=(bx-ax)/l,uy=(by-ay)/l,nx=-uy*.075,ny=ux*.075,e=.012
+  draw(extrude([[ax-nx-ux*e,ay-ny-uy*e],[bx-nx+ux*e,by-ny+uy*e],[bx+nx+ux*e,by+ny+uy*e],[ax+nx-ux*e,ay+ny-uy*e]],0,.07),T(),'#a19e96',23)
+ }
+ // own hash so the yard's shared rnd() sequence (and everything placed after this) stays as it was
+ const bh=i=>{const v=Math.sin(i*127.1+311.7)*43758.5453;return v-Math.floor(v)}
+ const sv=seed
+ for(let n=0,k=0;n<9&&k<200;k++){
+  const x=18.8+bh(k)*4.6,y=33.4+bh(k+500)*5.8
+  if(bedSd(x,y)>-.35)continue
+  const r=.25+bh(k+900)*.25;oval(x,y,0,r,r*.9,r*.45,n%2?'#2f4a26':'#3a5530');n++
+ }
+ seed=sv
  for(let i=-2;i<3;i++){cube(i*48+19,-37.4,0,.22,.22,9.1,wood);line([i*48+19,-37.4,9],[i*48+67,-37.4,9],.018,trim)}
  for(let i=0;i<16;i++){
   const x=3.45+i*.29

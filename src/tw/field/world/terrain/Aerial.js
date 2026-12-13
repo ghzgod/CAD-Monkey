@@ -2,10 +2,11 @@ import { Texture } from '../../../engine/gpu/Texture.js';
 import { generateMipmaps } from '../../../engine/gpu/Mipmaps.js';
 import { ShaderModule } from '../../../engine/gpu/Shader.js';
 import { commonModule } from '../../../engine/render/wgsl/common.js';
-import { walkLine, WALK_W } from '../../../../yard_geo.js';
+import { walkLine, WALK_W, bedPoly } from '../../../../yard_geo.js';
 import { ditchModule } from './Ditch.js';
 
 // the shed walk's center line, handed to WGSL as a constant array
+const BED_PTS = bedPoly.map( ( [ x, y ] ) => `vec2f( ${ x.toFixed( 3 ) }, ${ y.toFixed( 3 ) } )` ).join( ', ' );
 const WALK_PTS = walkLine.map( ( [ x, y ] ) => `vec2f( ${ x.toFixed( 3 ) }, ${ y.toFixed( 3 ) } )` ).join( ', ' );
 
 // Ground data of the launch yard:
@@ -122,8 +123,8 @@ fn decRing( p: vec2f, c: vec2f, R: f32, w: f32 ) -> f32 {
 }
 fn decConcrete( p: vec2f ) -> f32 {
 	var d = max( max( decRing( p, vec2f( 6.0, -36.0 ), 20.7, 2.0 ), p.x - 6.0 ), max( -39.5 - p.y, p.y + 12.5 ) );
-	d = min( d, decBox( p, 6.0, 14.5, -17.4, -13.3 ) );
-	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.2 ), 14.5 - p.x ), p.y + 7.0 ) );
+	d = min( d, decBox( p, 6.0, 14.5, -17.3, -13.3 ) );
+	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.0 ), 14.5 - p.x ), p.y + 7.0 ) );
 	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
 	d = min( d, decBox( p, -0.75, 1.75, -14.6, 1.0 ) );
 	d = min( d, decBox( p, -12.25, 16.25, 19.6, 21.8 ) );
@@ -136,10 +137,11 @@ fn decConcrete( p: vec2f ) -> f32 {
 fn terConcrete( xz: vec2f ) -> vec3f {
 	return ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz / 1.84 ).rgb, vec3f( 2.2 ) ) * 0.4 ) * 0.9;
 }
-// the drive's black asphalt: only the strip east of the garage apron (real52); the front loop is pale jointed concrete
-// (2000 photos p34 to p36, the owner's satellite image). Same shape as decals.js driveAsphalt
+// the drive's black asphalt starts north of the garage apron: the pale concrete in front of both doors runs east out to the
+// dirt edge, and the seam lines up with the north face of the wide brick return at y 7.64 (p26 marks 1 to 3); the walk round
+// the bed (p26 marks 4 to 6, the patio's concrete strip) stays concrete. Same shape as decals.js driveAsphalt
 fn decDriveAsphalt( p: vec2f ) -> f32 {
-	return max( decBox( p, 16.9, 26.5, -7.0, 9.3 ), -decBox( p, 16.9, 21.2, -7.0, 9.3 ) );
+	return max( decBox( p, 16.9, 26.5, 7.64, 9.3 ), 17.55 - 0.014 * pow( p.y - 10.7, 2.0 ) + 1.49 - p.x );
 }
 // the dark asphalt apron under the solar carport, east of the patio's concrete strip (same box as decals.js carportAsphalt)
 fn decAsphalt( p: vec2f ) -> f32 {
@@ -163,6 +165,24 @@ fn decWalk( p: vec2f ) -> vec2f {
 		run += l;
 	}
 	return vec2f( best - ${ WALK_W / 2 }, along );
+}
+// the flower bed behind the curved edging north of the shed walk (yard_geo.js bedPoly): signed distance, negative inside
+const BED_N = ${ bedPoly.length }u;
+const BED = array<vec2f, ${ bedPoly.length }>( ${ BED_PTS } );
+fn decBed( p: vec2f ) -> f32 {
+	if ( p.x < 17.5 || p.x > 24.5 || p.y < 32.5 || p.y > 40.0 ) { return 1e3; }
+	var d = 1e9;
+	var s = 1.0;
+	var j = BED_N - 1u;
+	for ( var i = 0u; i < BED_N; i++ ) {
+		let a = BED[ j ];
+		let e = BED[ i ] - a;
+		let w = p - a;
+		d = min( d, length( w - e * clamp( dot( w, e ) / dot( e, e ), 0.0, 1.0 ) ) );
+		if ( ( a.y > p.y ) != ( BED[ i ].y > p.y ) && p.x < a.x + e.x * ( p.y - a.y ) / e.y ) { s = - s; }
+		j = i;
+	}
+	return s * d;
 }
 // ground with the yard's flat features painted on: rgb = color (linear), a = coverage
 fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
@@ -194,12 +214,22 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	cover = max( cover, ak );
 	let cr = decConcrete( p );
 	let ck = 1.0 - smoothstep( -aa, aa, cr );
-	// control joints run across each slab: every 4 m on the drive, every 1.5 m on the back walk and the shed walk
+	// control joints run straight across each slab (p28 marks 1 to 3): radial on the two drive curves, across the straight run
+	// at x 14.5 and 9.6 (where the curve starts and the next joint the photo shows), up the garage apron to the asphalt seam,
+	// every 1.5 m on the front walk, the back walk and the shed walk
 	let wk = decWalk( p );
 	var ju = p.y * 0.25;
+	if ( p.x < 6.0 && p.y < -12.5 ) { ju = 20.7 * atan2( 6.0 - p.x, p.y + 36.0 ) / 4.9; }
+	if ( p.x >= 6.0 && p.x < 14.5 && p.y < -12.5 ) { ju = ( 14.5 - p.x ) / 4.9; }
+	if ( p.x >= 14.5 && p.y < -7.0 ) { ju = atan2( p.x - 14.5, - 7.0 - p.y ) / 0.7854; }
+	if ( p.x > 16.9 && p.y >= -7.0 && p.y < 9.3 ) { ju = ( p.y + 7.0 ) / 3.66; }
+	if ( p.x > -0.75 && p.x < 1.75 && p.y > -12.5 && p.y < 1.0 ) { ju = p.y / 1.5; }
 	if ( p.y > 19.6 && p.y < 21.8 && p.x > -12.25 && p.x < 16.25 ) { ju = ( p.x + 12.25 ) / 1.5 + 0.5; }
 	if ( wk.x < 0.0 ) { ju = wk.y / 1.5 + 0.5; }
-	let joint = 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 0.03, abs( fract( ju ) - 0.5 ) - 0.49 ) );
+	// a thin dark saw cut at each whole ju, antialiased by its screen width; 0.55 is the slab's own shade
+	let jd = min( fract( ju ), 1.0 - fract( ju ) );
+	let jl = 1.0 - smoothstep( 0.004, 0.004 + 1.5 * fwidth( ju ), jd );
+	let joint = 0.55 * ( 1.0 - 0.4 * jl );
 	let conc = terConcrete( xz ) * joint;
 	c = mix( c, conc, ck );
 	cover = max( cover, ck );
@@ -209,6 +239,11 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let mulch = pow( vec3f( 0.34, 0.24, 0.17 ), vec3f( 2.2 ) ) * ( 0.55 + 0.8 * chip ) + vec3f( 0.03, 0.025, 0.02 ) * step( 0.9, hash21( floor( p * 47.0 ) + 3.7 ) );
 	c = mix( c, mulch, mk );
 	cover = max( cover, mk );
+	// the flower bed: dark turned soil with a few pale clods, no grass
+	let bk = 1.0 - smoothstep( -aa, aa, decBed( p ) );
+	let soil = pow( vec3f( 0.27, 0.21, 0.16 ), vec3f( 2.2 ) ) * ( 0.6 + 0.6 * hash21( floor( p * 18.0 ) ) );
+	c = mix( c, soil, bk );
+	cover = max( cover, bk );
 	let pr = decBox( p, 17.15, 30.7, 7.72, 18.6 );
 	let pk = 1.0 - smoothstep( -aa, aa, pr );
 	// the walk along the bed's block wall is the same jointed concrete as the back walk and the drive (photos 26, 56); its
