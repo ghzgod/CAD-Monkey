@@ -25,7 +25,7 @@ function makeMaterial( d ) {
 		lit: false,
 		textures: { treeAlbedo: { texture: d.albedo }, treeHint: { texture: d.hint } },
 		attributes: { iPos: 'vec4f', iDat: 'vec4f' },
-		varyings: { vUV: 'vec2f', vR: 'vec4f', vF: 'vec4f', vFlip: 'f32' },
+		varyings: { vUV: 'vec2f', vR: 'vec4f', vF: 'vec4f', vFlip: 'f32', vH: 'vec2f' },
 		vertex: /* wgsl */`
 	let iPos = v.iPos;
 	let iDat = v.iDat;
@@ -48,7 +48,9 @@ function makeMaterial( d ) {
 	let uvx = p.x * 0.5 + 0.5;
 	let uvy = p.y * 0.5 + 0.5;
 	// slow sway of the crown (the foot stays put)
-	let sway = ( sin( frame.time * 0.8 + iDat.w * 6.2832 ) * 0.5 + sin( frame.time * 1.9 + iDat.w * 17.0 ) * 0.2 ) * 0.006 * S * uvy * uvy;
+	// iDat.w = seed + crown cut in decimetres: below the cut the card is discarded (a mesh trunk stands there)
+	let seed = fract( iDat.w );
+	let sway = ( sin( frame.time * 0.8 + seed * 6.2832 ) * 0.5 + sin( frame.time * 1.9 + seed * 17.0 ) * 0.2 ) * 0.006 * S * uvy * uvy;
 	let local = right * ( p.x * 0.5 * S * abs( iDat.x ) + sway ) + up * ( uvy * S - ${ f( SINK ) } * S );
 	v.useWorld = true;
 	v.worldPos = base + local * vis;
@@ -59,14 +61,15 @@ function makeMaterial( d ) {
 	let row = floor( tile / ${ f( cols ) } );
 	o.vUV = vec2f( ( col + ux ) / ${ f( cols ) }, ( row + 1.0 - uvy ) / ${ f( rows ) } );
 	o.vR = vec4f( right, iDat.z );
-	o.vF = vec4f( fwd, iDat.w );
+	o.vF = vec4f( fwd, seed );
+	o.vH = vec2f( ( uvy - ${ f( SINK ) } ) * S, floor( iDat.w ) * 0.1 );
 	o.vFlip = iDat.x;`,
 		shadow: /* wgsl */`
-	return textureSample( treeHint, smpLinearClamp, in.vs.vUV ).b > 0.42;`,
+	return textureSample( treeHint, smpLinearClamp, in.vs.vUV ).b > 0.42 && in.vs.vH.x >= in.vs.vH.y;`,
 		surface: /* wgsl */`
 	let h = textureSample( treeHint, smpLinearClamp, in.vs.vUV );
 	let a = textureSample( treeAlbedo, smpLinearClamp, in.vs.vUV ).rgb;
-	if ( h.b < 0.42 ) { discard; }
+	if ( h.b < 0.42 || in.vs.vH.x < in.vs.vH.y ) { discard; }
 	let seed = in.vs.vF.w;
 	// hue turn about the grey axis, plus a per-tree brightness
 	let ang = in.vs.vR.w;
@@ -120,7 +123,7 @@ export class PhotoTrees {
 			// the cell is square and the tree fills hFrac of its height and wFrac of its width
 			const side = r.h / t.hFrac;
 			const ws = r.w ? Math.min( 3, r.w / ( t.wFrac * side ) ) : 1;
-			buf.array.set( [ r.x, r.y, r.z, side, ( rand() < 0.5 ? 1 : - 1 ) * ws, tile, ( rand() - 0.5 ) * 0.5, rand() ], i * 8 );
+			buf.array.set( [ r.x, r.y, r.z, side, ( rand() < 0.5 ? 1 : - 1 ) * ws, tile, ( rand() - 0.5 ) * 0.5, rand() * 0.999 + Math.round( ( r.cut || 0 ) * 10 ) ], i * 8 );
 
 		}
 

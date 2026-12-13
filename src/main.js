@@ -57,10 +57,11 @@ setInterval(saveResume,1000)
 addEventListener('pagehide',saveResume)
 addEventListener('beforeunload',saveResume)
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveResume()})
-// A newer deployed build: offer a button that saves her place and reloads into the new version
-let updateShown=false
+// A newer deployed build: a bar with one Refresh button that saves her place, fetches the new files and reloads into them
+let updateShown=false,updateBusy=false
 async function checkUpdate(){
- if(updateShown||!navigator.onLine)return
+ if(updateShown||updateBusy||!navigator.onLine)return
+ updateBusy=true
  try{
   const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'})
   if(!r.ok)return
@@ -69,13 +70,21 @@ async function checkUpdate(){
   updateShown=true
   const bar=document.createElement('div')
   bar.className='update';bar.setAttribute('role','status')
-  bar.innerHTML='<span>A new version is ready.</span><button type="button">Load new version</button>'
-  bar.querySelector('button').onclick=()=>{saveResume();resuming=true;location.reload()}
+  bar.innerHTML='<span>A new version of CAD Monkey is ready.</span><button type="button" aria-label="Refresh to load the new version, you stay where you are">Refresh</button>'
+  bar.querySelector('button').onclick=async()=>{
+   saveResume();resuming=true
+   // revalidate the page itself so the reload cannot come back from cache with the old script names
+   try{await fetch(location.href.split('#')[0],{cache:'reload'})}catch{}
+   location.reload()
+  }
   document.body.append(bar)
- }catch{}
+ }catch{}finally{updateBusy=false}
 }
-setInterval(checkUpdate,120000)
+setInterval(checkUpdate,60000)
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()})
+addEventListener('focus',checkUpdate)
+addEventListener('online',checkUpdate)
+setTimeout(checkUpdate,5000)
 function start(){screen('home');home(state.model)}
 const editable=['x','y','z','a','role','color','ignored','manual','removed','angle','hinged','axis','pivot','name','ballast']
 function snapshot(){
@@ -255,7 +264,7 @@ function pick(id){
  if(!id){toast('No suitable motor in this configuration');return}
  state.s.motor=id;const m=motors.find(m=>m.id===id)
  state.s.delay=m.delays[0]||0;if(!m.delays.length)state.s.deploy='Apogee'
- dialog.close();return refresh()
+ dialog.close();return refresh().then(()=>field?.rated())
 }
 async function batch(){
  modal('Fly 100','<div class="row"><span id="status">Simulating</span><b id="pct">0%</b></div><progress max="1" value="0"></progress>')
@@ -272,7 +281,7 @@ function showLog(){
 async function launchField(resume){
  screen('field')
  state.view.mobile=''
- field=await createField({state,gpu,request,remember,resume,back:showHangar,finish(f){
+ field=await createField({state,gpu,request,remember,resume,motors:picker,back:showHangar,finish(f){
   log.unshift({date:new Date().toLocaleString(),s:{...state.s},parts:snapshot(),hash:state.model.hash,name:state.model.name,peak:f.peak,speed:f.maxSpeed,failed:f.failed,events:f.events})
   log.splice(20)
   try{localStorage.flights=JSON.stringify(log)}catch{toast('Flight recorded for this session')}
@@ -355,14 +364,14 @@ async function action(code){
  if(a==='sample')return openModel()
  if(a==='resume'||a==='back')return showHangar()
  if(a==='field')return launchField()
- if(state.page==='field')return field?.action(a,k)
- if(a==='batch')return batch()
- if(a==='motors')return picker()
- if(a==='motor')return pick(k)
- if(a==='auto'){
+ if(a==='motor'&&dialog.open)return pick(k)
+ if(a==='auto'&&dialog.open&&rows.length){
   const by=m=>({Highest:m.peak,Fastest:m.speed,Safest:Math.min(m.margin,2)*10-Math.abs(10-m.tw),Gentlest:-m.tw})[goal]
   return pick(rows.filter(m=>!m.reason).sort((a,b)=>by(b)-by(a))[0]?.id)
  }
+ if(state.page==='field')return field?.action(a,k)
+ if(a==='batch')return batch()
+ if(a==='motors')return picker()
  if(a==='issues')return checks()
  if(a==='fix')return fix(k)
  if(a==='fit')return viewer.reset()

@@ -215,6 +215,7 @@ fn ${ P }Morph( node: vec4f, grid: vec2f, viewPos: vec3f, y0: f32 ) -> ${ Cap }V
 		// front-to-back order so early depth testing rejects hidden wave faces
 		const n = this.count;
 		const order = this._order || ( this._order = [] );
+		const pool = this._pool || ( this._pool = [] );
 		order.length = n;
 		const arr = this.nodeArray;
 		const c = this._cam;
@@ -223,7 +224,8 @@ fn ${ P }Morph( node: vec4f, grid: vec2f, viewPos: vec3f, y0: f32 ) -> ${ Cap }V
 			const s = arr[ i * 4 + 2 ];
 			const dx = Math.max( arr[ i * 4 ] - c.x, 0, c.x - arr[ i * 4 ] - s );
 			const dz = Math.max( arr[ i * 4 + 1 ] - c.z, 0, c.z - arr[ i * 4 + 1 ] - s );
-			order[ i ] = { d: dx * dx + dz * dz, x: arr[ i * 4 ], z: arr[ i * 4 + 1 ], s, l: arr[ i * 4 + 3 ] };
+			const o = order[ i ] = pool[ i ] || ( pool[ i ] = { d: 0, x: 0, z: 0, s: 0, l: 0 } ); // pooled: no per-frame allocation
+			o.d = dx * dx + dz * dz; o.x = arr[ i * 4 ]; o.z = arr[ i * 4 + 1 ]; o.s = s; o.l = arr[ i * 4 + 3 ];
 
 		}
 

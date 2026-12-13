@@ -249,42 +249,56 @@ export class Items {
 		scene.add( this.group );
 		this.materials = makeItemMaterials( facade );
 		this.buckets = new Map();
+		this.byGeometry = new Map();
 		this.frame = 0;
 		this.count = 0;
 
 	}
 
-	// list: the app's items; origin: the floating origin ( z-up ), added back so everything is absolute
+	// list: the app's items; origin: the floating origin ( z-up ), added back so everything is absolute.
+	// An item flagged `stable` never changes its matrix, colour or kind, so a bucket whose members are the same
+	// stable objects as last frame (and the origin held) has nothing to rewrite.
 	update( list, origin ) {
 
 		this.frame ++;
-		const used = new Set();
-		const counts = new Map();
+		const used = this._used || ( this._used = [] );
+		used.length = 0;
 		const ox = origin[ 0 ], oy = origin[ 1 ], oz = origin[ 2 ];
 		let total = 0;
 		for ( const it of list ) {
 
-			if ( ! it.p || it.p.length < 9 || it.kind === 2 ) continue;
+			let b = it.stable && it.bucketOf === this ? it.bucket : null;
+			if ( ! b ) {
+
+			const p = it.p;
+			if ( ! p || p.length < 9 || it.kind === 2 ) continue;
 			const kind = it.kind || 0, alpha = it.alpha ?? 1;
-			let key = geometryOf( it.p ).userData.item + '|' + kind + '|' + alpha;
-			let b = this.buckets.get( key );
+			const geometry = geometryOf( p );
+			let byKind = this.byGeometry.get( geometry );
+			if ( ! byKind ) this.byGeometry.set( geometry, byKind = new Map() );
+			const bk = kind + alpha * 0.5; // kind is a whole number, alpha / 2 is in ( 0, 0.5 ]
+			b = byKind.get( bk );
 			if ( ! b ) {
 
 				const mat = alpha < 1 || kind === 5 ? this.materials.glass : this.materials.opaque;
-				b = { key, geometry: geometryOf( it.p ), material: mat, kind, alpha, cap: 0, mesh: null, arr: null, color: null, n: 0, moving: true, seen: 0 };
-				this.buckets.set( key, b );
+				b = { key: geometry.userData.item + '|' + kind + '|' + alpha, geometry, material: mat, kind, alpha, cap: 0, mesh: null, arr: null, color: null, n: 0, moving: true, seen: 0, items: [], last: [], ox: NaN, oy: NaN, oz: NaN };
+				byKind.set( bk, b );
+				this.buckets.set( b.key, b );
 
 			}
 
-			if ( b.seen !== this.frame ) { b.seen = this.frame; b.items = []; }
+			if ( it.stable ) { it.bucket = b; it.bucketOf = this; }
+
+			}
+
+			if ( b.seen !== this.frame ) { b.seen = this.frame; b.items.length = 0; used.push( b ); }
 			b.items.push( it );
-			used.add( b );
 			total ++;
 
 		}
 
 		for ( const b of used ) this._fill( b, ox, oy, oz );
-		for ( const b of this.buckets.values() ) if ( ! used.has( b ) && b.mesh ) b.mesh.visible = false;
+		for ( const b of this.buckets.values() ) if ( b.seen !== this.frame && b.mesh ) b.mesh.visible = false;
 		this.count = total;
 
 	}
@@ -318,6 +332,24 @@ export class Items {
 		const mesh = b.mesh, arr = b.arr, col = b.col;
 		mesh.visible = true;
 		mesh.count = n;
+		if ( ! b.fresh && ! b.moving && n === b.n && ox === b.ox && oy === b.oy && oz === b.oz ) {
+
+			const last = b.last;
+			let same = true;
+			for ( let i = 0; i < n; i ++ ) {
+
+				const it = items[ i ];
+				if ( it !== last[ i ] || ! it.stable ) { same = false; break; }
+
+			}
+
+			if ( same ) return;
+
+		}
+
+		b.ox = ox; b.oy = oy; b.oz = oz;
+		b.last.length = 0;
+		for ( let i = 0; i < n; i ++ ) b.last.push( items[ i ] );
 		let changed = b.fresh || n !== b.n;
 		const t = this._t || ( this._t = new Float32Array( 16 ) );
 		// pass 1: did anything move

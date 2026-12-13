@@ -405,7 +405,7 @@ export function addRoad( B, r, ground ) {
 	const surf = r.gravel ? ( cls === 5 ? DIRT : GRAVEL ) : cls === 0 ? ASPHALT_HW : pick( ASPHALT, hash2( r.pts[ 0 ][ 0 ], r.pts[ 0 ][ 1 ], 2 ) );
 	const base = BASE[ cls ] ?? 0.03;
 	const mark = ! r.gravel && ( cls <= 2 || cls === 6 ) && ! ( r.flags & 8 ) && r.w >= 5.5;
-	// the yard's own the county road is a painted ground decal out to 330 m; the ribbon takes over beyond it
+	// the yard's own road is a painted ground decal out to 330 m; the ribbon takes over beyond it
 	const lines = r.flags & 8 ? outside( r.pts, 330 ) : [ r.pts ];
 	const pieces = lines.flatMap( ( l ) => splitByBlock( l ) );
 	for ( const piece of pieces ) {

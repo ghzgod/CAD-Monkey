@@ -1,5 +1,5 @@
 # Orchard row direction, spacing and phase read off the z17 aerial.
-#   python3 -I tools/town_rows.py <z17.jpg> <lat0> <lon0> <mLat> <mLon>
+#   python3 -I tools/town_rows.py <z17.jpg> <lat0> <lon0> <mLat> <mLon> <bbox-json W,E,S,N>
 # stdin:  { "rings": [ [[x, y], ...] | null ], "scan": true | false }   rings in local metres
 # stdout: { "rings": [ null | [angle_mrad, row_dm, phase_dm, step_dm] ], "cells": [ [angle, row, phase, step, x0, y0, x1, y1] ] }
 # "cells" are 96 m windows of the aerial where a strong orchard row pattern shows (OSM maps few orchards here).
@@ -10,7 +10,7 @@ from scipy.ndimage import map_coordinates, gaussian_filter
 
 img = sys.argv[1]
 lat0, lon0, mlat, mlon = map(float, sys.argv[2:6])
-W, E, S, N = 0, 0, 39.2585, 39
+W, E, S, N = json.loads(sys.argv[6])
 im = np.asarray(Image.open(img).convert('L'), dtype=np.float32)
 H, Wd = im.shape
 merc = lambda la: math.log(math.tan(math.pi / 4 + math.radians(la) / 2))

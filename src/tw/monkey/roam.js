@@ -206,7 +206,24 @@ export function makeWorld( { trees = [], roofAt = null, eaves = null, solids: ra
 	const buildPoles = () => {
 
 		W.poles = W.trees.map( ( t, i ) => ( { x: t.x, y: t.y, r: t.trunk, get top() { return t.zc; }, tree: i, crown: i } ) );
-		for ( const s of solids ) if ( s.r !== undefined && s.r < 0.35 ) W.poles.push( { x: s.x, y: s.y, r: s.r, top: s.h ?? 2.4, tree: - 1 } );
+		// every upright post, pillar or pole in the solids list is climbable, round or square, thin or a brick pillar: a box no wider
+		// than 0.6 m and at least 1 m tall wraps as a pole of its half width. A trunk entry ( tree: true, r, top ) is one too, unless
+		// the yard's own tree list already holds a trunk there.
+		for ( const s of rawSolids ) {
+
+			let x, y, r, top, z0 = s.z0 || 0;
+			if ( s.r !== undefined && ( s.r < 0.35 || s.tree ) ) { x = s.x; y = s.y; r = s.r; top = s.top ?? s.h ?? 2.4; } else if ( s.kind === 'box' && s.x0 !== undefined && ! s.walk && ! s.ladder && ! s.pad && ! s.soft ) {
+
+				const w = s.x1 - s.x0, d = s.y1 - s.y0;
+				if ( w > 0.6 || d > 0.6 || ( s.top - z0 ) < 1.0 ) continue;
+				x = ( s.x0 + s.x1 ) / 2; y = ( s.y0 + s.y1 ) / 2; r = max( w, d ) / 2; top = s.top;
+
+			} else continue;
+			if ( s.tree && W.trees.some( ( t ) => hypot( t.x - x, t.y - y ) < 0.4 ) ) continue;
+			W.poles.push( { x, y, r, top, tree: - 1 } );
+
+		}
+
 		for ( const p of townPoles ) W.poles.push( p );
 
 	};

@@ -8,14 +8,16 @@ const box=(X,Y,x0,x1,y0,y1)=>max(x0-X,X-x1,y0-Y,Y-y1)
 const ring=(X,Y,cx,cy,R,w)=>abs(hypot(X-cx,Y-cy)-R)-w
 
 export const ROAD_Y=-43
+// drive refit to the z19 satellite (2026): the west arm leaves the road and sweeps up round the spruce island to the
+// front walk, runs east past it, then turns north into the garage apron; the front walk meets it from the door
 export const concrete=(X,Y)=>min(
- max(ring(X,Y,3.7,-32.3,19.4,2.2),X-3.7,-39.5-Y,Y+12.2),
+ max(ring(X,Y,6,-36,20.7,2),X-6,-39.5-Y,Y+12.5),
+ box(X,Y,6,14.5,-17.4,-13.3),
  max(ring(X,Y,14.5,-7,8.3,2.2),14.5-X,Y+7),
  box(X,Y,16.9,26.5,-7,9.3),
- box(X,Y,1.8,14.6,-16.9,-12.7),
- box(X,Y,-.75,1.75,-13.5,1))
+ box(X,Y,-.75,1.75,-14.6,1))
 export const patio=(X,Y)=>box(X,Y,17.15,30.7,7.72,18.6)
-export const gravel=(X,Y)=>min(abs(Y-ROAD_Y)-4.2+(X>-332&&X<234.2?0:100),box(X,Y,26,32.5,-43,11))
+export const gravel=(X,Y)=>min(abs(Y-ROAD_Y)-4.2+(X>-332&&X<234.2?0:100),box(X,Y,26,37,-43,11))
 // signed distance (negative inside) to the nearest flat feature, world coordinates
 export function decalDistance(x,z){
  const X=x,Y=-z

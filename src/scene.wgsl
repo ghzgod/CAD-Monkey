@@ -50,6 +50,32 @@ fn grade(c:vec3f)->vec3f{
  let tint=mix(vec3f(1.0,.62,.34),vec3f(1.),smoothstep(-.05,.42,g.sun.z));
  return clamp(c*mix(.32,1.,smoothstep(-.22,.28,g.sun.z))*tint,vec3f(0.),vec3f(1.));
 }
+fn bh(p:vec2f)->f32{ var q=fract(p*vec2f(.1031,.103)); q+=dot(q,q.yx+33.33); return fract((q.x+q.y)*q.x); }
+// Procedural running-bond brick: 0.20 m units on a 0.21 x 0.0675 m module, 10 mm recessed light mortar, per-brick tone from red to buff.
+// px is the metres-per-pixel footprint; the joints and speckle fade to a flat mean tone as bricks shrink below a few pixels.
+fn brickTex(uv:vec2f,px:f32,pale:f32)->vec3f{
+ let ph=vec2f(.21,.0675);
+ let r=floor(uv.y/ph.y);
+ let x=uv.x+select(0.,.105,(i32(r)&1)==1);
+ let bx=floor(x/ph.x);
+ let f=vec2f(x-bx*ph.x,uv.y-r*ph.y);
+ let d=vec2f(min(f.x,ph.x-f.x),min(f.y,ph.y-f.y));
+ let e=max(px,.0006);
+ let on=min(smoothstep(.005-e,.005+e,d.x),smoothstep(.005-e,.005+e,d.y));
+ let id=vec2f(bx,r);
+ let h1=bh(id); let h2=bh(id+17.3);
+ var c=mix(mix(vec3f(.60,.27,.20),vec3f(.76,.42,.30),smoothstep(0.,.6,h1)),vec3f(.82,.52,.40),smoothstep(.78,1.,h1)*.55);
+ c*=.9+.2*h2;
+ let sp=bh(floor(uv/.012)+id*3.1)-.5;
+ c*=1.+.14*sp*(1.-smoothstep(.004,.012,px));
+ c=mix(c,vec3f(.88,.74,.66),pale);
+ let bevel=smoothstep(.005,.0085,min(d.x,d.y));
+ c*=.9+.1*bevel;
+ let joint=mix(.94,.84,step(d.y,d.x));
+ let m=vec3f(.82,.80,.76)*joint*(.95+.1*bh(floor(uv/.02)));
+ let avg=mix(vec3f(.70,.40,.29),vec3f(.82,.80,.76),.19);
+ return mix(mix(m,c,on),mix(avg,vec3f(.88,.74,.66),pale*.5),smoothstep(.006,.02,px));
+}
 @fragment fn fs(v:Out)->@location(0) vec4f{
  let item=items[v.id]; let kind=item.attrs.x; let field=g.sun.w>0.;
  let norm=normalize(cross(dpdy(v.p),dpdx(v.p)));
@@ -58,11 +84,12 @@ fn grade(c:vec3f)->vec3f{
  let l=g.sun.xyz; let bg=vec3f(.7,.8,.93);
  let ht=max(.01,item.attrs.y);
  let aa=1.-smoothstep(.2,1.1,fwidth(v.local.z/ht));
+ let pxw=max(fwidth(v.p.x),max(fwidth(v.p.y),fwidth(v.p.z)));
  if(g.weather.w>.5){
   let P=v.p+g.origin.xyz;
   let uv=vec2f(select(P.x,P.y,abs(n.x)>.7),-P.z);
   var c=item.paint.rgb;
-  if(kind==6.||kind==16.){c=textureSampleLevel(facade,smp,uv/vec2f(1.73,1.15),0,2.).rgb*1.28;}
+  if(kind==6.||kind==16.){c=brickTex(uv,pxw,select(0.,.42,kind==16.))*1.2;}
   if(kind==7.){c=textureSampleLevel(facade,smp,vec2f(select(P.x,P.y,abs(n.x)>abs(n.y))*.21,-P.z*1.35),1,2.).rgb*.57;}
   if(kind==3.){return item.paint;}
   return vec4f(grade(c*(.63+.37*max(0.,dot(n,l)))),item.paint.a);
@@ -88,12 +115,8 @@ fn grade(c:vec3f)->vec3f{
   let aoTrim=1.-.19*exp(-abs(P.z-.04)*2.1);
   let diffuse=(.63+.09*n.z+mix(.48,.15,g.weather.x)*diff*ao)*aoTrim;
   if(kind==6.||kind==16.){
-   let tex=textureSampleLevel(facade,smp,uv/vec2f(1.73,1.15),0,lod).rgb;
-   let grey=dot(tex,vec3f(.33));
-   let brick=mix(tex*vec3f(1.31,1.03,1.),vec3f(.71,.63,.54),.16);
-   let wash=smoothstep(.295,.534,grey);
-   col=(brick+.36*smoothstep(.34,.59,grey))*diffuse;
-   if(kind==16.){col=mix(brick,vec3f(.91,.859,.791),wash*.85)*(.8+.18*diff*ao);}
+   let bt=brickTex(uv,pxw,select(0.,.42,kind==16.));
+   col=bt*1.22*select(diffuse,.8+.18*diff*ao,kind==16.);
   }
   if(kind==17.){
    col=paint*(.79+.14*diff*ao+.073*n.z);

@@ -29,4 +29,4 @@ Run `npm test`. For the full-size import test set FALCON_STL to the path of the 
 
 The original binary has SHA-256 2f10854eaaf3854d6ddaf31aeacb1feef88f8ab72c5e2fe4737e8bfe32d3c13b. The browser streams the hash for matching-size files and loads the premeasured bundle only on a complete match. To regenerate it, run `node tools/pack.js /path/to/kit.stl`. Each part's mass properties are computed before mesh simplification. Resaved or edited models receive generic analysis. The source archive includes the derived sample and the original Blender capuchin rig. The uploaded raw mesh, video and reference photographs are excluded.
 
-See public/validation.txt and public/credits.txt for limits and provenance. The house, representative orchard and aerial texture are location-specific. Review before sharing the project publicly.
+See public/validation.txt and public/credits.txt for limits and provenance.

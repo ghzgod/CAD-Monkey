@@ -6,7 +6,7 @@
 // (equirectangular tangent plane at the origin, WGS84 metres per degree, +X east, +Y north), simplified and written as
 // decimetre integers. Polylines and rings are delta coded: [x0, y0, dx1, dy1, ...].
 //
-//   town.json = { v, lat0, lon0, r (half extent, m),
+//   town.json = { v, r (half extent, m),
 //     b: [ [ type, heightDm, roof, levels, ring ] ]          type 0 house 1 commercial 2 shed/industrial 3 civic 4 other
 //                                                            roof 0 default 1 hip 2 gable 3 flat 4 skillion
 //     h: [ [ class, widthDm, lanes, flags, line ] ]          class 0 primary 1 secondary 2 street 3 service 4 farm track 5 path 6 rural road
@@ -29,17 +29,19 @@ const here = path.dirname( fileURLToPath( import.meta.url ) );
 const root = path.resolve( here, '..' );
 const arg = ( k ) => { const i = process.argv.indexOf( k ); return i > 0 ? process.argv[ i + 1 ] : null; };
 
-export const LAT0 = 39, LON0 = 0;
+// site origin and bounding box live in tools/site.local.json (untracked, see .gitignore): { "lat0", "lon0", "bbox": [ W, E, S, N ] }
+const SITE = JSON.parse( fs.readFileSync( path.join( here, "site.local.json" ), "utf8" ) );
+export const LAT0 = SITE.lat0, LON0 = SITE.lon0;
 const HALF = 1150; // m: a little more than the 2100 m aerial reaches
 
 const phi = LAT0 * Math.PI / 180;
 export const M_LAT = 111132.954 - 559.822 * Math.cos( 2 * phi ) + 1.175 * Math.cos( 4 * phi );
 export const M_LON = 111412.84 * Math.cos( phi ) - 93.5 * Math.cos( 3 * phi ) + 0.118 * Math.cos( 5 * phi );
-// Registration. OSM's the county road centreline crosses x = 0 at y = -45.0 m, the z19 aerial, the rendered ground and the
+// Registration. OSM's county-road centreline crosses x = 0 at y = -45.0 m, the z19 aerial, the rendered ground and the
 // yard's own road all put it at about -43 m (+2.0 north). The z17 aerial's road edges sit about 2 m west of OSM's.
 // The whole map is moved by this shift so the town meets the yard's asphalt and the aerial.
 export const SHIFT = [ - 2.0, 2.0 ];
-const YARD_ROAD_Y = - 43.0; // the yard's painted the county road runs straight along this line (a ground decal)
+const YARD_ROAD_Y = - 43.0; // the yard's painted road runs straight along this line (a ground decal)
 const CLIP = HALF + 60;
 export const project = ( lat, lon ) => [ ( lon - LON0 ) * M_LON + SHIFT[ 0 ], ( lat - LAT0 ) * M_LAT + SHIFT[ 1 ] ];
 
@@ -288,7 +290,7 @@ function landKind( t ) {
 // ---------------------------------------------------------------- build
 
 const raw = await getRaw();
-const town = { v: 1, lat0: LAT0, lon0: LON0, r: HALF, b: [], h: [], r2: [], l: [], t: [], w: [] };
+const town = { v: 1, r: HALF, b: [], h: [], r2: [], l: [], t: [], w: [] };
 const counts = { buildings: 0, droppedYard: 0, highways: 0, rail: 0, landuse: 0, trees: 0, water: 0 };
 
 for ( const el of raw.elements ) {
@@ -339,7 +341,7 @@ for ( const el of raw.elements ) {
 		const lanes = Math.round( num( tags.lanes ) );
 		const w = num( tags.width ) || ( lanes ? Math.max( lanes * 3.4, H_WIDTH[ cls ] * ( cls > 1 ? 1 : 0.9 ) ) : H_WIDTH[ cls ] );
 		let line = el.geometry.map( ( g ) => project( g.lat, g.lon ) );
-		// the way that carries the county road past the yard is laid on the yard's painted road
+		// the way that carries the road past the yard is laid on the yard's painted road
 		const nearYard = line.some( ( p, i ) => i && Math.abs( p[ 1 ] - YARD_ROAD_Y ) < 6 && Math.abs( line[ i - 1 ][ 1 ] - YARD_ROAD_Y ) < 6 && Math.min( Math.abs( p[ 0 ] ), Math.abs( line[ i - 1 ][ 0 ] ) ) < 700 );
 		if ( nearYard && cls >= 2 && line.length >= 2 ) {
 
@@ -408,7 +410,7 @@ if ( fs.existsSync( z17 ) && fs.existsSync( py ) ) {
 		return pts;
 
 	} );
-	const r = spawnSync( 'python3', [ '-I', py, z17, String( LAT0 - SHIFT[ 1 ] / M_LAT ), String( LON0 - SHIFT[ 0 ] / M_LON ), String( M_LAT ), String( M_LON ) ], { input: JSON.stringify( { rings, scan: true } ), encoding: 'utf8', maxBuffer: 1 << 26 } );
+	const r = spawnSync( 'python3', [ '-I', py, z17, String( LAT0 - SHIFT[ 1 ] / M_LAT ), String( LON0 - SHIFT[ 0 ] / M_LON ), String( M_LAT ), String( M_LON ), JSON.stringify( SITE.bbox ) ], { input: JSON.stringify( { rings, scan: true } ), encoding: 'utf8', maxBuffer: 1 << 26 } );
 	if ( r.status === 0 ) {
 
 		const res = JSON.parse( r.stdout );
@@ -432,7 +434,7 @@ if ( fs.existsSync( z17 ) && fs.existsSync( py ) ) {
 	town.b = keep;
 }
 
-const out = { v: town.v, lat0: town.lat0, lon0: town.lon0, r: town.r, b: town.b, h: town.h, r2: town.r2, l: town.l, o: town.o || [], t: town.t, w: town.w };
+const out = { v: town.v, r: town.r, b: town.b, h: town.h, r2: town.r2, l: town.l, o: town.o || [], t: town.t, w: town.w };
 const file = path.join( root, 'public/town.json' );
 fs.writeFileSync( file, JSON.stringify( out ) );
 console.log( counts, ( fs.statSync( file ).size / 1024 ).toFixed( 0 ) + ' KB', file );

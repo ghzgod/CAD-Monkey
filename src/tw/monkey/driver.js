@@ -224,6 +224,15 @@ class MonkeyDriver {
 
 		}
 
+		// everything solid within reach of the tail ( walls, posts, pillars, trunks ): the tail keeps out of all of it
+		if ( state.near ) for ( const n of state.near ) {
+
+			const y0 = gy + n.z0, y1 = gy + n.top;
+			if ( n.x0 !== undefined ) S.push( { t: 'box', lo: [ n.x0, y0, - n.y1 ], hi: [ n.x1, y1, - n.y0 ] } );
+			else S.push( { t: 'cap', a: [ n.x, y0, - n.y ], b: [ n.x, y1, - n.y ], r: n.r } );
+
+		}
+
 		mk.tailSolids = S;
 		if ( state.elev && this.mode === 'ground' ) mk.tailGround = mk.root.position.y;
 
@@ -298,11 +307,11 @@ class MonkeyDriver {
 			const sx = Math.sin( yaw ) * 0.15, sz = Math.cos( yaw ) * 0.15;
 			const slope = this.slopeOf( state, world, yaw, gy )
 				?? MathUtils.clamp( Math.atan2( this.terrain( world.x + sx, world.z + sz ) - this.terrain( world.x - sx, world.z - sz ), 0.3 ), - 0.5, 0.5 );
-			mk.lean( dt, MathUtils.clamp( 0.4 * Math.atan( v * this.omega / 9.81 ), - 0.2, 0.2 ), slope );
+			mk.lean( dt, MathUtils.clamp( 0.4 * Math.atan( v * this.omega / 9.81 ), - 0.2, 0.2 ), slope, this.rollOf( state, world, yaw ) );
 
 		} else {
 
-			mk.lean( dt, 0, this.slopeOf( state, world, yaw, gy ) ?? 0 );
+			mk.lean( dt, 0, this.slopeOf( state, world, yaw, gy ) ?? 0, this.rollOf( state, world, yaw ) );
 			if ( pose !== this.pose || mk._loco.on ) this.enter( pose );
 			if ( pose === 'flinch' ) this.keepOnce( 'startle' );
 			this.looking = pose === 'look' || pose === 'hop';
@@ -318,6 +327,21 @@ class MonkeyDriver {
 		const seat = pose === 'sit' || pose === 'look';
 		mk.stance = ! moving && ( pose === 'idle' || seat ) ? 1 : 0;
 		mk.stanceKind = seat ? 'sit' : 'stand';
+
+	}
+
+	// the body rolls with the surface across his flanks: one probe a paw's width either side, so a tilted panel or a cambered
+	// roof tips him to match, and the body is lifted until the highest of the four paw probes is under him ( nothing sinks in )
+	rollOf( state, world, yaw ) {
+
+		const mk = this.monkey;
+		if ( ! mk.surfaceAt ) return 0;
+		const lx = Math.cos( yaw ) * 0.09, lz = - Math.sin( yaw ) * 0.09, fx = Math.sin( yaw ) * 0.16, fz = Math.cos( yaw ) * 0.16;
+		const hL = mk.surfaceAt( world.x + lx, world.z + lz ), hR = mk.surfaceAt( world.x - lx, world.z - lz );
+		const hF = mk.surfaceAt( world.x + fx, world.z + fz ), hB = mk.surfaceAt( world.x - fx, world.z - fz );
+		const top = Math.max( hL, hR, hF, hB ), mid = ( hL + hR + hF + hB ) / 4;
+		mk.root.position.y += MathUtils.clamp( top - mid, 0, 0.14 ) * 0.9;
+		return MathUtils.clamp( Math.atan2( hL - hR, 0.18 ), - 0.5, 0.5 );
 
 	}
 
@@ -354,19 +378,26 @@ class MonkeyDriver {
 		const takeoff = t < 0.12, rising = ( state.vz || 0 ) > 0.3;
 		// limb targets in the root's frame ( x to his left, y up, z forward )
 		let hand, foot, w;
-		if ( takeoff ) { hand = [ 0.075, 0.16, 0.34 ]; foot = [ 0.06, - 0.01, - 0.2 ]; w = 0.8; } else if ( rising ) { hand = [ 0.07, 0.12, 0.3 ]; foot = [ 0.07, 0.1, 0.0 ]; w = 0.7; } else { hand = [ 0.07, 0.08 - 0.22 * down, 0.5 ]; foot = [ 0.06, 0.04, - 0.1 ]; w = 0.85; }
+		if ( takeoff ) { hand = [ 0.075, 0.16, 0.34 ]; foot = [ 0.06, - 0.01, - 0.2 ]; w = 0.8; } else if ( rising ) { hand = [ 0.07, 0.12, 0.3 ]; foot = [ 0.07, 0.1, 0.0 ]; w = 0.7; } else { hand = [ 0.07, 0.1 - 0.12 * down, 0.4 ]; foot = [ 0.06, 0.04, - 0.1 ]; w = 0.75; }
+		// the targets glide from one phase to the next instead of snapping with the vertical speed, so the arms reach down
+		// toward the ground in one smooth motion and are already easing out when his paws touch
+		const L = this._legS || ( this._legS = { hand: hand.slice(), foot: foot.slice(), w } );
+		const k = 1 - Math.exp( - dt * 10 );
+		for ( let i = 0; i < 3; i ++ ) { L.hand[ i ] += ( hand[ i ] - L.hand[ i ] ) * k; L.foot[ i ] += ( foot[ i ] - L.foot[ i ] ) * k; }
+		L.w += ( w - L.w ) * k;
 		mk.root.updateMatrixWorld( true );
-		const put = ( k, v ) => mk.reach( k, mk.root.localToWorld( new Vector3( v[ 0 ], v[ 1 ], v[ 2 ] ) ), { goal: w, rate: 9 } );
-		put( 'handL', hand ); put( 'handR', [ - hand[ 0 ], hand[ 1 ], hand[ 2 ] ] );
-		put( 'footL', foot ); put( 'footR', [ - foot[ 0 ], foot[ 1 ], foot[ 2 ] ] );
+		const put = ( key, v ) => mk.reach( key, mk.root.localToWorld( new Vector3( v[ 0 ], v[ 1 ], v[ 2 ] ) ), { goal: L.w, rate: 9 } );
+		put( 'handL', L.hand ); put( 'handR', [ - L.hand[ 0 ], L.hand[ 1 ], L.hand[ 2 ] ] );
+		put( 'footL', L.foot ); put( 'footR', [ - L.foot[ 0 ], L.foot[ 1 ], L.foot[ 2 ] ] );
 
 	}
 
 	endLeap() {
 
 		const mk = this.monkey;
-		this.leaping = false; this.pitchS = undefined;
-		for ( const k of [ 'handL', 'handR', 'footL', 'footR' ] ) mk.letGo( k, 10 );
+		this.leaping = false; this.pitchS = undefined; this._legS = null;
+		for ( const k of [ 'handL', 'handR' ] ) mk.letGo( k, 4 );
+		for ( const k of [ 'footL', 'footR' ] ) mk.letGo( k, 6 );
 		mk.airborne = false;
 		this.pose = null;
 		// back into the run at the speed and phase he left it with: the gait layers fade in over the ramp
@@ -451,7 +482,9 @@ class MonkeyDriver {
 		const b = ease( p );
 		if ( ! this.climbStart ) {
 
-			this.climbStart = { pos: new Vector3( world.x, gy, world.z ), q: new Quaternion().setFromAxisAngle( UP, yawOf( state.heading ?? 0 ) ) };
+			// the foot of the climb is the spot he sets out from on the ground, also when he starts at the top and comes down
+			const cf = state.climbFrom ? toWorld( state.climbFrom, new Vector3() ) : null;
+			this.climbStart = { pos: cf ? new Vector3( cf.x, gy, cf.z ) : new Vector3( world.x, gy, world.z ), q: new Quaternion().setFromAxisAngle( UP, yawOf( state.heading ?? 0 ) ) };
 
 		}
 
@@ -464,19 +497,20 @@ class MonkeyDriver {
 			const rimPos = rim ? rim.clone() : gp.clone();
 			if ( ! this.rimQ ) this.rimQ = new Quaternion();
 			if ( P ) this.rimQ.setFromAxisAngle( UP, yawOf( P.az + Math.PI ) );
-			if ( p < 0.5 ) {
+			if ( p < 0.2 ) {
 
-				const u = ease( p / 0.5 );
+				// walks up to the plate rim and turns to face the tube: a step up onto the rim, no hop
+				const u = ease( p / 0.2 );
 				mk.root.position.lerpVectors( this.climbStart.pos, rimPos, u );
-				mk.root.position.y += Math.sin( Math.PI * u ) * 0.12;
+				mk.root.position.y += Math.sin( Math.PI * u ) * 0.03;
 				mk.root.quaternion.slerpQuaternions( this.climbStart.q, this.rimQ, Math.min( 1, u * 1.5 ) );
 
 			} else {
 
-				// first in against the tube at rim height, then up it ( the paws are set one after another as he goes )
-				const u = ( p - 0.5 ) / 0.5, uh = ease( u / 0.45 ), uv = ease( u );
+				// in against the tube at rim height, reaches up, then pulls up it hand over hand with the feet following
+				const u = ( p - 0.2 ) / 0.8, uh = ease( u / 0.3 ), uv = ease( Math.max( 0, ( u - 0.3 ) / 0.7 ) );
 				mk.root.position.lerpVectors( rimPos, gp, uh );
-				mk.root.position.y = rimPos.y + ( gp.y - rimPos.y ) * uv + Math.sin( Math.PI * uv ) * 0.03;
+				mk.root.position.y = rimPos.y + ( gp.y - rimPos.y ) * uv + Math.sin( Math.PI * uv ) * 0.02;
 				mk.root.quaternion.slerpQuaternions( this.rimQ, gq, Math.min( 1, uh * 1.1 ) );
 
 			}
@@ -494,7 +528,7 @@ class MonkeyDriver {
 
 		const ramp = ( a, c ) => ease( ( p - a ) / ( c - a ) );
 		if ( p >= 1 ) mk.gripLimbs( R, 1 );
-		else mk.gripLimbs( R, p < 0.5 ? 0 : 1, p * 5, 0.05 * ( 1 - p ), { footL: ramp( 0.58, 0.68 ), footR: ramp( 0.64, 0.74 ), handL: ramp( 0.7, 0.82 ), handR: ramp( 0.78, 0.9 ) } );
+		else mk.gripLimbs( R, 1, p * 7, 0.07 * Math.min( 1, ( p - 0.3 ) * 4 ) * ( 1 - p ), { handL: ramp( 0.26, 0.36 ), handR: ramp( 0.34, 0.44 ), footL: ramp( 0.46, 0.58 ), footR: ramp( 0.54, 0.66 ) } );
 		this.lastRoot = this.lastRoot || { pos: new Vector3(), q: new Quaternion() };
 		this.lastRoot.pos.copy( mk.root.position );
 		this.lastRoot.q.copy( mk.root.quaternion );

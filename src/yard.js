@@ -99,7 +99,8 @@ export function site(){
  hip(...roofs[3])
  // bronze aluminium sliders with light vertical blinds behind the glass: a wide one near the west end, a narrow one right of centre
  for(const [x,w] of [[-10.68,1.3],[-6.83,.9]])windowAt(x,3.82,4.75,w,1.1,0,12,'#3a3330','#3a3330')
- for(const y of [5.4,8.3,14.78])windowAt(-11.44,y,4.55,1.35,1.3,-PI/2)
+ // Upper west wall, as photo real53 shows it: a tall window each side of the chimney bay and a small high one toward the front
+ for(const [y,w,z,h] of [[5.4,1.35,4.55,1.3],[8.2,.95,4.75,.95],[10.3,1.1,3.95,1.75],[15.05,.85,3.95,1.75]])windowAt(-11.73,y,z,w,h,-PI/2,8,'#3a3330','#3a3330')
  for(const y of [4,13.8])windowAt(-11.8,y,1.23,1.64,1.24,-PI/2)
  for(const [x,y,z] of [[-11.36,11.9,7.59],[-3.63,6.7,8.13]]){
   cube(x,y,3.27,.91,.96,z-3.27,plaster)
@@ -126,21 +127,35 @@ export function site(){
  // Recessed entry (photos 59, 60): double raised-panel doors in natural stained wood and one white-framed sidelight to
  // the east, set back in the brick front; brick returns line the recess and a single porch light hangs on the east brick.
  {
-  const DY=.62,DX=-.64,DZ=.63,door='#a8693a',shadow='#6a4222',field='#b67a48'
+  const DY=.62,DX=-.42,DZ=.63,door='#a8693a',shadow='#6a4222',field='#b67a48',cas='#ecebe4'
   cube(1.185,.35,0,.81,.7,3.65,brick,6)
-  cube(-.405,DY+.04,DZ-.03,2.37,.06,2.42,trim)
-  for(const sign of [-1,1]){
-   const x=DX+.45*sign
-   cube(x,DY-.02,DZ,.88,.06,2.2,door,11)
-   for(const j of [-.2,.2])for(const [z,h] of [[.12,.7],[.9,.24],[1.22,.86]]){
-    cube(x+j,DY-.06,DZ+z,.34,.03,h,shadow,11)
-    cube(x+j,DY-.085,DZ+z+.035,.27,.03,h-.07,field,11)
-   }
-   line([DX+sign*.07,DY-.09,DZ+.98],[DX+sign*.07,DY-.09,DZ+1.14],.016,'#c9a45a')
+  // Square white casing flush between the brick returns (x -1.595 to .78): head, jambs and mullions share one front plane
+  const CY=.67,CT=.06,H=2.2
+  const bar=(x0,x1,z,h)=>cube((x0+x1)/2,CY,z,x1-x0,CT,h,cas,17)
+  bar(-1.595,.78,DZ+H,.1)
+  bar(-1.595,-1.515,DZ,H)
+  bar(-1.215,-1.135,DZ,H)
+  bar(.295,.375,DZ,H)
+  bar(.675,.78,DZ,H)
+  for(const [x0,x1] of [[-1.515,-1.215],[.375,.675]]){
+   const x=(x0+x1)/2
+   cube(x,CY,DZ,x1-x0,CT,.12,cas,17)
+   cube(x,CY,DZ+H-.12,x1-x0,CT,.12,cas,17)
+   cube(x-.1,CY,DZ+.12,.05,CT,H-.24,cas,17)
+   cube(x+.1,CY,DZ+.12,.05,CT,H-.24,cas,17)
+   cube(x,.655,DZ+.12,.15,.02,H-.24,glass,8)
   }
-  cube(DX,DY-.06,DZ,.02,.03,2.2,shadow)
-  cube(.52,DY-.02,DZ,.44,.07,2.26,'#ecebe4',17)
-  cube(.52,DY-.07,DZ+.08,.28,.03,2.08,glass,8)
+  for(const [x0,x1] of [[-1.135,-.42],[-.42,.295]]){
+   const x=(x0+x1)/2,w=x1-x0
+   cube(x,.7,DZ,w,.05,H,door,11)
+   for(const j of [-.17,.17])for(const [z,h] of [[.12,.7],[.9,.24],[1.22,.8]]){
+    cube(x+j,.665,DZ+z,.24,.03,h,shadow,11)
+    cube(x+j,.655,DZ+z+.035,.18,.02,h-.07,field,11)
+   }
+  }
+  cube(DX,.69,DZ,.02,.05,H,shadow)
+  for(const sign of [-1,1])line([DX+sign*.07,.645,DZ+.98],[DX+sign*.07,.645,DZ+1.14],.016,'#c9a45a')
+  cube((-1.595+.78)/2,.66,DZ,2.375,.08,.02,'#8a8a85',0)
   cube(DX,.1,DZ,1.3,.6,.012,'#3a3530')
   const X=1.0
   cube(X,-.06,2.2,.15,.13,.31,trim)
@@ -157,7 +172,7 @@ export function site(){
   draw(extrude([[3.2,-1.0],[-.8,-1.0],[-.8,-1.75],[3.2,-1.75]],0,.21),T(),conc,14)
   draw(smoothLathe([[0,0,1],[.13,0,1],[.09,.08],[.075,.36],[.1,.42],[.27,.47],[.29,.52,1],[0,.52,1]],28),T(-2.0,-.6,.42),'#a7a399',14)
   draw(smoothLathe([[0,.5,1],[.24,.5,1],[0,.5,1]],20),T(-2.0,-.6,.42),'#6f7a7c',21)
-  pot(-.3,-.62,.42,1.1,'#a85a3e','#4f7a3a',60)
+  pot(-1.45,-.35,.42,1.1,'#a85a3e','#4f7a3a',60)
   pot(2.45,-.35,.42,1.05,'#ece6d6','#4f7a3a',60,['#f4efe6','#fffaf0'])
   // Birdhouse on its post at the sidelight
   const BX=.62,BY=-.28,BZ=.63
@@ -244,10 +259,30 @@ export function site(){
  for(const [x,y,c] of [[16.77,11.66,white],[17.038,12.181,'#ba7455'],[16.82,13.239,'#985440'],[17.002,14.92,white],[16.62,15.44,'#a45e37']]){
   pot(x,y,.197,1,c===white?'#ece6d6':c,'#486a3a',50,rnd()<.5?['#e86d8d','#f2c1cf']:null)
  }
+ // the big privet against the house's north-east corner, rooted in the corner bed (photo real58)
  for(let j=0;j<16;j++)oval(14.469+rnd()*.888,17.432+rnd()*.55,.37+rnd()*1.374,.433,.378,.663,'#2e492b')
- // Side service door, timber steps, utility cabinet and clothes line
- cube(-11.79,8.75,.59,.1,1.12,2.36,'#ded9bf')
- windowAt(-11.51,8.75,1.58,.78,1.11,-PI/2,8)
+ // Laundry door on the west wall (real53): painted white door with one tall lite, white casing, brass knob and deadbolt,
+ // threshold, and a timber landing flush with the sill at the top of the steps
+ {
+  const X=-11.75,Y=8.75,z0=.62,h=2.1,cas='#ecebe4',leaf='#e6e2d3'
+  cube(X-.025,Y,z0-.01,.05,1.08,.02,'#8a8a85',0)
+  cube(X-.025,Y-.495,z0,.05,.09,h+.1,cas,17)
+  cube(X-.025,Y+.495,z0,.05,.09,h+.1,cas,17)
+  cube(X-.025,Y,z0+h,.05,1.08,.1,cas,17)
+  cube(X-.0225,Y,z0,.045,.9,h,leaf,17)
+  cube(X-.04,Y,z0+.14,.02,.66,.62,'#d9d5c5',17)
+  const gy=.23
+  cube(X-.039,Y-gy-.03,1.1,.04,.06,1.29,cas,17)
+  cube(X-.039,Y+gy+.03,1.1,.04,.06,1.29,cas,17)
+  cube(X-.039,Y,1.1,.04,.46,.06,cas,17)
+  cube(X-.039,Y,2.33,.04,.46,.06,cas,17)
+  cube(X-.03,Y,1.16,.02,.46,1.17,glass,8)
+  const kz=1.42
+  cube(X-.047,Y-.34,kz-.09,.014,.05,.3,'#a8925a',0)
+  draw(lowBall,T(X-.063,Y-.34,kz).multiply(S(.03,.03,.03)),'#c2a867',0)
+  draw(lowBall,T(X-.056,Y-.34,kz+.2).multiply(S(.026,.026,.026)),'#c2a867',0)
+  cube(-11.9,Y,0,.3,1.39,.61,wood)
+ }
  for(let i=0;i<4;i++)cube(-11.57-i*.294,8.75,0,.305,1.39,.61-i*.152,wood)
  for(let dir of [-1,1]){
   const y=8.75+dir*.68
@@ -284,15 +319,22 @@ export function site(){
   if(x<-4)windowAt(x,16.76,4.12,1.65,1.86,PI)
  }
  windowAt(-10.1,16.76,4.12,1.65,1.86,PI)
- // Hinged glass exterior door under the balcony, built like the kitchen French door: dark-brown stiles and rails, handles
+ // Plain stucco wall with a window where the photos show no door (p14, p15, real46)
+ windowAt(-10.1,17.04,1.0,1.65,1.3,PI,12)
+ // Covered jacuzzi alcove east of the balcony pillar (p04 to p07, p13 to p15): stucco side walls under the porch soffit,
+ // a bronze slider in the west wall, a dark-framed window in the back wall above a cedar-skirted tub with a brown cover
  {
-  const dx=-10.1,w=1.6,h=2.24,z0=.23,y=17.04,door='#2e1f17'
-  cube(dx,y-.01,z0-.085,w+.18,.1,h+.17,door,0)
-  windowAt(dx,y,z0,w,h,PI,8)
-  for(const sx of [-.76,-.38,0,.38,.76])cube(dx+sx,y+.045,z0,sx===0?.09:.07,.05,h,door,0)
-  for(const z of [z0,z0+h-.08])cube(dx,y+.045,z,w,.05,.08,door,0)
-  cube(dx,y+.045,z0+.681,w,.05,.07,door,0)
-  for(const sx of [-.1,.1])cube(dx+sx,y+.08,z0+.83,.025,.03,.2,'#6d5a3f',0)
+  const ax0=-3.49,ax1=-1.05,cx=(ax0+ax1)/2,top=3.4
+  cube(cx,18.05,0,ax1-ax0,2.1,.035,'#b4b0a6',14)
+  cube(ax0-.06,18.075,0,.12,2.07,top,plaster,10)
+  cube(ax1+.06,17.79,0,.12,1.5,top,plaster,10)
+  cube(-.99,19.12,0,.34,.34,top,brick,6)
+  windowAt(-3.5,18.45,.2,1.3,2.15,PI/2,8,'#3a3330','#3a3330')
+  windowAt(-2.75,17.04,1.2,1.2,1.35,PI,8,'#3a3330','#3a3330')
+  const tx=-2.35,ty=17.9
+  cube(tx,ty,.035,2.1,1.6,.74,'#9a5a30',11)
+  cube(tx,ty,.775,2.16,1.66,.12,'#7d4a30',0)
+  cube(tx,ty,.895,1.96,1.46,.02,'#704228',0)
  }
  // Rear veranda, viewed facing south. The east portion is raised above
  // the garden path. The cream guardrail follows the stairs beside the pier.
@@ -301,8 +343,11 @@ export function site(){
  const solidOval=(x,y,z,a,b,c,color)=>draw(lowBall,T(x,y,z).multiply(S(a,b,c)),color)
  const deckZ=.675,pathZ=.034
  cube(2.04,18.3,0,29.03,2.65,.18,stone)
- cube(8.99,18.26,0,14.67,2.67,deckZ,'#9d9a92',0)
+ // the raised walk (the wheelchair ramp's landing) ends at the corner bed: the bed's block wall and shrubs sit beside it, never on it (photo real58)
+ cube(7.68,18.26,0,12.05,2.67,deckZ,'#9d9a92',0)
  for(let i=0;i<19;i++)cube(-11.5+1.5*i,20.7,0,1.48,2.2,pathZ,'#b9b5ad',0)
+ // the back walk turns the house's east corner onto the patio slab and hands over to the shed walk
+ cube(18.05,20.1,0,3.7,3.4,pathZ,'#b9b5ad',0)
  hip(6.54,16.52,3.76,19.93,6.86,1.2)
  // Porch roof carried over the whole deck on four square brick pillars: stucco beam, brown fascia and gutter, flat stucco soffit
  const pillars=[-3.61,4.52,10.87,15.87],bx0=pillars[0]-.1,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
@@ -314,7 +359,7 @@ export function site(){
  for(const x of pillars)cube(x,19.405,0,.45,.45,3.2,'#d6bda3',16)
  cube(16.145,19.5,.03,.09,.09,3.6,'#4a3426',0)
  // Broom-finish slab on the deck, covered barbecue and a white propane tank
- cube(8.99,18.26,deckZ-.012,14.67,2.67,.012,'#aaa69d',14)
+ cube(7.68,18.26,deckZ-.012,12.05,2.67,.012,'#aaa69d',14)
  cube(6.7,18.55,deckZ,.55,.5,.5,'#222426',0)
  draw(rod,T(6.7,18.55,deckZ+.5).multiply(ry(PI/2)).multiply(S(.3,.3,.62)).multiply(T(0,0,-.5)),'#1c1d1f',0)
  draw(lowBall,T(6.7,18.55,deckZ+.52).multiply(S(.34,.3,.2)),'#1c1d1f',0)
@@ -368,7 +413,9 @@ export function site(){
   pipe([x,y,top+.033],[x2,y,top+.033],.027)
  }
  balusters(4.73,10.65,19.511,deckZ+.04,1.628)
- balusters(11.02,15.65,19.51,deckZ+.04,1.628)
+ balusters(11.02,13.62,19.51,deckZ+.04,1.628)
+ for(let y=17.1;y<19.5;y+=.12)cube(13.66,y,deckZ+.04,.023,.022,1.588,railIvory)
+ cube(13.66,18.3,1.628,.05,2.4,.043,railIvory)
  balusters(1.7,2.46,19.51,deckZ+.04,1.628)
  for(let i=0;i<4;i++)cube(3.37,19.727+i*.29,0,1.78,.313,deckZ-.154*i,stone)
  for(const x of [2.474,4.245]){
@@ -416,7 +463,7 @@ export function site(){
  // White woven basket with pink and red flowers
  pot(.14,18.5,.18,1.35,'#f1ece0','#4f7a3a',50,['#e86d8d','#c8283c','#f2a1b8'])
  for(let i=0;i<16;i++){const an=rnd()*TAU,rr=rnd()*.3;flower(.14+cos(an)*rr,18.5+sin(an)*rr,.18+.46+rnd()*.12,.04,['#e86d8d','#c8283c','#f2a1b8'][i%3])}
- for(const x of [-1.76,.94]){
+ for(const x of [.94]){ // the west grill stood inside the jacuzzi alcove, so only the east one remains
   for(const d of [-.54,.54])cube(x+d,18.36,.18,.069,.57,.72,trim)
   cube(x,18.36,.91,1.38,.74,.1,trim)
   solidOval(x,18.36,1.05,.68,.4,.32,'#3b3c3a')
@@ -448,6 +495,15 @@ export function site(){
   for(const [u,z,col,s] of [[.35,1.25,'#a85d3d',.42],[.95,1.1,'#7f8b85',.34],[1.5,1.2,'#b96b4a',.4],[.6,.65,'#d6cdb4',.36]]){
    pipe([lx-.03,ly+u,lz+z+.1],[lx-.12,ly+u,lz+z+.05],.008,metal)
    draw(potG,T(lx-.2,ly+u,lz+z-.1).multiply(S(s,s,s)),col,21)
+  }
+  // cream panel door on the west face, north of the lattice (photo p22), white casing, brass knob, a concrete stoop where the walk ends
+  {
+   const dy=y1-1.4,dw=.9,dh=2.02
+   cube(x0-.035,dy,.12,.05,dw+.16,dh+.08,white,17)
+   cube(x0-.06,dy,.13,.04,dw,dh,'#e6dfc8',17)
+   for(const [z,h] of [[.3,.75],[1.2,.8]])for(const q of [-1,1])cube(x0-.085,dy+q*.22,.13+z,.012,.32,h,'#d9d1b8',17)
+   draw(lowBall,T(x0-.11,dy+.33,1.05).multiply(S(.03,.03,.03)),'#b08a3e',0)
+   cube(x0-.45,dy,0,.8,1.2,.1,'#a9a59c',14)
   }
   // white urns at the base
   for(const [x,y,s] of [[x0-.42,y0+.3,1.15],[x0-.4,y0+1.05,1.0]])draw(potG,T(x,y,0).multiply(S(s,s,s)),'#ece8dc',21)
@@ -593,7 +649,7 @@ export function site(){
   cube(bx,by-.16,.8,.2,.02,.12,'#6f7376',0)
   line([bx,by,.55],[bx,by,0],.03,'#6b6f72')
  }
- // Rural letter box on the county road
+ // Rural letter box by the road
  cube(-11.47,-38.37,0,.115,.115,1.16,'#3d6056')
  cube(-11.47,-38.38,1.15,.23,.49,.19,'#b1b8b2')
  line([-11.47,-38.63,1.34],[-11.47,-38.14,1.34],.117,'#b1b8b2')
@@ -628,13 +684,28 @@ export function site(){
   const x=3.45+i*.29
   oval(x,-.56,.35,.47,.54,.42+rnd()*.27,i%2?'#576024':'#6d792a')
  }
- // all yard and orchard trees are drawn by the field's own vegetation; only their placement lives here
+ // orchard trees are drawn by the field's card vegetation; only their placement lives here
  for(const bl of orchardBlocks){
   const [x0,x1,y0,y1]=bl.bounds
   for(let i=Math.ceil((x0-bl.x0)/bl.sx);bl.x0+i*bl.sx<x1;i++)for(let j=Math.ceil((y0-bl.y0)/bl.sy);bl.y0+j*bl.sy<y1;j++){
    const x=bl.x0+i*bl.sx,y=bl.y0+j*bl.sy
    if(x<=x0||y<=y0||bl.holes.some(h=>inBox(x,y,h)))continue
    orchard.push([x,y,rnd(),bl.kind])
+  }
+ }
+ // Yard trees: a real tapered trunk under the photographic crown card (surface.js treeRecords). The card is cut away
+ // below the crown base, so the bark the monkey climbs and collides with is solid; the trunk stops just inside the crown
+ // (a flat card cannot hide a cylinder that runs through it)
+ {
+  const trunkG=smoothLathe([[0,0,1],[1,0,1],[.93,.06],[.74,.35],[.55,.75],[.42,1,1],[0,1,1]],14)
+  const bark={spruce:'#4a3a2e',cypress:'#4f3f31',elm:'#5a4c40',oak:'#544536',magnolia:'#6b665c',birch:'#e9e5db'}
+  for(const t of trees){
+   const {x,y,trunk:r,crownBase:cb}=t,sp=t.sp||'oak',top=cb+.2
+   draw(trunkG,T(x,y,0).multiply(S(r,r,top)),bark[sp],sp==='birch'?17:0)
+   if(sp==='birch')for(let j=0;j<8;j++){
+    const a=rnd()*TAU,z=.3+rnd()*(top-.5),rr=r*(1-.3*z/top)
+    draw(block,T(x+cos(a)*rr,y+sin(a)*rr,z).multiply(R(a)).multiply(S(.012,r*.9,.025)),'#2b2824',0)
+   }
   }
  }
  fixed.sort((a,b)=>a.p.length-b.p.length)
@@ -645,6 +716,6 @@ export function site(){
   const list=fixed.filter(o=>visible(o.matrix.elements[12],o.matrix.elements[13],6)).map(o=>({...o,matrix:shift.clone().multiply(o.matrix)}))
   return list
  }
- visibleList.trees={trees,firs,orchard,birches:[]}
+ visibleList.trees={trees,firs:[],orchard,birches:[]}
  return visibleList
 }

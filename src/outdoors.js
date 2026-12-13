@@ -2,6 +2,7 @@ import {Matrix4,Quaternion,Vector3 as V} from './vendor/tidewater/engine/math/in
 import {T,S,R,rx,ry,align,block,rod,ball,assembly} from './renderer.js'
 import {tube,lathe,loft} from './shapes.js'
 import {site,yard} from './yard.js'
+import {stillYard} from './yard_still.js'
 import {createPet} from './pet.js'
 import {harness} from './tw/monkey/harness.js'
 const {sin,cos,hypot,PI,min,max,atan2,abs,sign,sqrt}=Math
@@ -41,11 +42,13 @@ export function platform(r,s){
 }
 export function outdoors(state){
  const siteObjects=site()
+ const yardList=stillYard(siteObjects,T)
  const pet=createPet()
  let touchAt=-1,touchBase=null,monkey=[-.6,0,0],previous=0
- const {s,model,r}=state
+ const {s,model}=state
  const scene=function({eye,dir,pad,origin,time,phase,a,f,t,settle=0,walking,quick=false,place,elapsed,cam,valid}){
-  let list=eye[2]<140?siteObjects(eye,origin,dir,quick):[]
+  const r=state.r // read each frame so a motor change in the field shows at once
+  let list=eye[2]<140?yardList(eye,origin,dir,quick):[]
   const o=minus(pad,origin),root=T(...o)
   const draw=(p,matrix,color,kind=0,alpha=1)=>list.push({p,matrix,color,kind,alpha})
   const line=(u,v,d,c,kind=0)=>draw(rod,align(u,v,d),c,kind)

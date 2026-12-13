@@ -215,12 +215,15 @@ export class MeshRenderer {
 	// cached _layout(): per geometry and material, checked against the attribute objects it used
 	_cachedLayout( object, geometry, material ) {
 
-		let byMat = _layouts.get( geometry );
-		if ( ! byMat ) _layouts.set( geometry, byMat = new Map() );
 		const inst = object.isInstancedMesh ? ( object.instanceColor ? 2 : 1 ) : 0;
+		// instanced meshes that share a geometry (one per kind and alpha) each hold their own instance buffer, so
+		// each gets its own cache slot instead of evicting its siblings' every frame
+		const holder = inst ? object.instanceMatrix : geometry;
+		let byMat = _layouts.get( holder );
+		if ( ! byMat ) _layouts.set( holder, byMat = new Map() );
 		const mkey = inst ? material.id + ':' + inst : material.id;
 		let e = byMat.get( mkey );
-		if ( e && e.version === material.version && e.attrsVersion === geometry.attributesVersion && ( ! inst || e.instanceMatrix === object.instanceMatrix ) ) {
+		if ( e && e.geometry === geometry && e.version === material.version && e.attrsVersion === geometry.attributesVersion && ( ! inst || e.instanceMatrix === object.instanceMatrix ) ) {
 
 			const refs = e.refs, names = e.names, attrs = geometry.attributes;
 			let ok = true;
@@ -237,7 +240,7 @@ export class MeshRenderer {
 
 		const vl = this._layout( object, geometry, material );
 		const names = vl.layout.filter( ( l ) => ! l.name.startsWith( 'instance' ) ).map( ( l ) => l.name );
-		e = { version: material.version, attrsVersion: geometry.attributesVersion, instanceMatrix: object.instanceMatrix, names, refs: names.map( ( n ) => geometry.attributes[ n ] ), vl };
+		e = { geometry, version: material.version, attrsVersion: geometry.attributesVersion, instanceMatrix: object.instanceMatrix, names, refs: names.map( ( n ) => geometry.attributes[ n ] ), vl };
 		vl.pipelines = new Map();
 		byMat.set( mkey, e );
 		return vl;

@@ -102,7 +102,7 @@ class TwField {
 		this.rain = new Rain( this );
 		this.items = new Items( scene, await facadeP );
 		this.town = await createTown( this );
-		if ( townInfo.loaded ) this.terrain.startImagery( { lat0: townInfo.lat0, lon0: townInfo.lon0 } );
+		if ( townInfo.loaded ) this.terrain.startImagery();
 		this.monkey = await createMonkey( this, { base: ( import.meta.env && import.meta.env.BASE_URL ) || './' } );
 
 		this.underwater = new Underwater( { depthTexture: this.sceneRenderer.sceneRT.depthTexture, maskTexture: this.sceneRenderer.waterMaskTexture } );
@@ -129,7 +129,9 @@ class TwField {
 			walnut: { conifer: false, species: [ 'hackberry', 'hackberry_b', 'bur_oak' ] },
 			stone: { conifer: false, species: [ 'hackberry_b', 'osage_orange' ] },
 		};
-		if ( t.trees ) for ( const k of t.trees ) out.push( { x: k.x, y: 0, z: - k.y, h: k.h, w: k.crown * 2, ...( kinds[ k.kind ] || kinds.shade ) } );
+		// yard trees by species; cut drops the photo's own trunk below the crown, where the climbable mesh trunk stands
+		const species = { spruce: [ 'cedar_b' ], cypress: [ 'cedar_b' ], oak: [ 'bur_oak', 'bur_oak_b' ], elm: [ 'siberian_elm', 'hackberry' ], magnolia: [ 'osage_orange' ], birch: [ 'cottonwood' ] };
+		if ( t.trees ) for ( const k of t.trees ) out.push( { x: k.x, y: 0, z: - k.y, h: k.h, w: k.crown * 2, ...( kinds[ k.kind ] || kinds.shade ), ...( species[ k.sp ] ? { species: species[ k.sp ], cut: k.crownBase * 0.85 } : {} ) } );
 		else for ( const [ x, y ] of t.firs || [] ) out.push( { x, y: 0, z: - y, h: 9, w: 5.5, conifer: true } );
 		const dims = { walnut: [ 9, 5.6 ], stone: [ 4.6, 3.8 ] };
 		for ( const [ x, y, r, kind ] of t.orchard || [] ) {

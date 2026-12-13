@@ -23,6 +23,9 @@ import { Pack } from './Pack.js';
 export const CLIPS = [ 'idle', 'run', 'walk', 'gallop', 'crouch-work', 'key-turn', 'press-button', 'cheer', 'climb-on', 'grip-ride', 'jump-off', 'freefall-tumble', 'canopy-hang', 'steer', 'land-roll', 'forage', 'sit-look', 'scratch', 'stand-tall', 'startle' ];
 
 export const GRIP = { chestY: 0.63, bodyZ: 0.09, handUp: 0.15, footDown: 0.36 }; // the clinging body relative to the group origin
+// where the left wrist sits on the helmet shell ( helmet frame, the right is mirrored ) and how the fingers lie along it: the
+// palm on the side of the shell, the fingers curling up and over the curve so the tips touch it too
+export const HOLD = { x: 0.1, y: 0.05, z: 0.0, lean: 0.55, fwd: 0.2 };
 export const HANG_Y = 0.76; // group origin below the handle in canopy-hang
 // Measured in Blender from the keyed clips (the glTF animation extras carry them); the fallback if the file has none.
 // speed = stride / cycle: the root-space speed of a planted foot.
@@ -35,7 +38,7 @@ const LOOK_YAW = 70 * D2R, LOOK_PITCH = 75 * D2R;
 // direction of each tail segment above the horizontal, toward his back ( radians ): the base lifts, the rest arcs back and down
 const TAIL_REST = [ 0.3, 0.02, - 0.4, - 0.8, - 1.1, - 1.3 ];
 const STANCE_DROP = 0.04, STANCE_PELVIS = 0.02; // m the body drops in the rest crouch, extra for the pelvis
-const _v1 = new Vector3(), _v2 = new Vector3(), _v3 = new Vector3(), _v4 = new Vector3(), _m1 = new Matrix4(), _m2 = new Matrix4(), _m3 = new Matrix4();
+const _bq = new Vector3(), _v1 = new Vector3(), _v2 = new Vector3(), _v3 = new Vector3(), _v4 = new Vector3(), _m1 = new Matrix4(), _m2 = new Matrix4(), _m3 = new Matrix4();
 
 export class Monkey {
 
@@ -335,12 +338,15 @@ export class Monkey {
 	}
 
 	// roll into a turn (eased) and pitch with the ground slope under him; 0 settles him upright
-	lean( dt, target, slope = 0 ) {
+	lean( dt, target, slope = 0, roll = 0 ) {
 
 		const loco = this._loco;
 		loco.lean += ( target - loco.lean ) * Math.min( 1, 8 * dt );
 		if ( Math.abs( loco.lean ) < 1e-4 && target === 0 ) loco.lean = 0;
-		this.model.group.rotation.z = - loco.lean;
+		// across-slope tilt: the uphill side of him rides higher, so both flanks sit on the surface
+		loco.roll = ( loco.roll || 0 ) + ( roll - ( loco.roll || 0 ) ) * Math.min( 1, 6 * dt );
+		if ( Math.abs( loco.roll ) < 1e-4 && roll === 0 ) loco.roll = 0;
+		this.model.group.rotation.z = - loco.lean + loco.roll;
 		loco.tilt += ( slope - loco.tilt ) * Math.min( 1, 6 * dt );
 		if ( Math.abs( loco.tilt ) < 1e-4 && slope === 0 ) loco.tilt = 0;
 		this.model.group.rotation.x = - loco.tilt;
@@ -513,6 +519,7 @@ export class Monkey {
 		for ( const s of S || [] ) {
 
 			if ( s.t === 'cap' ) L.push( { t: 'cap', a: pt( s.a ), b: pt( s.b ), r: s.r } );
+			else if ( s.t === 'box' ) L.push( { t: 'box', lo: new Vector3( ...s.lo ), hi: new Vector3( ...s.hi ), to: inv ? this._gi : null, from: inv ? this._gm : null } );
 			else if ( s.t === 'cyl' ) L.push( { t: 'cyl', a: pt( [ s.x, s.y0, s.z ] ), n: up.clone(), h: s.y1 - s.y0, R: s.R } );
 
 		}
@@ -526,7 +533,33 @@ export class Monkey {
 
 		for ( const s of list ) {
 
-			if ( s.t === 'plane' ) { const d = s.n.dot( p ) - s.d; if ( d < r ) p.addScaledVector( s.n, r - d ); } else if ( s.t === 'cap' ) {
+			if ( s.t === 'plane' ) { const d = s.n.dot( p ) - s.d; if ( d < r ) p.addScaledVector( s.n, r - d ); } else if ( s.t === 'box' ) {
+
+				// a sphere of radius r against an axis-aligned world box; when the chain is in model space the point goes there and back
+				const q = _bq.copy( p );
+				if ( s.from ) q.applyMatrix4( s.from );
+				if ( q.x > s.lo.x - r && q.x < s.hi.x + r && q.y > s.lo.y - r && q.y < s.hi.y + r && q.z > s.lo.z - r && q.z < s.hi.z + r ) {
+
+					_v2.set( MathUtils.clamp( q.x, s.lo.x, s.hi.x ), MathUtils.clamp( q.y, s.lo.y, s.hi.y ), MathUtils.clamp( q.z, s.lo.z, s.hi.z ) );
+					_v3.copy( q ).sub( _v2 );
+					const d = _v3.length();
+					if ( d > 1e-6 ) { if ( d < r ) q.copy( _v2 ).addScaledVector( _v3, r / d ); else continue; } else {
+
+						// inside: out through the nearest face
+						let bi = 0, bd = 1e9, sg = 1;
+						const lo = [ s.lo.x, s.lo.y, s.lo.z ], hi = [ s.hi.x, s.hi.y, s.hi.z ], qa = [ q.x, q.y, q.z ];
+						for ( let i = 0; i < 3; i ++ ) { if ( qa[ i ] - lo[ i ] < bd ) { bd = qa[ i ] - lo[ i ]; bi = i; sg = - 1; } if ( hi[ i ] - qa[ i ] < bd ) { bd = hi[ i ] - qa[ i ]; bi = i; sg = 1; } }
+						qa[ bi ] = sg < 0 ? lo[ bi ] - r : hi[ bi ] + r;
+						q.set( qa[ 0 ], qa[ 1 ], qa[ 2 ] );
+
+					}
+
+					if ( s.to ) q.applyMatrix4( s.to );
+					p.copy( q );
+
+				}
+
+			} else if ( s.t === 'cap' ) {
 
 				_v1.copy( s.b ).sub( s.a );
 				const l2 = _v1.lengthSq(), u = l2 > 1e-10 ? MathUtils.clamp( _v2.copy( p ).sub( s.a ).dot( _v1 ) / l2, 0, 1 ) : 0;
@@ -755,9 +788,9 @@ export class Monkey {
 		hv.has = true;
 		const { wl, wr } = hv;
 		const L = hv.tl || ( hv.tl = new Vector3() ), R = hv.tr || ( hv.tr = new Vector3() );
-		L.set( 0.118, 0.085, 0 ).applyMatrix4( hv.m ); R.set( - 0.118, 0.085, 0 ).applyMatrix4( hv.m );
-		if ( wl > 0.01 ) this.reach( 'handL', L, { goal: wl, rate: 14, palm: { dir: new Vector3( 0, 1, 0.3 ), normal: new Vector3( - 1, 0, 0 ) } } ); else if ( this._helmetL ) this.letGo( 'handL', 6 );
-		if ( wr > 0.01 ) this.reach( 'handR', R, { goal: wr, rate: 14, palm: { dir: new Vector3( 0, 1, 0.3 ), normal: new Vector3( 1, 0, 0 ) } } ); else if ( this._helmetR ) this.letGo( 'handR', 6 );
+		L.set( HOLD.x, HOLD.y, HOLD.z ).applyMatrix4( hv.m ); R.set( - HOLD.x, HOLD.y, HOLD.z ).applyMatrix4( hv.m );
+		if ( wl > 0.01 ) this.reach( 'handL', L, { goal: wl, rate: 14, palm: { dir: new Vector3( - HOLD.lean, 1, HOLD.fwd ), normal: new Vector3( - 1, 0, 0 ) } } ); else if ( this._helmetL ) this.letGo( 'handL', 6 );
+		if ( wr > 0.01 ) this.reach( 'handR', R, { goal: wr, rate: 14, palm: { dir: new Vector3( HOLD.lean, 1, HOLD.fwd ), normal: new Vector3( 1, 0, 0 ) } } ); else if ( this._helmetR ) this.letGo( 'handR', 6 );
 		this._helmetL = wl > 0.01; this._helmetR = wr > 0.01;
 
 	}
@@ -781,7 +814,7 @@ export class Monkey {
 			if ( hv.wl > 0.01 ) { hp( 'handL', a ); c.add( a ).sub( hv.tl ); cnt ++; }
 			if ( hv.wr > 0.01 ) { hp( 'handR', b ); c.add( b ).sub( hv.tr ); cnt ++; }
 			c.multiplyScalar( lw / cnt );
-			if ( c.length() > 0.09 ) c.setLength( 0.09 );
+			if ( c.length() > 0.3 ) c.setLength( 0.3 );
 			hv.m.elements[ 12 ] += c.x; hv.m.elements[ 13 ] += c.y; hv.m.elements[ 14 ] += c.z;
 
 		}

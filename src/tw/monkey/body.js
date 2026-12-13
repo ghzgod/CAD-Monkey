@@ -363,6 +363,17 @@ export class MonkeyBody {
 		if ( this.z >= p.top ) {
 
 			this.z = p.top;
+			// from the top of a post he jumps to the nearest gutter or eave edge, takes hold and hangs ( the hang pulls him up )
+			const e = ( fwd > 0.3 || I.jump ) && p.crown === undefined ? this.eaveFrom( p ) : null;
+			if ( e ) {
+
+				this.state = 'hang'; this.hang = e; this.hangT = 0; this.pole = null;
+				this.x = e.bx + e.nx * 0.2; this.y = e.by + e.ny * 0.2; this.z = e.z - 0.76;
+				this.vx = this.vy = this.vz = 0; this.moving = 0; this.heading = atan2( - e.ny, - e.nx );
+				return;
+
+			}
+
 			if ( fwd > 0.3 && p.crown !== undefined ) {
 
 				// out onto the crown
@@ -373,6 +384,24 @@ export class MonkeyBody {
 			}
 
 		}
+
+	}
+
+	// the nearest eave edge within a jump of the top of a post ( 1.6 m ), whose hanging height is within reach of his hands there
+	eaveFrom( p ) {
+
+		const W = this.W;
+		let best = null;
+		for ( const rr of [ 0, 0.6, 1.2, 1.6 ] ) for ( let k = 0; k < 12; k ++ ) {
+
+			const a = k * PI / 6, e = W.eaveAt( p.x + cos( a ) * rr, p.y + sin( a ) * rr );
+			if ( ! e || abs( ( e.z - 0.76 ) - this.z ) > 1.3 ) continue;
+			const d = hypot( e.bx - p.x, e.by - p.y );
+			if ( d < 1.8 && ( ! best || d < best.d2 ) ) best = Object.assign( {}, e, { d2: d } );
+
+		}
+
+		return best;
 
 	}
 

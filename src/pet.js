@@ -21,7 +21,7 @@ const TAU = PI * 2
 const clamp = ( x, a = 0, b = 1 ) => max( a, min( b, x ) )
 const wrap = ( a ) => atan2( sin( a ), cos( a ) )
 const CLIMB_AZ = 3.35 // the gap between two pad legs that faces -x
-const CLIMB_TIME = 1.15
+const CLIMB_TIME = 3.4
 const STAY = 60 // s he stays where the player left him, idling, before his own life resumes
 const CHEER = 2.6
 // helmet transitions: [ seconds, pose ]
@@ -96,15 +96,16 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 	const helmetStep = ( want, c, cmd ) => {
 
 		const H = P.H
+		P.stepped = true
 		if ( H.trans ) { cmd.hold = true; cmd.pose = H.pose; return true }
 		if ( H.at === want ) return false
 		const dSpot = hypot( H.spot[ 0 ] - body.x, H.spot[ 1 ] - body.y )
-		const near = dSpot < 1.0 && body.state === 'ground'
-		const stand = { x: H.spot[ 0 ] + cos( H.yaw ) * 0.5, y: H.spot[ 1 ] + sin( H.yaw ) * 0.5 }
+		const near = dSpot < 0.45 && body.state === 'ground'
+		const stand = { x: H.spot[ 0 ] + cos( H.yaw ) * 0.3, y: H.spot[ 1 ] + sin( H.yaw ) * 0.3 }
 		const goSpot = () => {
 
-			if ( dSpot < 1.0 ) { cmd.hold = true; cmd.face = atan2( H.spot[ 1 ] - body.y, H.spot[ 0 ] - body.x ); return }
-			cmd.goto = { x: stand.x, y: stand.y, tol: 0.3, pace: want === 'ground' && H.at === 'carry' ? 1.6 : 4.4 }; cmd.carry = H.at === 'carry'
+			if ( dSpot < 0.45 ) { cmd.hold = true; cmd.face = atan2( H.spot[ 1 ] - body.y, H.spot[ 0 ] - body.x ); return }
+			cmd.goto = { x: stand.x, y: stand.y, tol: 0.1, pace: H.at === 'carry' ? 1.1 : 4.4 }; cmd.carry = H.at === 'carry'
 
 		}
 
@@ -191,6 +192,7 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 		P.gripped = false
 		P.status = ''
 		let ridePos = null
+		P.stepped = false
 
 		// ---- the jobs
 		if ( P.job === 'board' ) {
@@ -223,6 +225,16 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 
 			// the player asked for the helmet: he does it, then control comes back
 			if ( ! helmetStep( P.script.want, c, cmd ) ) P.script = null
+
+		}
+
+		// The helmet is in his hands or his carry hand only while a job is driving it. If the job changed or was cut off ( the
+		// player took over, the countdown started, the ride began ), finish it here: a carried or half-lifted helmet is set
+		// down where he stands, so it is never left riding his back while he runs.
+		if ( ! P.stepped && P.job !== 'flight' && ( H.trans || H.at === 'hands' || H.at === 'carry' ) ) {
+
+			if ( ! H.trans && H.at !== 'ground' ) { H.spot = [ body.x + cos( body.heading ) * 0.32, body.y + sin( body.heading ) * 0.32, 0 ]; H.yaw = body.heading + PI; H.custom = true }
+			helmetStep( 'ground', c, cmd )
 
 		}
 
@@ -299,6 +311,23 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 
 	}
 
+	// the solids within reach of his tail ( 3 m ): boxes, round posts and the trunks, for the tail's keep-out
+	const nearSolids = () => {
+
+		const L = [], R = 3, bx = body.x, by = body.y
+		for ( const s of solids ) {
+
+			if ( s.pad || s.soft ) continue
+			if ( s.x0 !== undefined ) { if ( s.x1 < bx - R || s.x0 > bx + R || s.y1 < by - R || s.y0 > by + R ) continue; L.push( { x0: s.x0, x1: s.x1, y0: s.y0, y1: s.y1, z0: s.z0 || 0, top: s.top } ) }
+			else if ( s.r !== undefined && hypot( s.x - bx, s.y - by ) < R + s.r ) L.push( { x: s.x, y: s.y, r: s.r, z0: s.z0 || 0, top: s.top ?? s.h ?? 2.4 } )
+
+		}
+
+		for ( const t of W.trees ) if ( hypot( t.x - bx, t.y - by ) < R + t.trunk ) L.push( { x: t.x, y: t.y, r: t.trunk, z0: 0, top: t.h } )
+		return L
+
+	}
+
 	P.compose = ( c, out, scripted, cmd, ridePos, geo ) => {
 
 		const b = body, H = P.H
@@ -335,6 +364,8 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 			pose, pos, heading: b.heading, speed: b.moving, nose: c.nose, release: c.release, t: c.t, home: c.pad,
 			rocket: { pos: c.rocketPos, q: c.q, length: L, radius: c.radius, grip },
 			pad: { pos: c.pad, stand: c.stand, az: CLIMB_AZ },
+			near: nearSolids(),
+			climbFrom: [ geo.S[ 0 ], geo.S[ 1 ], 0 ],
 			climb: ridePos && ( P.job === 'board' || P.job === 'descend' ) ? P.climbT : P.job === 'flight' ? 1 : 0, ride: !! c.ride && ( P.job === 'board' || P.job === 'flight' ),
 			helmet, carry: speedCarry, load: b.load, impact: b.impact, landT: b.landed, floorAt: ( x, y ) => { const f = W.floorAt( x, y, b.z ), r = b.on === 'roof' ? W.roofAt( x, y ) : - 1; return r > f.z ? { z: r, on: 'roof' } : f },  eyeSink: P.eye, elev: b.on !== 'ground' && b.state === 'ground', surf: b.on, gaze: P.possessed ? [ b.x + cos( P.view3.yaw ) * cos( P.view3.pitch || 0 ) * 10, b.y + sin( P.view3.yaw ) * cos( P.view3.pitch || 0 ) * 10, b.z + 0.36 + sin( P.view3.pitch || 0 ) * 10 ] : out && out.gaze, act: P.act,
 			tree: b.tree, player: P.possessed, ...extra, flightPos,
@@ -370,11 +401,11 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 		if ( ! edge ) return
 		const dH = hypot( H.spot[ 0 ] - body.x, H.spot[ 1 ] - body.y )
 		const ctl = P.controller( c )
-		if ( H.at === 'ground' && dH < 1.0 ) P.script = { want: 'head' }
+		if ( H.at === 'ground' && dH < 1.6 ) P.script = { want: 'head' }
 		else if ( H.at === 'head' ) {
 
 			// set it down just ahead of him
-			H.spot = [ body.x + cos( body.heading ) * 0.5, body.y + sin( body.heading ) * 0.5, 0 ]; H.yaw = body.heading + PI; H.custom = true
+			H.spot = [ body.x + cos( body.heading ) * 0.32, body.y + sin( body.heading ) * 0.32, 0 ]; H.yaw = body.heading + PI; H.custom = true
 			P.script = { want: 'ground' }
 
 		} else if ( hypot( ctl[ 0 ] - body.x, ctl[ 1 ] - body.y ) < 1.3 ) P.events.push( 'launch' )

@@ -116,11 +116,11 @@ fn decRing( p: vec2f, c: vec2f, R: f32, w: f32 ) -> f32 {
 	return abs( length( p - c ) - R ) - w;
 }
 fn decConcrete( p: vec2f ) -> f32 {
-	var d = max( max( decRing( p, vec2f( 3.7, -32.3 ), 19.4, 2.2 ), p.x - 3.7 ), max( -39.5 - p.y, p.y + 12.2 ) );
+	var d = max( max( decRing( p, vec2f( 6.0, -36.0 ), 20.7, 2.0 ), p.x - 6.0 ), max( -39.5 - p.y, p.y + 12.5 ) );
+	d = min( d, decBox( p, 6.0, 14.5, -17.4, -13.3 ) );
 	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.2 ), 14.5 - p.x ), p.y + 7.0 ) );
 	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
-	d = min( d, decBox( p, 1.8, 14.6, -16.9, -12.7 ) );
-	d = min( d, decBox( p, -0.75, 1.75, -13.5, 1.0 ) );
+	d = min( d, decBox( p, -0.75, 1.75, -14.6, 1.0 ) );
 	return d;
 }
 // ground with the yard's flat features painted on: rgb = colour (linear), a = coverage
@@ -133,9 +133,9 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let lw = min( min( decBox( p, -26.0, -9.0, -37.0, 8.0 ), decBox( p, -12.0, 24.0, -38.0, -12.5 ) ), min( decBox( p, 3.5, 17.5, -13.0, 0.5 ), decBox( p, -23.0, 2.0, 19.5, 40.0 ) ) );
 	let turf = pow( vec3f( 0.20, 0.33, 0.12 ), vec3f( 2.2 ) ) * ( 0.9 + 0.2 * hash21( floor( p * 3.0 ) ) );
 	c = mix( c, turf, ( 1.0 - smoothstep( -0.8, 1.2, lw ) ) * 0.85 );
-	// the county road is only painted where the mapped road runs: it ends at x = 233 in the east and hands over to the town ribbon past x = -330 in the west
+	// The county road is only painted where the mapped road runs: it ends at x = 233 in the east and hands over to the town ribbon past x = -330 in the west
 	let rdOff = 100.0 * ( 1.0 - smoothstep( -334.0, -330.0, p.x ) * ( 1.0 - smoothstep( 233.4, 235.0, p.x ) ) );
-	let gr = min( abs( p.y + 43.0 ) - 4.2 + rdOff, decBox( p, 26.0, 32.5, -43.0, 11.0 ) );
+	let gr = min( abs( p.y + 43.0 ) - 4.2 + rdOff, decBox( p, 26.0, 37.0, -43.0, 11.0 ) );
 	let gk = 1.0 - smoothstep( -aa, aa, min( gr, decBox( p, 37.2, 51.2, -16.2, -9.8 ) ) );
 	let gravel = pow( vec3f( 0.52, 0.49, 0.42 ), vec3f( 2.2 ) ) * ( 0.88 + 0.2 * hash21( floor( p * 9.0 ) ) );
 	c = mix( c, gravel + ground * 0.12, gk );

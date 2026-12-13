@@ -114,11 +114,11 @@ export class Terrain {
 
 	}
 
-	// Stream the orthoimagery mosaics in the background ( site lat / lon from town.json ). Never blocks a frame.
-	startImagery( origin ) {
+	// Stream the orthoimagery mosaics in the background ( baked static mosaics ). Never blocks a frame.
+	startImagery() {
 
 		const u = this.material.uniforms;
-		return startImagery( { near: u.imgNear, far: u.imgFar, ready: u.imgReady }, origin ).catch( () => null );
+		return startImagery( { near: u.imgNear, far: u.imgFar, ready: u.imgReady } ).catch( () => null );
 
 	}
 

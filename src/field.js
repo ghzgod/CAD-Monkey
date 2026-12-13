@@ -1,6 +1,6 @@
 import {walker} from './walking.js'
 import {$,btn,ib,I,slider,toggle,select,num,toast,esc} from './ui.js'
-import {unlock,play,silence,ambient,whistle} from './audio.js'
+import {unlock,play,silence,ambient,whistle,tick as beep} from './audio.js'
 import {platform,outdoors,plus,minus,lerp,clamp} from './outdoors.js'
 import {yard,clear,blocked,trees,solids,roofAt,orchardAt} from './yard.js'
 import {up} from './flight.js'
@@ -28,12 +28,13 @@ function sample(f,t){
  o.q=o.q.map(x=>x/norm)
  return o
 }
-export function createField({state,gpu,request,remember,finish,resume:rs}){
- const {s,model,r}=state
+export function createField({state,gpu,request,remember,finish,resume:rs,motors:openMotors}){
+ const {s,model}=state
+ let r=state.r // re-read after a motor pick, see rated()
  let touchdown=0
  let phase='safe',cam=0,walk=false,track=true,holding=null,conditions=false,speed=1,ready=false,ended=false,elapsed=0,clock=0,frames=0,benchmark=0
  let time=0,t=0,start=0,last=0,raf,drag,held=new Set(),pad=[...(state.pad||yard)],eye,az,pitch,zoom,place,valid=true,f=null,lastAudio=-1,flightId=0
- const viewpoints={'Front walk':[0,-18.95,0,.064],'Front doors':[0,-5,0,.018],'Driveway':[29,-9,-.85,.052],'Garage side':[22.52,8.34,-1.475,-.115,2.88],'West roof':[-19,-5,.69,-.39,10.12],'Solar arrays':[21,0,1.51,-.059,2.47],'West lawn':[-24,-7,.89,.075],'Back patio':[5.85,26.35,Math.PI,.018],'Garden arbor':[5.85,26.35,0,-.038],'the county road':[-15,-37,.39,.044],'Orchard':[-36,19,1.92,-.04]}
+ const viewpoints={'Front walk':[0,-18.95,0,.064],'Front doors':[0,-5,0,.018],'Driveway':[29,-9,-.85,.052],'Garage side':[22.52,8.34,-1.475,-.115,2.88],'West roof':[-19,-5,.69,-.39,10.12],'Solar arrays':[21,0,1.51,-.059,2.47],'West lawn':[-24,-7,.89,.075],'Back patio':[5.85,26.35,Math.PI,.018],'Garden arbor':[5.85,26.35,0,-.038],'The road':[-15,-37,.39,.044],'Orchard':[-36,19,1.92,-.04]}
  let pendingMonkey=null,coverAt=0
  let sizing=false,ignitionTimer=0,menu=false,possessed=false,fpState=false,petSig=null
  let lockRocket=false,lockLens=.9,fp=[0,0,2],fv=[0,0,0],faz=0,fpitch=0,mAz=0,mAzS=0,mPitch=-.22,orbitArm=1.7,arm=1.7,mFocus=null,gallop=false,lastW=0,rmb=false,prevJump=false,prevInteract=false
@@ -71,6 +72,9 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   az=.675
   for(const k of [0,.15,-.15,.3,-.3,.45,-.45,.6,-.6,.8,-.8,1,-1]){const e=at(.675+k);if(!blocked(e,mid)&&!blocked(e,nose)){az=.675+k;break}}
   eye=at(az)
+  // look straight at the rocket from the first frame: otherwise the Ground camera starts level and tilts up to it as the first frames ease in
+  const {k:sc,offset:off}=platform(r,s),aim=minus(plus(pad,[0,0,off+r.L*.45*sc]),eye)
+  az=atan2(aim[0],aim[1]);pitch=atan2(aim[2],hypot(aim[0],aim[1]))
  }
  resetEye()
  function audio(){
@@ -84,8 +88,8 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   $('.field').classList.toggle('walk',walk)
   $('.field').classList.toggle('act',!walk&&(possessed||cam===FREE))
   $('.fieldTop').innerHTML=`<div class="group">${btn('back','ArrowLeft','<span>Hangar</span>','fieldBtn','aria-label="Back to hangar"')}${btn('weather','CloudSun','Conditions '+I(conditions?'ChevronDown':'ChevronRight',14),'fieldBtn')}</div>
-   <div class="group centerBtns"><div class="camWrap">${btn('camera','Camera','<span class="camName">'+cams[cam]+'</span> <kbd>C</kbd>','fieldBtn','aria-haspopup="menu" aria-expanded="'+menu+'" aria-label="Camera: '+cams[cam]+'"')}${menu?`<div class="camMenu hardware" role="menu" aria-label="Camera">${cams.map((c,i)=>btn('cam|'+i,i===cam?'Check':null,c,i===cam?'active':'','role="menuitemradio" aria-checked="'+(i===cam)+'" tabindex="'+(i===cam?0:-1)+'"')).join('')}</div>`:''}</div>${cam===GROUND&&!walk?ib('track','Crosshair','Auto-track',track?'fieldBtn active':'fieldBtn'):''}${cam===FREE&&!walk&&(phase==='flight'||phase==='landed')?btn('lock','Crosshair',lockRocket?'Locked <kbd>L</kbd>':'Lock rocket <kbd>L</kbd>',lockRocket?'fieldBtn active':'fieldBtn','aria-pressed="'+lockRocket+'"'):''}</div>
-   <div class="group">${safe&&!walk?btn('size','Expand',s.size===1?'Scale':s.size+'×','fieldBtn'):''}${safe?btn('walk','Move3d',walk?'Stop walking':'Walk','fieldBtn'):''}${!safe||walk?btn('reset','RotateCcw','Reset','fieldBtn'):''}${live?btn('faster',null,speed+'×','fieldBtn','title="Playback speed"'):''}</div>`
+   <div class="group centerBtns"><div class="camWrap">${btn('camera','Camera','<span class="camName">'+cams[cam]+'</span> <kbd>C</kbd>','fieldBtn','aria-haspopup="menu" aria-expanded="'+menu+'" aria-label="Camera: '+cams[cam]+'"')}${menu?`<div class="camMenu hardware" role="menu" aria-label="Camera">${cams.map((c,i)=>btn('cam|'+i,i===cam?'Check':null,c,i===cam?'active':'','role="menuitemradio" aria-checked="'+(i===cam)+'" tabindex="'+(i===cam?0:-1)+'"')).join('')}</div>`:''}</div>${cam===GROUND&&!walk?ib('track','Crosshair','Auto-track',track?'fieldBtn active':'fieldBtn'):''}${cam===FREE&&!walk&&(phase==='flight'||phase==='landed')?btn('lock','Crosshair',lockRocket?'Following rocket <kbd>L</kbd>':'Follow rocket <kbd>L</kbd>',lockRocket?'fieldBtn active':'fieldBtn','aria-pressed="'+lockRocket+'" aria-label="'+(lockRocket?'Following rocket, press to stop':'Follow rocket, keep the camera pointed at it')+'"'):''}</div>
+   <div class="group">${safe&&!walk?btn('size','Expand',s.size===1?'Scale':s.size+'×','fieldBtn')+(openMotors?btn('motors','Rocket','Motor '+esc(r.motor.id),'fieldBtn','aria-label="Change motor, now '+esc(r.motor.id)+'"'):''):''}${safe?btn('walk','Move3d',walk?'Stop walking':'Walk','fieldBtn'):''}${!safe||walk?btn('reset','RotateCcw','Reset','fieldBtn'):''}${live?btn('faster',null,speed+'×','fieldBtn','title="Playback speed"'):''}</div>`
   if(!count)$('.console').innerHTML=walk?'':`<div class="hardware controller">
   <div class="bar"><small><i class="lamp ${safe?'':'lit'}"></i><span id="statusName">${safe?'Ready':live?'In flight':'Landed'}</span></small><small>${r.motor.id} · ${esc(s.filament)}</small></div>
   ${done?`<div class="group">${btn('log','BookOpen','Flight log')}${btn('new','Shuffle','New seed')}</div>`:live?`<div class="liveNote">Tracking flight</div>`:`
@@ -158,7 +162,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
  }
  function dismount(){if(!s.ride)return;s.ride=false;remember();controls()}
  function hint(){
-  let text=($('.field').classList.contains('touch')?touchHints:hints)[cam]+(cam===FREE&&(phase==='flight'||phase==='landed')?' · L '+(lockRocket?'unlock':'lock rocket'):''),el=$('.footHint')
+  let text=($('.field').classList.contains('touch')?touchHints:hints)[cam]+(cam===FREE&&(phase==='flight'||phase==='landed')?' · L '+(lockRocket?'stop following':'follow rocket'):''),el=$('.footHint')
   if(riding()&&(cam===EYES||cam===MONKEY))text=text.replace('Space jump','Space let go').replace('Jump','Let go')
   // each hint is a key chip and what it does: 'WASD move' -> [WASD] move; a single word stays plain
   if(el&&el.dataset.text!==text){el.dataset.text=text;el.innerHTML=text.split(' · ').filter(Boolean).map(h=>{const i=h.indexOf(' ');return i<0?`<span>${esc(h)}</span>`:`<span><kbd>${esc(h.slice(0,i))}</kbd>${esc(h.slice(i+1))}</span>`}).join('')}
@@ -275,10 +279,19 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   ${btn('day','Shuffle','Random day','full')}</div>`:''
   if(phase!=='safe')$('.weather').querySelectorAll('input,button[data-a=day]').forEach(x=>x.disabled=true)
  }
+ // the 3-2-1 readout: set only when the number changes, one tick on the audio clock per number
+ let shown='',liftoffTimer=0,tickTimers=[]
+ function readout(v){
+  const el=$('.countdown'),text=String(v)
+  if(text===shown)return
+  shown=text;el.innerHTML='<b>'+text+'</b>';el.dataset.n=text
+  if(v===3||v===2||v===1)beep(v)
+ }
+ function clearReadout(){clearTimeout(liftoffTimer);tickTimers.forEach(clearTimeout);tickTimers=[];shown='';const el=$('.countdown');el.textContent='';el.dataset.n=''}
  function reset(){
-  clearTimeout(ignitionTimer)
+  clearTimeout(ignitionTimer);clearReadout()
   phase='safe';holding=null;sizing=false;walk=false;lockRocket=false;elapsed=t=0;speed=1;flightId++;f=null;lastAudio=-1;track=true
-  $('.countdown').textContent='';$('.events').innerHTML='';audio();controls()
+  $('.events').innerHTML='';audio();controls()
  }
  function command(k){
   if(k==='Escape'&&sizing){sizing=false;controls();return}
@@ -305,6 +318,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   if(a==='cycle'){walk=false;setCam(cam+1)}
   if(a==='camera')menu=!menu
   if(a==='cam'){walk=false;setCam(Number(k));canvas.focus({preventScroll:true})}
+  if(a==='motors'&&phase==='safe'&&!walk&&openMotors){sizing=conditions=false;openMotors();return}
   if(a==='size'&&phase==='safe'){sizing=!sizing;conditions=false}
   if(a==='resize'&&phase==='safe'){s.size=Number(k);remember();resetEye();setCam(GROUND);track=true}
   if(a==='weather'){conditions=!conditions;sizing=false}
@@ -336,7 +350,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    return
   }
   phase='flight';holding=null;canvas.dataset.hold=duration.toFixed(3);t=0
-  last=performance.now();$('.countdown').textContent='';controls()
+  last=performance.now();readout('LIFTOFF');liftoffTimer=setTimeout(clearReadout,1100);controls()
   const d=cam===0?hypot(...minus(pad,eye)):0
   play('ignite',.5,1,false,.15,d/343)
   play('roar',.83/(1+d*.085),1,false,platform(r,s).burn+.25,d/343+.12)
@@ -349,7 +363,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    const job=++flightId
    conditions=sizing=false;phase='count';elapsed=0;start=performance.now()/1000;track=true
    ignitionTimer=setTimeout(ignite,3000)
-   $('.countdown').textContent=3
+   readout(3);tickTimers=[setTimeout(()=>{if(phase==='count')readout(2)},1000),setTimeout(()=>{if(phase==='count')readout(1)},2000)] // on timers, so a slow frame cannot stretch a second
    request('fly').then(data=>{if(job===flightId&&!ended)f=data}).catch(e=>{if(!ended&&job===flightId){reset();toast(e.message)}})
    controls()
   }
@@ -539,7 +553,6 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    if($('dialog').open){reset();return}
    elapsed=time-start
    $('.cage').style.setProperty('--sweep',Math.min(360,120*elapsed)+'deg')
-   $('.countdown').textContent=Math.max(1,Math.ceil(3-elapsed))
    if(elapsed>=3&&f)ignite()
   }else if(phase==='flight'){
    t=min(f.t,t+dt*speed)
@@ -629,8 +642,8 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    // eye height above his feet follows the pose slowly ( sitting up raises it ), never the gallop's head swing
    eyeH+=(clamp(hd[2]-pv.pos[2],.2,.62)-eyeH)*(1-Math.exp(-dt*(hang?8:2.5)))
    // how far ahead of his hips the head is ( about 0.3 m in a gallop, less standing ), smoothed so the stride never shakes it
-   eyeF+=(clamp((hd[0]-pv.pos[0])*sin(body)+(hd[1]-pv.pos[1])*cos(body),0,.4)-eyeF)*(1-Math.exp(-dt*3))
-   const fwd=hang?0:eyeF+.02
+   eyeF+=(clamp((hd[0]-pv.pos[0])*sin(body)+(hd[1]-pv.pos[1])*cos(body),0,.4)-eyeF)*(1-Math.exp(-dt*(lastSpeed>2.5?10:3)))
+   const fwd=hang?0:eyeF+.02+clamp((lastSpeed-2)/3)*.3 // a gallop throws his head ahead of the smoothed eye: lead it so the back of the head stays behind the lens
    // on the rocket the eye is damped against the rocket's own frame ( his grip point ), never in world space: the world
    // follow would lag a rocket doing 100 m/s, and the bone follow would carry every shake of the airframe
    if(rideOn){
@@ -638,7 +651,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
     if(!eyeOff||hypot(...o)>1.5)eyeOff=[...o]
     const ko=1-Math.exp(-dt*5);for(let i=0;i<3;i++)eyeOff[i]+=(o[i]-eyeOff[i])*ko
    }else eyeOff=null
-   const want=rideOn?plus(plus(pv.pos,eyeOff),rideLead):hang?[...hd]:[pv.pos[0]+sin(eyeAz)*fwd,pv.pos[1]+cos(eyeAz)*fwd,pv.pos[2]+eyeH]
+   const want=rideOn?plus(plus(pv.pos,eyeOff),rideLead):hang?[...hd]:[pv.pos[0]+sin(eyeAz)*fwd,pv.pos[1]+cos(eyeAz)*fwd,pv.pos[2]+eyeH+clamp((lastSpeed-2)/3)*.13]
    if(!eyeP||pendingMonkey||hypot(want[0]-eyeP[0],want[1]-eyeP[1],want[2]-eyeP[2])>2)eyeP=[...want]
    const kxy=rideOn?1:1-Math.exp(-dt*20),kz=rideOn?1:1-Math.exp(-dt*(hang?10:14))
    eyeP[0]+=(want[0]-eyeP[0])*kxy;eyeP[1]+=(want[1]-eyeP[1])*kxy;eyeP[2]+=(want[2]-eyeP[2])*kz
@@ -736,13 +749,18 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
  controls()
  surface.meadow().then(()=>{if(!ended){ready=true;controls();audio()}}).catch(e=>{if(!ended)toast(e.message)})
  raf=requestAnimationFrame(tick)
- return {pad:()=>[...pad],snapshot,action(a,k){
+ // main.js calls this after a motor pick has been re-rated: take the new rating and redraw the controls and size readout
+ function rated(){
+  if(ended)return
+  r=state.r;controls()
+ }
+ return {pad:()=>[...pad],snapshot,rated,action(a,k){
   if(a==='day'&&phase==='safe'){
    Object.assign(s,{hour:8+Math.round(Math.random()*10),day:1+Math.floor(Math.random()*364),wind:Math.round(Math.random()*65)/10,cloud:Math.round(Math.random()*90),temp:Math.round(9+Math.random()*21),haze:Math.round(Math.random()*45),rain:Math.random()>.8?30:0});ambient(s.wind);weather();remember();return
   }
   action(a,k)
  },change,scalePreview,audio,key:command,close(){
-  ended=true;clearTimeout(ignitionTimer);cancelAnimationFrame(raf);if(possessed)pet().possess(false);if(fpState)setFirstPerson(false);surface.close();silence()
+  ended=true;clearTimeout(ignitionTimer);clearTimeout(liftoffTimer);tickTimers.forEach(clearTimeout);cancelAnimationFrame(raf);if(possessed)pet().possess(false);if(fpState)setFirstPerson(false);surface.close();silence()
   window.removeEventListener('resize',resize);document.removeEventListener('pointerdown',outside)
   window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',blur)
  }}

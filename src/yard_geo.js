@@ -6,30 +6,28 @@ export const yard=[-16,-14,0]
 // 'shade' (broad dark evergreen shade tree). crown and trunk are radii in metres, crownBase the height where
 // the canopy starts. The orchards are separate: see orchardBlocks and orchardAt.
 export const trees=[
- // the three big dark evergreens in the drive-loop island ( crowns about 7 to 8 m across on the aerial, long shadows )
- {x:-4.6,y:-24.5,kind:'conifer',h:14,crown:3.4,trunk:.45,crownBase:1.2},
- {x:9.9,y:-20.5,kind:'conifer',h:14,crown:3.6,trunk:.45,crownBase:1.2},
- {x:17.9,y:-26.2,kind:'conifer',h:13,crown:3.2,trunk:.42,crownBase:1.2},
- {x:26.5,y:37.5,kind:'conifer',h:12,crown:2,trunk:.26,crownBase:1.5},
- // west edge of the yard
- {x:-30,y:38,kind:'shade',h:11,crown:5,trunk:.5,crownBase:3},
- {x:-29,y:30,kind:'shade',h:10,crown:4.6,trunk:.45,crownBase:2.8},
- {x:-28,y:22,kind:'shade',h:10,crown:4.2,trunk:.42,crownBase:2.6},
- {x:-28,y:15,kind:'shade',h:8,crown:3.6,trunk:.35,crownBase:2.2},
- {x:-27,y:8,kind:'shade',h:6,crown:2.8,trunk:.28,crownBase:1.6},
- // behind the house, around the back lawn
- {x:-22,y:40.5,kind:'shade',h:11,crown:4.6,trunk:.45,crownBase:3},
- {x:-14,y:40.5,kind:'shade',h:10,crown:4.2,trunk:.42,crownBase:2.8},
- {x:-6,y:41,kind:'shade',h:9,crown:3.6,trunk:.38,crownBase:2.6},
- {x:1.5,y:39,kind:'shade',h:11,crown:4.8,trunk:.48,crownBase:3},
- {x:8.5,y:40,kind:'shade',h:11,crown:4.4,trunk:.45,crownBase:3},
- {x:14.5,y:35,kind:'shade',h:10,crown:4.2,trunk:.42,crownBase:2.8},
- {x:11,y:27,kind:'shade',h:10,crown:4.6,trunk:.45,crownBase:2.8},
- {x:4.5,y:30,kind:'shade',h:9,crown:3.8,trunk:.4,crownBase:2.6},
- {x:5,y:23.5,kind:'shade',h:8,crown:3.4,trunk:.35,crownBase:2.4},
- {x:16,y:23,kind:'shade',h:7,crown:3,trunk:.3,crownBase:2},
- // the one tree in the lawn bed beside the house, east of the front walk ( the road frontage is open lawn )
- {x:8.8,y:-5.2,kind:'shade',h:6.5,crown:2.8,trunk:.32,crownBase:1.3}]
+ // the three dark spruces in the drive-loop island: dense, foliage nearly to the ground (2000 photo p34, aerial crowns 7 m across)
+ {x:-6,y:-24,kind:'conifer',sp:'spruce',h:13,crown:3.4,trunk:.4,crownBase:.5},
+ {x:5,y:-21.5,kind:'conifer',sp:'spruce',h:12,crown:3.6,trunk:.42,crownBase:.5},
+ {x:14.5,y:-25.5,kind:'conifer',sp:'spruce',h:13,crown:3,trunk:.36,crownBase:.5},
+ // narrow columnar cypress north of the shed
+ {x:26.5,y:37.5,kind:'conifer',sp:'cypress',h:12,crown:1.6,trunk:.24,crownBase:.6},
+ // west edge of the yard, along the walnut rows
+ {x:-30,y:38,kind:'shade',sp:'oak',h:11,crown:5,trunk:.5,crownBase:3},
+ {x:-29,y:30,kind:'shade',sp:'oak',h:10,crown:4.6,trunk:.45,crownBase:2.8},
+ {x:-28,y:22,kind:'shade',sp:'oak',h:10,crown:4.2,trunk:.42,crownBase:2.6},
+ {x:-28,y:15,kind:'shade',sp:'oak',h:8,crown:3.6,trunk:.35,crownBase:2.2},
+ {x:-27,y:8,kind:'shade',sp:'oak',h:6,crown:2.8,trunk:.28,crownBase:1.6},
+ // the back lawn is open (2000 photos p09 to p11, p18, p19): one big shade tree off the balcony, two young trees out
+ // toward the orchard and the small magnolia beside the shed walk (p21)
+ {x:-10,y:31,kind:'shade',sp:'elm',h:11,crown:4.4,trunk:.42,crownBase:2.6},
+ {x:-3,y:38.5,kind:'shade',sp:'elm',h:6,crown:2,trunk:.16,crownBase:1.8},
+ {x:10,y:39,kind:'shade',sp:'elm',h:6.5,crown:2.2,trunk:.17,crownBase:1.9},
+ {x:18.6,y:29.8,kind:'shade',sp:'magnolia',h:5,crown:2,trunk:.16,crownBase:.9},
+ // white birches off the west wing (p28) and the dense evergreen in the bed east of the front walk (satellite)
+ {x:-14.6,y:-6.8,kind:'shade',sp:'birch',h:8,crown:2.2,trunk:.13,crownBase:2.4},
+ {x:-13.3,y:-5.6,kind:'shade',sp:'birch',h:7,crown:1.9,trunk:.11,crownBase:2.2},
+ {x:8.6,y:-4.6,kind:'shade',sp:'magnolia',h:7,crown:3.4,trunk:.22,crownBase:1.2}]
 export const firs=trees.filter(t=>t.kind==='conifer').map(t=>[t.x,t.y])
 // Orchard blocks (rows run north to south in every block, lattice x = x0 + sx*i, y = y0 + sy*j).
 // west: tall dense dark rows (walnut type); east and south: small crowns over grass alleys (stone fruit type).
@@ -99,7 +97,7 @@ export const solids=[
  {kind:'box',name:'front landing',walk:true,x0:-1.59,x1:.78,y0:-.4,y1:.62,top:.63},
  {kind:'box',name:'front middle step',walk:true,x0:-2.3,x1:2.9,y0:-1.15,y1:-.05,top:.42},
  {kind:'box',name:'front bottom step',walk:true,x0:-.8,x1:3.2,y0:-1.75,y1:-1.0,top:.21},
- {kind:'circle',name:'porch pot',x:-.3,y:-.62,r:.25,top:.78},
+ {kind:'circle',name:'porch pot',x:-1.45,y:-.35,r:.25,top:.78},
  {kind:'circle',name:'porch pot',x:2.45,y:-.35,r:.24,top:.78},
  {kind:'circle',name:'birdbath',x:-2.0,y:-.6,r:.29,top:.94},
  {kind:'circle',name:'birdhouse post',x:.62,y:-.28,r:.05,top:1.85},
@@ -137,9 +135,9 @@ export function clear(x,y,pad=false){
 
 // Paved or bare ground added by the yard build (veranda walk and deck, front porch and steps, small array bed): signed distance, negative inside
 const pbox=(X,Y,x0,x1,y0,y1)=>Math.max(x0-X,X-x1,y0-Y,Y-y1)
-// Curved concrete walk from the drive strip east of the house, past the front of the shed (centre line read off the aerial)
+// Curved concrete walk from the back walk's east end to the shed's west door (photos real51, p21 to p23)
 export const WALK_W=1.2
-const walkCtl=[[19.6,17.2],[20.2,19.4],[21.6,21.8],[23.8,23.4],[26.6,24.4],[29.6,24.9],[32.4,24.8],[34.2,24.2]]
+const walkCtl=[[18.9,19.6],[19.4,21.6],[20.2,23.6],[21.2,25.6],[22.3,27.9],[23.4,30.1],[24.3,31.5],[25.0,31.8]]
 export const walkLine=(()=>{
  const out=[],n=walkCtl.length,P=i=>walkCtl[Math.max(0,Math.min(n-1,i))]
  for(let i=0;i<n-1;i++)for(let k=0;k<8;k++){
@@ -158,4 +156,4 @@ const walkDist=(X,Y)=>{
  }
  return best-WALK_W/2
 }
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>18&&X<35.5&&Y>16&&Y<27?walkDist(X,Y):1e3)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,-2.4,3.3,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<33?walkDist(X,Y):1e3)

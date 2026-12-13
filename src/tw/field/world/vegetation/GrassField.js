@@ -739,7 +739,8 @@ function createGrassMaterial( field ) {
 	let dune = m.r;
 	// the backshore grass is dense in its clumps (the mask carries the clumping and the edge)
 	let duneF = dune / ( dune + lush + 1e-3 );
-	let grassP = mix( lush, min( dune * 1.8 + 0.35, 1.0 ), duneF );
+	// the turf floor fades in over the first 15 % of the mask, so the filtered edge of a walk or drive stays bare
+	let grassP = mix( lush, min( dune * 1.8 + 0.35 * smoothstep( 0.0, 0.15, dune ), 1.0 ), duneF );
 	let density = select( select( m.a, m.b, isOat ), grassP, isGrass );
 	let r = vegHash12( xz * 1.37 + 0.51 );
 	let r2 = vegHash12( xz * 2.11 + 7.3 );
