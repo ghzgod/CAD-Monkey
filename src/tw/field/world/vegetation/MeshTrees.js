@@ -95,13 +95,13 @@ function leafTexture() {
 
 			const dx = x1 - x0, dy = y1 - y0, L = Math.hypot( dx, dy ), a = Math.atan2( dy, dx );
 			g.lineCap = 'round';
-			for ( let d = 0; d < L; d += 1.6 ) {
+			for ( let d = 0; d < L; d += 2.8 ) {
 
 				const x = x0 + dx * d / L, y = y0 + dy * d / L, tip = 1 - 0.45 * d / L;
 				for ( const s of [ - 1, 1 ] ) {
 
 					const t = a + s * ( 0.55 + rnd() * 0.6 ), n = len * tip * ( 0.75 + rnd() * 0.4 );
-					g.strokeStyle = gray( 0.42 + rnd() * 0.5 ); g.lineWidth = 1.2 + rnd() * 0.5;
+					g.strokeStyle = gray( 0.42 + rnd() * 0.5 ); g.lineWidth = 1.0 + rnd() * 0.4;
 					g.beginPath(); g.moveTo( x, y ); g.lineTo( x + Math.cos( t ) * n, y + Math.sin( t ) * n ); g.stroke();
 
 				}
