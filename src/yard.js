@@ -121,9 +121,9 @@ export function site(){
  // upper story: the west two thirds face the street; the east part steps back about 0.9 m under the same hip ( photo 59 )
  cube(-8.7,10.28,3.45,6.1,12.9,3.08,plaster)
  cube(-4.575,10.73,3.45,2.15,12,3.08,plaster)
- // the upper hip runs on over the balcony to its rail line ( p14, p15 ); roofs[3] keeps the walking footprint, which stops
+ // the upper hip's north eave stops over the stucco post, so the deck sticks out past it (p14); roofs[3] keeps the walking footprint, which stops
  // at the upper rear wall so the deck and the porch under it stay open ground for the monkey
- hip(-7.65,11.335,6.51,9.3,16.53,1.63)
+ hip(-7.65,10.61,6.51,9.3,15.08,1.63)
  // Roof fixtures seen on the shingles (real55, real56, photo 01): terracotta vent stacks with caps, a louvred box vent
  for(const [x,y] of [[4.1,13.2],[11.9,10.1],[-7.2,2.0],[14.6,4.2]]){
   const z=roofAt(x,y)-.06
@@ -416,29 +416,33 @@ export function site(){
  cube(-11.2,18,3.57,.1,2.4,.07,rail)
  for(let x=-11.2;x<bp-.1;x+=.25)cube(x,19.18,3.57,.045,.045,.99,rail)
  for(let y=16.9;y<19.1;y+=.25)cube(-11.2,y,3.57,.045,.045,.99,rail)
- // the rail turns at the corner post and closes the deck's east end back to the cubby's front wall
- cube(bp,18.75,4.52,.13,.75,.12,rail);cube(bp,18.75,3.57,.1,.75,.07,rail)
- for(let y=18.5;y<19.0;y+=.25)cube(bp,y,3.57,.045,.045,.99,rail)
+ // the deck runs on past the roof: the rail turns at its north-east corner and runs back along the east edge to the stucco post
+ cube(bp,18.59,4.52,.13,1.18,.12,rail);cube(bp,18.59,3.57,.1,1.18,.07,rail)
+ for(let y=18.15;y<19.1;y+=.25)cube(bp,y,3.57,.045,.045,.99,rail)
+ cube(bp,19.18,3.57,.1,.1,1.02,rail)
  cube(-11.2,19.18,3.57,.1,.1,1.02,rail)
- cube(bp,19.06,3.57,.3,.3,2.76,plaster,10)
- // The cubby (p14): east of the corner post, set back over the porch roof, a stucco recess with a deep sill level with
- // the rail top, open to the north above it, closed east and south, under the upper hip run on east
- {const c0=-.85,c1=.75,fy=18.4,cc=(c0+c1)/2
-  cube(cc,(16.73+fy)/2,3.4,c1-c0,fy-16.73,1.22,plaster,10)
-  cube(cc,(16.73+fy)/2,4.62,c1-c0-.04,fy-16.73-.04,.05,'#b9b2a4',10)
-  cube(c1-.1,(16.73+fy)/2,4.62,.2,fy-16.73,1.89,plaster,10)
-  cube(cc,fy-.1,6.12,c1-c0,.2,.39,plaster,10)
-  cube((-3.5+c1)/2,16.78,3.57,c1+3.5,.1,2.94,plaster,10)
-  hip(-1.15,17.95,6.51,4.3,3.3,.6)
- }
- // the east chimney: a tall stucco chase on the porch roof just east of the cubby, rising well past the upper eave (p14)
- {const x=1.4,y=17.4,z=8.3
-  cube(x,y,3.6,1.1,1.1,z-3.6,plaster)
-  cube(x,y,z,1.18,1.18,.1,stone);line([x,y,z],[x,y,z+.42],.15,trim)
+ cube(bp,17.85,3.4,.3,.3,3.11,plaster,10)
+ // The cubby (p14, her notes): the deck's east end runs back into the upper floor between x -3.5 and the stucco post.
+ // Its east side is a stucco wall from the porch roof up, with a wide open port to look out east above a sill at rail
+ // height. The chimney chase stands at the back end of that wall, a little proud of it, flush with the eave
+ {const xe=bp,yb=15.0,o0=15.6,o1=17.65,sill=4.25,hd=6.15
+  cube(-2.25,(yb+16.8)/2,3.41,2.5,16.8-yb,.16,wood) // cubby floor, level with the deck, on top of the nook's ceiling
+  cube(-2.25,13.5,3.45,2.5,3.0,3.08,plaster) // the room behind the cubby
+  windowAt(-2.45,yb-.01,3.6,.95,2.1,PI,8,'#3a3330','#3a3330')
+  cube(xe,(yb+17.85)/2,3.4,.22,17.85-yb,sill-3.4,plaster,10)
+  cube(xe,(o0+o1)/2,sill,.28,o1-o0,.05,'#b9b2a4',10)
+  cube(xe,(yb+o0)/2,sill,.22,o0-yb,hd-sill,plaster,10)
+  cube(xe,(o1+17.85)/2,sill,.22,17.85-o1,hd-sill,plaster,10)
+  cube(xe,(yb+17.85)/2,hd,.22,17.85-yb,6.51-hd,plaster,10)
+  hip(-2.15,14.6,6.51,3.3,7.1,.6)
+  // chimney chase: from the porch roof up through the eave, its east face flush with the gutter, cap and flue on top
+  const x=-.95,y=14.6,z=8.3
+  cube(x,y,3.4,1.0,1.0,z-3.4,plaster)
+  cube(x,y,z,1.08,1.08,.1,stone);line([x,y,z],[x,y,z+.42],.15,trim)
   cube(x,y,z+.42,.42,.42,.07,trim)
  }
- cube(-5.3,18.0,6.3,12.0,2.55,.02,'#cfccbc',10) // pale stucco ceiling under the roof over the deck, two recessed lights (p15)
- for(const x of [-10,-7.4]){cube(x,18.1,6.272,.3,.3,.028,'#5a5248',0);cube(x,18.1,6.268,.24,.24,.01,'#d9d5c6',0)}
+ cube(-6.15,16.55,6.3,10.3,3.1,.02,'#cfccbc',10) // pale stucco ceiling under the roof over the deck, two recessed lights (p15)
+ for(const x of [-10,-7.4]){cube(x,17.4,6.272,.3,.3,.028,'#5a5248',0);cube(x,17.4,6.268,.24,.24,.01,'#d9d5c6',0)}
  // the balcony's corner rests on the first porch pillar (pale brick, below): no second pillar inside it
  for(const x of [-11.1,-7.73,-4.37])cube(x,19.1,0,.14,.14,3.04,tan,10)
  // the wall under the balcony is plain stucco with no windows (p14); the riding mower is parked there
@@ -494,13 +498,15 @@ export function site(){
  {
   const ax0=-3.49,ax1=-1.05,cx=(ax0+ax1)/2,top=3.4,dkf='#3a3330',back=14.04
   cube(cx,(back+19.1)/2,0,ax1-ax0,19.1-back,.18,'#b4b0a6',23) // level with the porch slab
-  cube(cx,(back+17.04)/2,top,ax1-ax0,17.04-back,.26,'#cfccbc',10) // the nook's ceiling, flush with the porch soffit
+  cube(cx,(back+17.04)/2,top,ax1-ax0,17.04-back,.17,'#cfccbc',10) // the nook's ceiling, flush with the porch soffit
   // two-panel sliding glass door in the west wall (p05, p06, her notes): bronze frame, two glass panels in their own
   // stiles with silver meeting stiles, a sill track. Its south edge lines up with the tub's north side, leaving a wide
   // stretch of wall toward the back window; the north panel slides and sits inset, the south one is forward with the handle
   {
    const y0=back+1.31,y1=y0+1.8,z0=.19,h=2.1,st=.07,sil='#a7a69f'
    cube(ax0-.1,(17.0+y1+.3)/2,0,.2,y1+.3-17.0,3.18,plaster,10) // the wall runs on past the door, under the balcony
+   // the rear wall under the balcony comes out to meet the slider wall's corner, so the two walls close flush
+   cube((-11.75+ax0)/2,(17.0+y1+.3)/2,0,ax0+11.75,y1+.3-17.0,3.18,plaster,10)
    cube(ax0+.01,(y0+y1)/2,z0,.05,y1-y0+.1,h+.05,dkf,0)
    cube(ax0+.07,(y0+y1)/2,z0,.14,y1-y0,.025,'#7d7a74',0)
    // jambs and head stand 0.13 m proud of the wall, so the north panel reads set back inside its frame

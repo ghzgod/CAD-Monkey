@@ -93,7 +93,7 @@ export const solids=[
  {kind:'box',name:'veranda stem wall',walk:true,x0:1.65,x1:16.33,y0:16.93,y1:19.6,top:.675},
  ...[-1.0,4.52,10.87,15.87].map(x=>({kind:'box',name:'pillar',x0:x-.225,x1:x+.225,y0:19.18,y1:19.63,top:3.2})),
  {kind:'box',name:'pillar',x0:-1.225,x1:-.775,y0:17.56,y1:18.01,top:3.29},
- {kind:'box',name:'balcony pillar',x0:-1.17,x1:-.83,y0:18.95,y1:19.29,top:3.4},
+ {kind:'box',name:'balcony pillar',x0:-1.15,x1:-.85,y0:17.7,y1:18.0,top:3.4},
  ...[-11.1,-7.73,-4.37].map(x=>({kind:'box',name:'balcony post',x0:x-.07,x1:x+.07,y0:19.03,y1:19.17,top:3.04})),
  ...[0,1,2,3].map(i=>({kind:'box',name:'veranda stair',walk:true,x0:2.48,x1:4.26,y0:19.57+i*.29,y1:19.89+i*.29,top:.675-.154*i})),
  {kind:'box',name:'front landing',walk:true,x0:-1.59,x1:.78,y0:-.4,y1:.62,top:.63},
