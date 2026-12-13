@@ -90,20 +90,38 @@ function leafTexture() {
 
 	};
 
-	cell( 0, () => { // conifer sprig: stem with needle pairs
-		g.strokeStyle = gray( 0.5 ); g.lineWidth = 3; g.lineCap = 'round';
-		g.beginPath(); g.moveTo( 64, 126 ); g.lineTo( 64, 10 ); g.stroke();
-		for ( let i = 0; i < 14; i ++ ) {
+	cell( 0, () => { // spruce spray: a twig with side shoots, every stem bristling with short fine needles on all sides
+		const needles = ( x0, y0, x1, y1, len ) => {
 
-			const y = 120 - i * 8, w = 44 - i * 1.8;
-			for ( const s of [ - 1, 1 ] ) {
+			const dx = x1 - x0, dy = y1 - y0, L = Math.hypot( dx, dy ), a = Math.atan2( dy, dx );
+			g.lineCap = 'round';
+			for ( let d = 0; d < L; d += 1.6 ) {
 
-				g.strokeStyle = gray( 0.62 + 0.3 * ( i / 14 ) + ( rnd() - 0.5 ) * 0.15 ); g.lineWidth = 7 - i * 0.2;
-				g.beginPath(); g.moveTo( 64, y ); g.lineTo( 64 + s * w, y - 16 - rnd() * 4 ); g.stroke();
+				const x = x0 + dx * d / L, y = y0 + dy * d / L, tip = 1 - 0.45 * d / L;
+				for ( const s of [ - 1, 1 ] ) {
+
+					const t = a + s * ( 0.55 + rnd() * 0.6 ), n = len * tip * ( 0.75 + rnd() * 0.4 );
+					g.strokeStyle = gray( 0.42 + rnd() * 0.5 ); g.lineWidth = 1.2 + rnd() * 0.5;
+					g.beginPath(); g.moveTo( x, y ); g.lineTo( x + Math.cos( t ) * n, y + Math.sin( t ) * n ); g.stroke();
+
+				}
 
 			}
 
+		};
+		g.strokeStyle = gray( 0.35 ); g.lineWidth = 2.2;
+		g.beginPath(); g.moveTo( 64, 126 ); g.lineTo( 64, 8 ); g.stroke();
+		const shoots = [];
+		for ( let i = 0; i < 9; i ++ ) {
+
+			const y = 116 - i * 11.5, l = 46 - i * 4;
+			for ( const s of [ - 1, 1 ] ) shoots.push( [ 64, y, 64 + s * l * 0.82, y - l * 0.58 ] );
+
 		}
+		g.lineWidth = 1.4;
+		for ( const [ x0, y0, x1, y1 ] of shoots ) { g.strokeStyle = gray( 0.38 ); g.beginPath(); g.moveTo( x0, y0 ); g.lineTo( x1, y1 ); g.stroke(); }
+		for ( const [ x0, y0, x1, y1 ] of shoots ) needles( x0, y0, x1, y1, 9 );
+		needles( 64, 126, 64, 8, 11 );
 	} );
 	cell( 1, () => { // broad lobed cluster fanned from the base
 		for ( let i = 0; i < 9; i ++ ) leaf( 64, 124, ( i - 4 ) * 0.34 + ( rnd() - 0.5 ) * 0.2, 70 + rnd() * 34, 34 + rnd() * 10, 0.62 + rnd() * 0.35 );

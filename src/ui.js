@@ -15,7 +15,8 @@ export const slider=(key,val,label,min,max,step=1,unit='')=>`<label class="range
 export const toggle=(key,val,label,disabled=false)=>`<label class="row switch">${label}<input aria-label="${label}" type="checkbox" role="switch" data-k="${key}" ${val?'checked':''} ${disabled?'disabled':''}></label>`
 export const num=(key,val,label,step=1,min=-1e5,max=1e5)=>`<label class="row">${label}<input aria-label="${label}" data-k="${key}" type="number" step="${step}" min="${min}" max="${max}" value="${val}"></label>`
 let timeout
-export function toast(msg){const t=$('.toast');t.textContent=msg;t.classList.add('on');clearTimeout(timeout);timeout=setTimeout(()=>t.classList.remove('on'),4300)}
+// on the launch field the toast rises above the launch card and telemetry, so it never covers the button it is about
+export function toast(msg){const t=$('.toast'),low=[...document.querySelectorAll('.field .console .controller,.field .telemetry')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0);t.style.bottom=low.length?(innerHeight-Math.min(...low.map(r=>r.top))+12)+'px':'';t.textContent=msg;t.classList.add('on');clearTimeout(timeout);timeout=setTimeout(()=>t.classList.remove('on'),4300)}
 export function modal(title,body,cls=''){
  const d=$('dialog');d.className=cls;d.innerHTML=`<div class="bar"><h2>${title}</h2>${ib('close','X','Close')}</div><div class="modalBody">${body}</div>`;if(!d.open)d.showModal()
 }
