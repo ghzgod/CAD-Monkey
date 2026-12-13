@@ -86,10 +86,11 @@ export function site(){
   const base=T(x,y,0).multiply(R(ang)),k=(lx,ly,lz,a,b,c,col,kd=0)=>draw(block,base.clone().multiply(T(lx,ly,lz)).multiply(S(a,b,c)),col,kd)
   k(0,0,0,w+.1,d+.1,.06,'#8d8a83',23)
   k(0,0,.06,w,d,h-.06,'#4a4d4c')
-  for(const sx of [-1,1])for(const sy of [-1,1])k(sx*(w/2-.025),sy*(d/2-.025),.06,.05,.05,h-.06,'#b9bab5')
+  // corner posts stand 3 mm proud of the cabinet and the grille slats 8 mm off it, so no two faces share a plane (no flicker)
+  for(const sx of [-1,1])for(const sy of [-1,1])k(sx*(w/2-.022),sy*(d/2-.022),.06,.056,.056,h-.06,'#b9bab5')
   k(0,0,h-.06,w+.01,d+.01,.06,'#b9bab5')
   k(0,0,.06,w+.01,d+.01,.05,'#b9bab5')
-  for(let z=.14;z<h-.08;z+=.045){k(0,-d/2-.004,z,w-.06,.006,.012,'#9c9e9a');for(const sx of [-1,1])k(sx*(w/2+.004),0,z,.006,d-.06,.012,'#9c9e9a')}
+  for(let z=.14;z<h-.08;z+=.045){k(0,-d/2-.008,z,w-.07,.006,.012,'#9c9e9a');for(const sx of [-1,1])k(sx*(w/2+.008),0,z,.006,d-.07,.012,'#9c9e9a')}
   draw(smoothLathe([[0,0,1],[w*.36,0,1],[w*.36,.025,1],[0,.025,1]],28),base.clone().multiply(T(0,0,h)),'#2c2e2e',0)
   k(0,0,h+.026,w*.7,.012,.01,'#8a8c88');k(0,0,h+.026,.012,w*.7,.01,'#8a8c88')
  }
@@ -115,7 +116,10 @@ export function site(){
  cube(12.54,-1.695,0,8.96,.14,1.08,brick,6)
  for(let x of [8.14,16.94])cube(x,-1.61,0,.38,.38,3.55,brick,6)
  // main roof stops short of the balcony deck at the rear; the porch hip carries the rear eave (p14, real46)
- hip(4.09,7.68,3.41,21.53,17.535,2.58)
+ // its east eave runs .575 m out from the north stretch of the east wall; a short hip carries the eave out the same
+ // distance round the 0.4 m bump of the south stretch, so the gutter line steps with the wall (her east notes, p26)
+ hip(3.89,7.68,3.41,21.13,17.535,2.58)
+ hip(14.38,10.85,3.395,.95,2.73,.14)
  hip(...roofs[1])
  // The west wing roof stops at the upper rear wall: the balcony deck is a walkway with no roof inside its footprint (p14, real53)
  hip(-7.615,8.1,3.4,9.37,16.7,.8)
@@ -125,8 +129,9 @@ export function site(){
  // the upper hip's north eave stops over the stucco post, so the deck sticks out past it (p14); roofs[3] keeps the walking footprint, which stops
  // at the upper rear wall so the deck and the porch under it stay open ground for the monkey
  hip(-7.65,10.61,6.2,9.3,15.08,1.63)
- // Roof fixtures seen on the shingles (real55, real56, photo 01): terracotta vent stacks with caps, a louvred box vent
- for(const [x,y] of [[4.1,13.2],[11.9,10.1],[14.6,4.2]]){
+ // Roof fixtures seen on the shingles (real55, real56, photo 01): a terracotta vent stack with its cap at the back, a louvered
+ // box vent; none on the garage or the east slope (p26, p46)
+ for(const [x,y] of [[4.1,13.2]]){
   const z=roofAt(x,y)-.06
   cube(x,y,z,.3,.3,.55,'#a8654a',0)
   cube(x,y,z+.55,.38,.38,.05,'#7a4a38',0)
@@ -138,18 +143,17 @@ export function site(){
  // bronze aluminum sliders with light vertical blinds behind the glass: a wide one near the west end, a narrow one right of center
  for(const [x,w] of [[-10.68,1.3],[-6.83,.9]])windowAt(x,3.82,4.75,w,1.1,0,12,'#3a3330','#3a3330')
  // Upper west wall, as photo real53 shows it: a tall window each side of the chimney bay and a small high one toward the front
- for(const [y,w,z,h] of [[5.4,1.35,4.55,1.3],[8.2,.95,4.75,.95],[10.3,1.1,3.95,1.75],[15.05,.85,3.95,1.75]])windowAt(-11.73,y,z,w,h,-PI/2,8,'#3a3330','#3a3330')
+ // the two tall ones start higher above the wing roof ledge, and the small one is a taller single-hung with a meeting rail
+ for(const [y,w,z,h] of [[5.4,1.35,4.55,1.3],[8.2,.9,4.6,1.2],[10.3,1.1,4.2,1.5],[15.05,.85,4.2,1.5]])windowAt(-11.73,y,z,w,h,-PI/2,8,'#3a3330','#3a3330')
+ cube(-11.81,8.2,5.2,.05,.9,.04,'#3a3330',0)
  // the corner bedroom's west window lines up with its front window: same sill, head and bronze frame (real59, p37)
  windowAt(-11.8,4,1.69,1.64,1.27,-PI/2,12,'#3a3330','#3a3330')
- for(const [x,y,z] of [[-11.36,11.9,7.59]]){
-  cube(x,y,3.27,.91,.96,z-3.27,plaster)
-  if(x<-10){ // shoulder: the stack projects from the wall, steps back, then slants in as it rises (real53)
-   cube(x-.14,y,3.27,1.19,1.2,2.2,plaster)
-   cube(x-.14,y,5.47,.6,1.2,.02,plaster,10)
-   draw(block,T(x-.52,y,6.0).multiply(ry(.27)).multiply(S(.14,1.2,1.2)),plaster,10)
-   cube(x-.27,y,5.47,.3,1.1,1.1,plaster,10)
-  }
-  cube(x,y,z,.82,1.03,.12,stone);line([x,y,z],[x,y,z+.45],.17,trim)
+ // Chimney (p37, p38, her notes): one thick plain stucco chase standing .55 m proud of the upper west wall from the wing roof
+ // to well above the ridge line; on the first floor a firebox bump-out under the wing eave whose underside slants back to the wall
+ for(const [x,y,z] of [[-11.825,12.0,8.45]]){
+  cube(x,y,3.27,.95,1.2,z-3.27,plaster)
+  draw(prism([[-11.74,1.55],[-11.74,3.22],[-12.3,3.22],[-12.3,1.95]],1.2),T(0,y,0),plaster,10)
+  cube(x,y,z,.86,1.12,.12,stone);line([x,y,z],[x,y,z+.45],.17,trim)
   cube(x,y,z+.45,.49,.5,.08,trim)
  }
  // Front wall: tall openings behind dark solar screens between wide and narrow brick piers, as photo 59 spaces them
@@ -169,28 +173,30 @@ export function site(){
   line([x,y,b],[x,y-.22,b-.07],.053,'#765547')
  }
  draw(lowBall,T(.42,3.06,4.96).multiply(rx(.23)).multiply(S(.57,.71,.18)),'#efeee3')
- // Recessed entry (photos 59, 60, p29, p33): double raised-panel doors in natural stained wood with one white-framed
- // sidelight on the west (p29), set back in the brick front between brick returns; a porch light hangs on each return
+ // Recessed entry (photos 59, 60, p29, p33): double raised-panel doors in natural stained wood with a white-framed
+ // sidelight each side, set back in the brick front between brick returns; a porch light hangs on each return
  {
-  const DY=.62,DX=1.02,DZ=.63,door='#a8693a',shadow='#6a4222',field='#b67a48',cas='#ecebe4'
-  // Square white casing flush between the brick returns (x -.25 to 2.0): head, jambs and mullion share one front plane
+  const DY=.62,DX=.875,DZ=.63,door='#a8693a',shadow='#6a4222',field='#b67a48',cas='#ecebe4'
+  // Square white casing flush between the brick returns (x -.25 to 2.0): head, jambs and mullions share one front plane,
+  // with an equal sidelight each side of the door pair (her door note)
   const CY=.67,CT=.06,H=2.35,X0=-.25,X1=2.0
   const bar=(x0,x1,z,h)=>cube((x0+x1)/2,CY,z,x1-x0,CT,h,cas,17)
   bar(X0,X1,DZ+H,.1)
-  bar(X0,-.17,DZ,H)
-  bar(.11,.19,DZ,H)
-  bar(1.85,X1,DZ,H)
-  {const x0=-.17,x1=.11,x=(x0+x1)/2
+  bar(X0,-.175,DZ,H)
+  bar(.105,.185,DZ,H)
+  bar(1.565,1.645,DZ,H)
+  bar(1.925,X1,DZ,H)
+  for(const [x0,x1] of [[-.175,.105],[1.645,1.925]]){const x=(x0+x1)/2
    cube(x,CY,DZ,x1-x0,CT,.12,cas,17)
    cube(x,CY,DZ+H-.12,x1-x0,CT,.12,cas,17)
    cube(x,.655,DZ+.12,x1-x0-.06,.02,H-.24,glass,8)
   }
-  for(const [x0,x1] of [[.19,1.02],[1.02,1.85]]){
+  for(const [x0,x1] of [[.185,DX],[DX,1.565]]){
    const x=(x0+x1)/2,w=x1-x0
    cube(x,.7,DZ,w,.05,H,door,11)
-   for(const j of [-.195,.195])for(const [z,h] of [[.1,.72],[.9,.26],[1.24,.95]]){
-    cube(x+j,.665,DZ+z,.27,.03,h,shadow,11)
-    cube(x+j,.655,DZ+z+.035,.21,.02,h-.07,field,11)
+   for(const j of [-.165,.165])for(const [z,h] of [[.1,.72],[.9,.26],[1.24,.95]]){
+    cube(x+j,.665,DZ+z,.23,.03,h,shadow,11)
+    cube(x+j,.655,DZ+z+.035,.18,.02,h-.07,field,11)
    }
   }
   cube(DX,.69,DZ,.02,.05,H,shadow)
@@ -259,9 +265,14 @@ export function site(){
  cube(14.08,9.62,0,.4,4.04,3.31,plaster)
  // under one continuous eave (p26); the garage roof runs on north over the utility alcove and ends at y 9.6, where it meets
  // the house roof in a valley (real55, real56)
- for(const [X,Y,Z,W,H] of [[14.299,11.17,2.172,.52,.984],[13.899,15.78,1.724,1.574,1.475]]){
+ for(const [X,Y,Z,W,H] of [[14.299,11.17,2.172,.52,.984],[13.899,15.78,1.724,1.42,1.475]]){
   windowAt(X,Y,Z,W,H,PI/2,W<1?12:8)
   cube(X+.089,Y,Z,.043,.039,H,trim)
+ }
+ // the big one is a horizontal slider: its north sash sits in front, the south one a step further in (her east note)
+ {const X=13.899+.115,Y0=15.78,Y1=15.78+1.42/2,Z=1.724,H=1.475
+  for(const y of [Y0+.02,Y1-.02])cube(X,y,Z,.03,.04,H,trim)
+  for(const z of [Z,Z+H-.04])cube(X,(Y0+Y1)/2,z,.03,Y1-Y0,.04,trim)
  }
  for(let y of [12.122,14.4,16.391]){
   cube(13.917,y,.219,.045,.434,.164,'#302d26')
@@ -269,7 +280,7 @@ export function site(){
  }
  // Red paved utility alcove and wheelie bins
  cube(15.925,9.093,.005,3.29,2.974,.043,brick,6)
- for(let [x,y,w,h,body] of [[15.663,8.371,.774,1.228,'#282b2a'],[16.236,8.96,.707,1.165,'#515961'],[14.98,10.05,.483,.759,'#757975']]){
+ for(let [x,y,w,h,body] of [[15.663,8.371,.774,1.228,'#282b2a'],[16.236,8.96,.707,1.165,'#515961'],[15.42,10.05,.483,.759,'#757975']]){
   cube(x,y,.136,w*.95,w,h-.119,body)
   for(const s of [-1,1])line([x-w*.36,y+s*w*.45,.173],[x-w*.36,y+s*w*.55,.173],.132,'#151616')
   cube(x,y,h-.024,w*1.08,w*1.09,.076,'#393e40')
@@ -278,16 +289,21 @@ export function site(){
   cube(x+.496*w,y,h*.742,.03,w*.42,.098,'#373b3a')
   cube(x+.524*w,y,h*.758,.023,w*.259,.031,'#a8a398')
  }
- // Electric service on the stucco right beside the garage pier (real55, real56): a tall cream meter panel with the round
- // glass meter in its upper third and a small box under it; the gray disconnect box sits to the north, above the AC
- cube(14.305,7.85,.95,.05,.4,1.15,'#cfc9b4',0)
- cube(14.335,7.85,1.0,.01,.34,1.05,'#c3bda7',0)
- draw(rod,T(14.33,7.85,1.66).multiply(ry(PI/2)).multiply(S(.09,.09,.06)),'#d8dad6',0)
- cube(14.305,7.85,.45,.05,.22,.22,'#cfc9b4',0)
+ // Electric service on the garage's north wall right beside its brick pier (real55, real56, p47, her east notes): a tall
+ // cream meter panel with the round glass meter in its upper third and a small box under it; the gray disconnect box
+ // sits on the house wall to the north, above the AC
+ cube(16.45,7.625,.95,.4,.05,1.15,'#cfc9b4',0)
+ cube(16.45,7.655,1.0,.34,.01,1.05,'#c3bda7',0)
+ draw(rod,T(16.45,7.65,1.66).multiply(rx(-PI/2)).multiply(S(.09,.09,.06)),'#d8dad6',0)
+ cube(16.45,7.625,.45,.22,.05,.22,'#cfc9b4',0)
+ // downspout down the front of that pier from the garage gutter, kicking out onto the drive (p47)
+ line([17.34,7.5,.13],[17.34,7.5,3.45],.05,'#725248')
+ line([17.34,7.5,3.45],[17.55,7.5,3.57],.05,'#725248')
+ line([17.34,7.5,.13],[17.56,7.5,.06],.053,'#765547')
  cube(14.32,9.4,1.3,.08,.2,.3,'#8e908c',0)
  cube(13.9,9.4,.72,.03,.03,.58,'#8a8c88',0)
  // AC condenser against the wall just north of the alcove corner, the little metal can in front of it (real55, real56)
- acUnit(14.3,10.05,.74,.74,.8,PI/2)
+ acUnit(14.7,10.05,.74,.74,.8,PI/2) // its back 0.05 m off the wall's south stretch at x 14.28
  // White garden chair and low stool at the end of the garage
  const chair=[17.694,7.432]
  for(const [x,y,w,h] of [[...chair,.561,.465],[17.654,6.949,.304,.415]]){
@@ -304,7 +320,7 @@ export function site(){
  // Curved masonry edging, river stones, planters and low silvery foliage
  const edging=y=>17.55-.014*(y-10.7)**2-1.04*Math.max(0,y-16.85)**2/5
  const pebble=(x,y,z,w,h,d,c)=>draw(lowBall,T(x,y,z).multiply(S(w,h,d)),c)
- for(let j=0;j<30;j++){
+ for(let j=0;j<26;j++){
   const y=10.72+j*.281,x=edging(y),angle=-Math.atan((edging(y+.07)-edging(y-.07))/.14)
   const piece=(z,d,h,c)=>draw(block,T(x,y,z).multiply(R(angle)).multiply(S(d,.281/cos(angle)-.008,h)),c,14)
   piece(.01,.172,.155,['#a69a84','#9b8f7a','#ada18b','#968a76'][j%4])
@@ -342,18 +358,18 @@ export function site(){
   line([14.25,14.55,.12],[14.2,14.5,1.55],.012,'#4f6a33')
   for(let k=0;k<7;k++)flower(14.23+(r2()-.5)*.08,14.52+(r2()-.5)*.08,.95+k*.08,.035,k%2?'#b8243a':'#d23c52')
  }
- // the block wall turns west along the bed's north end and closes it against the raised walk; the back walk's concrete
- // runs right up to it (real58: the walk meets the curved block wall, never the soil or the shrubs)
- for(let k=0;k<8;k++){
+ // the block wall turns west along the bed's north end, just under the ramp's bed-side rail; the ramp and the walk
+ // meet it, never the soil or the shrubs (real58)
+ for(let k=0;k<10;k++){
   const x=13.72+(k+.5)*.2675,c=['#a69a84','#9b8f7a','#ada18b','#968a76'][k%4]
-  cube(x,19.09,.01,.2595,.172,.155,c,14)
-  cube(x,19.09,.165,.2595,.178,.075,'#b3a78f',14)
+  cube(x,17.95,.01,.2595,.172,.155,c,14)
+  cube(x,17.95,.165,.2595,.178,.075,'#b3a78f',14)
  }
  for(const [x,y,c] of [[16.77,11.66,white],[17.038,12.181,'#ba7455'],[16.82,13.239,'#985440'],[17.002,14.92,white],[16.62,15.44,'#a45e37']]){
   pot(x,y,.197,1,c===white?'#ece6d6':c,'#486a3a',50,rnd()<.5?['#e86d8d','#f2c1cf']:null)
  }
  // the big privet against the house's north-east corner, rooted in the corner bed (photo real58)
- for(let j=0;j<16;j++)oval(14.469+rnd()*.888,17.432+rnd()*.55,.37+rnd()*1.374,.433,.378,.663,'#2e492b')
+ for(let j=0;j<16;j++)oval(14.469+rnd()*.888,17.3+rnd()*.25,.37+rnd()*1.374,.433,.378,.663,'#2e492b')
  // Laundry door on the west wall (real53, p38): off-white door, a wide glass lite in its upper half over one raised panel,
  // white casing, brass knob and deadbolt; four gray concrete steps with a dark stained wood rail and balusters on the south side
  {
@@ -388,8 +404,8 @@ export function site(){
  // AC condenser on the west wall (p38): pale gray cabinet on a low pad, fine dark coil grille on the three open sides,
  // round fan guard on top, and the gray disconnect box on the stucco above it with its conduit running down
  acUnit(-12.15,11.44,.72,.74,.7,-PI/2)
- cube(-11.79,11.3,1.32,.08,.2,.28,'#9a9c98',0)
- cube(-11.77,11.3,.72,.03,.03,.6,'#8a8c88',0)
+ cube(-11.79,11.2,1.32,.08,.2,.28,'#9a9c98',0)
+ cube(-11.77,11.2,.72,.03,.03,.6,'#8a8c88',0)
  line([-14.36,12,0],[-14.36,12,2.16],.024,white)
  for(let j=0;j<4;j++){
   const p=(j,r)=>[-14.36+r*cos(j*PI/2),12+r*sin(j*PI/2),1.94]
@@ -411,7 +427,7 @@ export function site(){
  // the dark wood railing runs from that post to the west end and wraps it, and east of the post stucco knee walls close
  // the deck's corner nook on its north and east sides, open above them
  const bp=-1.0
- const rt=4.31,rcap=4.43,bz=3.6 // top rail, cap board on it, bottom rail (p14: the cap sits about 0.9 m over the deck)
+ const rt=4.31,rcap=4.43,bz=3.7 // top rail, cap board on it, bottom rail a hand's width clear of the deck (p14: the cap sits about 0.9 m over the deck)
  cube((-11.2+bp)/2,19.18,rt,bp+11.2,.12,.12,rail);cube((-11.2+bp)/2,19.18,rcap,bp+11.3,.2,.045,rail)
  cube((-11.2+bp)/2,19.18,bz,bp+11.2,.1,.09,rail)
  cube(-11.2,18,rt,.12,2.4,.12,rail);cube(-11.2,18,rcap,.2,2.5,.045,rail)
@@ -447,14 +463,14 @@ export function site(){
    for(const z of [z0,z0+h-.07])cube(wx+.1,sy,z,.05,w,.07,dk,0)
    cube(wx+.135,sy+.12,z0+1.0,.04,.03,.22,'#6d5a3f',0)
   }
-  // past the slider the bedroom wall comes out east a step onto the deck, so a stretch of wall stands beside the door (b_roof note)
-  cube(-3.1,16.84,3.57,.8,.22,ceil-3.57,plaster,10)
-  cube(xe,(yb+17.85)/2,3.4,.22,17.85-yb,sill-3.4,plaster,10)
+  cube(xe,(yb+17.85)/2,3.2,.22,17.85-yb,sill-3.2,plaster,10) // down to the porch roof, no dark board under it (her back note)
   cube(xe,(o0+o1)/2,sill,.28,o1-o0,.05,'#b9b2a4',10)
   cube(xe,(yb+o0)/2,sill,.22,o0-yb,hd-sill,plaster,10)
   cube(xe,(o1+17.85)/2,sill,.22,17.85-o1,hd-sill,plaster,10)
   cube(xe,(yb+17.85)/2,hd,.22,17.85-yb,6.05-hd,plaster,10)
-  hip(-2.15,(ys-.3+18.15)/2,6.2,3.3,18.15-ys+.3,.6)
+  // its eave stops 3 cm short of the upper roof's and 12 mm higher, so where the two roofs overlap their fascias, trims and gutters never
+  // share a face (a shared face shimmered over the balcony)
+  hip(-2.15,(ys-.3+18.12)/2,6.212,3.3,18.12-ys+.3,.6)
   // dropped soffit along the east eave over the port, its outer face under the fascia, with small dark recessed lights (her 166)
   cube(-.75,(yb+18.15)/2,ceil,.5,18.15-yb,.02,'#cfccbc',10)
   cube(-.51,(yb+18.15)/2,ceil,.04,18.15-yb,6.01-ceil,'#5a4030',0)
@@ -504,9 +520,9 @@ export function site(){
   cube(X(-1.27),my,g+.98,.03,.14,.07,'#d9d7d0',0)
   draw(rod,align([X(.0),my-.44,g+.16],[X(-.85),my-.32,g+.95],.075),hop,0)
  }
- // living room windows beside the alcove (p08): a close pair, each about 1.05 x 1.55 m with a 0.15 m pier between,
- // sill about 1 m up, bronze frames and wood blinds behind the glass
- for(const x of [-.45,.75])windowAt(x,17.04,1.0,1.05,1.55,PI,15,'#3a3330','#3a3330')
+ // living room windows (p08, p16): a close pair, each about 1.05 x 1.55 m with a 0.15 m pier between, just west of the
+ // middle porch pillar, sill and head level with the kitchen bay; bronze frames and wood blinds behind the glass
+ for(const x of [2.1,3.3])windowAt(x,17.04,1.41,1.05,1.55,PI,15,'#3a3330','#3a3330')
  windowAt(-10.1,16.76,4.05,1.65,1.6,PI)
  // Bedroom sliding glass door onto the balcony deck (p14, p15, real46): dark bronze two-panel slider from the deck up,
  // just west of the corner post, with a mat on the deck in front of it and a smaller bedroom window to the west
@@ -532,11 +548,12 @@ export function site(){
   // stretch of wall toward the back window; the north panel slides and sits inset, the south one is forward with the handle
   {
    const y0=back+1.31,y1=y0+1.8,z0=.19,h=2.1,st=.07,sil='#a7a69f'
-   cube(ax0-.1,(17.0+y1+.3)/2,0,.2,y1+.3-17.0,3.18,plaster,10) // the wall runs on past the door, under the balcony
-   // the rear wall under the balcony comes out to meet the slider wall's corner, so the two walls close flush
-   cube((-11.75+ax0)/2,(17.0+y1+.3)/2,0,ax0+11.75,y1+.3-17.0,3.18,plaster,10)
-   // north of the slider the wall turns and comes out east into the nook mouth, so from the yard it hides the slider (p14 note)
-   cube(ax0+.54,(y1+.07+y1+.3)/2,0,1.08,.23,3.18,plaster,10)
+   // the slider wall runs on past the door out toward the yard, ending in line with the balcony's corner pillar, and the
+   // rear wall under the balcony comes out to meet its corner, so the two walls close flush. No return wall in front of
+   // the slider: from the yard you see straight in to the door (her note)
+   const yw=17.785
+   cube(ax0-.1,(17.0+yw)/2,0,.2,yw-17.0,3.18,plaster,10)
+   cube((-11.75+ax0)/2,(17.0+yw)/2,0,ax0+11.75,yw-17.0,3.18,plaster,10)
    cube(ax0+.01,(y0+y1)/2,z0,.05,y1-y0+.1,h+.05,dkf,0)
    cube(ax0+.07,(y0+y1)/2,z0,.14,y1-y0,.025,'#7d7a74',0)
    // jambs and head stand 0.13 m proud of the wall, so the north panel reads set back inside its frame
@@ -578,29 +595,33 @@ export function site(){
  const solidOval=(x,y,z,a,b,c,color)=>draw(lowBall,T(x,y,z).multiply(S(a,b,c)),color)
  const deckZ=.675
  cube(.6375,18.3,0,26.225,2.65,.18,stone) // ends at the corner bed (photos real57, real58): the bed is soil, never slab
- // the raised walk (the wheelchair ramp's landing) ends at the corner bed: the bed's block wall and shrubs sit beside it, never on it (photo real58)
- cube(7.68,18.26,0,12.05,2.67,deckZ,'#9d9a92',23)
- // one porch eave: the hip stops at the fascia line, its east end flush with the main roof's east eave, so no second
- // eave or ceiling hangs past the beam and its gutter is the only gutter; a small hip carries the porch's north-east
- // corner past the house wall to the last pillar (p13, p26). roofs[5] is the walking footprint, cut short at the house
- // line so the porch under these stays open ground
- hip(8.93,16.39,3.46,11.86,6.6,1.2)
- hip(14.71,18.345,3.46,2.62,2.69,.55)
+ cube(-5.41,19.77,0,14.13,.3,.18,stone) // under the balcony the slab comes a little farther out toward the yard (her note)
+ // the raised deck runs from the steps to just past the kitchen bay; from there a wheelchair ramp falls east (her photos
+ // u11, u12, 179 to 182): full deck depth to the house corner, then a 1.5 m strip past the last pillar and the corner bed
+ // down onto the side walk that runs to the driveway. rampZ is its walking height
+ const rx0=11.4,rx1=16.6,rampZ=x=>x<=rx0?deckZ:Math.max(.02,deckZ*(1-(x-rx0)/(rx1-rx0))),rA=rampZ(13.7)
+ cube((1.655+rx0)/2,18.26,0,rx0-1.655,2.67,deckZ,'#9d9a92',23)
+ draw(prism([[rx0,0],[13.7,0],[13.7,rA],[rx0,deckZ]],2.67),T(0,18.26,0),'#9d9a92',23)
+ draw(prism([[13.7,0],[rx1,0],[rx1,.02],[13.7,rA]],1.5),T(0,18.85,0),'#9d9a92',23)
+ // one porch eave: the hip stops at the fascia line, its east end a little inside the main roof's east eave and the last
+ // pillar in line with the house's east wall (p26, her east notes), so no roof crosses another's edge and its gutter is
+ // the only gutter. roofs[5] is the walking footprint, cut short at the house line so the porch under it stays open ground
+ hip(8.675,16.39,3.46,11.35,6.6,1.2)
  // Porch roof carried over the whole deck on four square brick pillars: stucco beam, brown fascia and gutter, flat stucco soffit
- const pillars=[-1.0,4.52,10.87,15.87],bx0=3.0,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
+ const pillars=[-1.0,4.52,10.87,14.08],bx0=3.0,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
  cube(bcx,19.405,3.2,bl,.45,.2,plaster,10)
  cube(bcx,19.66,3.12,bl,.05,.36,'#5a4030',0)
- cube(bcx,18.3,3.22,bl,2.6,.04,'#cfccbc',10)
+ cube(bcx,18.3,3.214,bl,2.6,.046,'#cfccbc',10)
  // the fascia returns along the porch's east end, closing the gap between the soffit and the hip's eave (p14)
  cube(bx1+.025,18.33,3.12,.05,2.66,.36,'#5a4030',0)
- cube(14.95,17.0,3.12,2.14,.05,.36,'#5a4030',0)
+ cube(14.055,17.0,3.12,.35,.05,.36,'#5a4030',0)
  // square recessed lights along the soffit (p13): pale lenses in a thin dark rim
  for(const x of [6.0,9.8,13.6]){cube(x,18.5,3.192,.3,.3,.028,'#5a5248',0);cube(x,18.5,3.188,.24,.24,.01,'#d9d5c6',0)}
  for(const x of pillars)cube(x,19.405,0,.45,.45,3.2,'#d6bda3',16)
  {const m0=-1.0,m1=3.0,mc=(m0+m1)/2,mw=m1-m0,pvc='#ecebe4'
   const ye=17.98,ze=3.2
   draw(prism([[ye,ze+.05],[16.2,ze+.05+.15*(ye-16.2)],[16.2,ze+.15*(ye-16.2)],[ye,ze]],mw+.1),T(mc,0,0).multiply(R(PI/2)),roof,7) // shingles, rising under the main eave
-  cube(mc,ye+.01,ze-.16,mw+.1,.05,.21,'#5a4030',0) // fascia
+  cube(mc,ye+.01,ze-.16,mw+.1,.05,.21,plaster,10) // stucco fascia band under the deck end (p14)
   cube(mc,(17.04+ye)/2,ze-.16,mw,ye-17.04,.03,'#cfccbc',10) // soffit
   cube(.9,17.5,ze-.188,.3,.3,.028,'#5a5248',0);cube(.9,17.5,ze-.192,.24,.24,.01,'#d9d5c6',0)
   cube(2.975,18.33,3.12,.05,2.66,.36,'#5a4030',0) // the left roof's west fascia, facing the open gap
@@ -612,9 +633,9 @@ export function site(){
  // the balcony reaches the jacuzzi's east side, and its two pale brick pillars stand in line with it, one at the corner and
  // one 1.6 m behind (p14, her notes); you walk between them from the porch in under the balcony
  cube(-1.0,17.785,0,.45,.45,3.18,'#d6bda3',16)
- cube(16.145,19.5,.03,.09,.09,3.6,'#4a3426',0)
+ cube(14.355,19.5,.03,.09,.09,3.6,'#4a3426',0)
  // Broom-finish slab on the deck, covered barbecue and a white propane tank
- cube(7.68,18.26,deckZ-.012,12.05,2.67,.012,'#aaa69d',23)
+ cube((1.655+rx0)/2,18.26,deckZ-.012,rx0-1.655,2.67,.012,'#aaa69d',23)
  cube(6.7,18.55,deckZ,.55,.5,.5,'#222426',0)
  draw(rod,T(6.7,18.55,deckZ+.5).multiply(ry(PI/2)).multiply(S(.3,.3,.62)).multiply(T(0,0,-.5)),'#1c1d1f',0)
  draw(lowBall,T(6.7,18.55,deckZ+.52).multiply(S(.34,.3,.2)),'#1c1d1f',0)
@@ -628,23 +649,31 @@ export function site(){
  }
  // Paired dark glass patio doors, bay windows and lanterns
  {
-  const C=[6.195,16.305],th=-3*PI/4,z0=.975,h=2.24,dk='#2e1f17',conc='#88857d'
+  // two-panel bronze slider like the office's (her note): each glass panel in its own stiles and rails, silver meeting
+  // stiles, the east panel set back in the track and the west one forward with the handle. 2.05 m tall so the frame
+  // stops under the porch's flat soffit. Every part sits at its own depth, so no two faces share one
+  const C=[6.195,16.305],th=-3*PI/4,z0=.975,h=2.05,W=2.08,st=.07,dk='#2e1f17',dkf='#3a3330',sil='#a7a69f',conc='#88857d'
   const base=T(C[0],C[1],0).multiply(R(th))
   const k=(lx,ly,lz,w,d,hh,c,kd=0)=>draw(block,base.clone().multiply(T(lx,ly,lz)).multiply(S(w,d,hh)),c,kd)
-  // the dark surround sits behind the glass plane and the stiles stand clear in front of it, so no two faces share a depth
-  // (a shared face made the handles flicker)
-  k(0,.1,z0-.085,2.16,.19,h+.17,dk)
-  windowAt(C[0],C[1],z0,2.08,h,th,8)
-  for(const dx of [-1.03,-.52,0,.52,1.03])k(dx,-.1,z0,dx===0?.09:.08,.05,h,dk)
-  for(const z of [z0,z0+h-.08])k(0,-.1,z,2.08,.05,.08,dk)
-  k(0,-.1,z0+.681,2.08,.05,.07,dk)
-  for(const dx of [-.1,.1])k(dx,-.145,z0+.67,.03,.04,.22,'#6d5a3f')
+  k(0,.1,z0-.085,W+.08,.19,h+.17,dk)
+  k(0,-.07,z0,W,.14,.025,'#7d7a74',0)
+  for(const lx of [-W/2-.03,W/2+.03])k(lx,-.065,z0,.06,.13,h+.05,dkf)
+  k(0,-.065,z0+h-.01,W+.12,.13,.06,dkf)
+  for(const [a,b,dy] of [[-W/2,.04,-.11],[-.04,W/2,-.04]]){
+   const c=(a+b)/2,w=b-a,meet=dy<-.1?b:a
+   k(c,dy,z0+.09,w-2*st,.012,h-.2,glass,8)
+   for(const z of [z0+.025,z0+h-.08])k(c,dy,z,w,.045,.08,dkf)
+   for(const x of [a+st/2,b-st/2])k(x,dy,z0+.025,st,.045,h-.025,Math.abs(x-meet)<st?sil:dkf)
+  }
+  k(-.06,-.15,z0+.92,.03,.03,.24,'#cfcdc6')
   // Two small concrete steps and sill plinth following the angle
   k(0,-.42,deckZ,2.6,.4,.12,conc,23)
   k(0,-.24,deckZ,2.4,.36,.24,conc,23)
   k(0,-.1,deckZ,2.2,.2,z0-deckZ,conc,23)
   draw(extrude([[3.9,15.57],[5.46,15.57],[6.93,17.04],[3.9,17.04]],0,deckZ-.004),T(),'#9d9a92',23)
-  draw(extrude([[3.9,15.57],[5.46,15.57],[6.93,17.04],[3.9,17.04]],3.18,3.22),T(),'#cbb591',10)
+  // the pocket's ceiling is the porch soffit carried in flat, same height and color, butting its edge (no lip). Both
+  // sit 6 mm under the main roof's trim board, which runs through the pocket, so they hide it instead of fighting it
+  draw(extrude([[3.9,15.57],[5.46,15.57],[6.89,17.0],[3.9,17.0]],3.214,3.26),T(),'#cfccbc',10)
  }
  for(const [x,o] of [[7.28,0],[4.47,-1.47]]){
   cube(x,17.13+o,2.66,.14,.15,.25,trim)
@@ -680,9 +709,20 @@ export function site(){
   pipe([x,y,top+.033],[x2,y,top+.033],.027)
  }
  balusters(4.73,10.65,19.511,deckZ+.04,1.628)
- balusters(11.02,13.62,19.51,deckZ+.04,1.628)
- for(let y=17.1;y<19.5;y+=.12)cube(13.66,y,deckZ+.04,.023,.022,1.628-deckZ-.04,railIvory)
- cube(13.66,18.3,1.628,.05,2.4,.043,railIvory)
+ // the ramp's guardrails follow its slope: the front run between the last two pillars and on past the downspout, a run
+ // along the bed side, and a short level one across the drop at the house corner
+ function rampRail(x,x2,y){
+  const n=Math.ceil((x2-x)/.118),hr=1.628-deckZ
+  for(let j=0;j<=n;j++){const X=x+(x2-x)*j/n;cube(X,y,rampZ(X)+.04,j===0||j===n?.046:.022,.023,hr-.04,railIvory)}
+  line([x,y,rampZ(x)+.025],[x2,y,rampZ(x2)+.025],.018,railIvory)
+  line([x,y,rampZ(x)+hr+.02],[x2,y,rampZ(x2)+hr+.02],.026,railIvory)
+  pipe([x,y,rampZ(x)+hr+.06],[x2,y,rampZ(x2)+hr+.06],.027)
+ }
+ rampRail(11.02,13.62,19.51)
+ rampRail(14.45,rx1,19.51)
+ rampRail(13.72,rx1,18.12)
+ for(let y=17.1;y<18.1;y+=.12)cube(13.72,y,rA+.04,.023,.022,1.628-deckZ-.04,railIvory)
+ cube(13.72,17.6,rA+.953,.05,1.04,.043,railIvory)
  balusters(1.7,2.46,19.51,deckZ+.04,1.628)
  for(let i=0;i<4;i++)cube(3.37,19.727+i*.29,0,1.78,.313,deckZ-.154*i,stone)
  for(const x of [2.474,4.245]){

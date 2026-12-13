@@ -114,8 +114,36 @@ const SURFACE = ( transparent ) => /* wgsl */`
 		col = mix( mix( face, faceAvg, smoothstep( 0.18, 0.5, bricksPerPx ) ), mortar, joint );
 		rough = 0.88; spec = 0.35;
 	} else if ( kind == 7.0 ) {
-		// heavy weathered shakes: dark charcoal, the lighter gray wear only on the exposed butts
-		col = pow( tex * 1.15, vec3f( 1.35 ) ) * vec3f( 0.44, 0.44, 0.45 );
+		// heavy hand-split shakes, weathered to charcoal (r51, p46): 0.25 m courses measured up the slope, shakes of
+		// uneven width with dark keyways between them, a pale worn butt along each course and the deep shadow the next
+		// course's butt throws on it; past a few pixels per course the pattern fades to its own average
+		let sinA = max( sqrt( max( 0.0, 1.0 - Nz.z * Nz.z ) ), 0.08 );
+		let along = select( Pz.x, Pz.y, abs( Nz.x ) > abs( Nz.y ) );
+		let sc = Pz.z / sinA / 0.25;
+		let row = floor( sc );
+		let fr = fract( sc );
+		var hr = bitcast<u32>( i32( row ) ) * 2654435761u;
+		hr = ( hr ^ ( hr >> 15u ) ) * 2246822519u;
+		let ro = f32( hr & 0xffffu ) / 65536.0;
+		let su = along / 0.21 + ro * 7.0;
+		let ci = vec2i( i32( floor( su ) ), i32( row ) );
+		var hh = ( bitcast<u32>( ci.x ) * 2376512323u ) ^ ( bitcast<u32>( ci.y ) * 3625457729u );
+		hh = ( hh ^ ( hh >> 16u ) ) * 2146121005u;
+		hh = ( hh ^ ( hh >> 15u ) ) * 2221713035u;
+		hh = hh ^ ( hh >> 16u );
+		let h1 = f32( hh & 0xffffu ) / 65536.0;
+		let h2 = f32( ( hh >> 16u ) & 0xffu ) / 256.0;
+		// a split shake's edge wanders: the keyway sits at a per-shake offset inside the cell
+		let fu = fract( su + ( h2 - 0.5 ) * 0.35 * fr );
+		let texL = dot( tex, vec3f( 0.3, 0.59, 0.11 ) );
+		let shake = vec3f( 0.205, 0.198, 0.19 ) * mix( 0.72, 1.22, h1 ) * ( 0.8 + 0.45 * texL ) * ( 1.0 + 0.12 * ( fr - 0.5 ) );
+		let butt = 1.0 - smoothstep( 0.0, 0.07, fr );
+		let shadow = smoothstep( 0.68, 1.0, fr );
+		let key = 1.0 - smoothstep( 0.0, 0.045, min( fu, 1.0 - fu ) );
+		var sh = shake + vec3f( 0.2, 0.2, 0.19 ) * butt * mix( 0.6, 1.0, h2 );
+		sh = sh * ( 1.0 - 0.6 * shadow ) * ( 1.0 - 0.65 * key );
+		let avg = vec3f( 0.205, 0.198, 0.19 ) * 0.82;
+		col = mix( sh, avg, smoothstep( 0.12, 0.45, max( fwidth( sc ), fwidth( su ) * 0.5 ) ) );
 		rough = 0.9; spec = 0.3;
 	} else if ( kind == 10.0 || kind == 11.0 || kind == 14.0 ) {
 		let ratio = select( 1.21, select( 3.75, 2.0, kind == 14.0 ), kind != 10.0 );

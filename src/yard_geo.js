@@ -50,8 +50,8 @@ export function orchardAt(x,y){
 // Hip roofs [x, y, base z, width, depth, rise], centered at x,y: house wings, upper block, porch, shed. These are the
 // walking and camera footprints (solid below the roof); yard.js draws the porch and upper hips larger over open ground.
 export const roofs=[
- [4.09,8.35,3.41,21.53,18.87,2.58],[12.43,3.63,3.61,10.3,11.94,1.73],[-7.615,8.785,3.4,9.37,18.63,.8],
- [-7.65,10.27,6.2,9.3,14.4,1.63],[10.43,8.376,3.317,10.92,7.743,1.306],[6.54,15.6,3.46,19.93,5.03,1.09],
+ [3.89,8.35,3.41,21.13,18.87,2.58],[12.43,3.63,3.61,10.3,11.94,1.73],[-7.615,8.785,3.4,9.37,18.63,.8],
+ [-7.65,10.27,6.2,9.3,14.4,1.63],[10.43,8.376,3.317,10.92,7.743,1.306],[5.46,15.6,3.46,17.78,5.03,1.09],
  [26,30,2.4,5.7,4.3,.8]]
 // roof surface height at (x,y) in meters, or -1 when the point is not over a roof
 export function roofAt(x,y){
@@ -89,9 +89,14 @@ export const solids=[
  {kind:'box',name:'bench',x0:5.76,x1:7.4,y0:19.62,y1:20.14,top:.95},
  {kind:'box',name:'bench',x0:8.3,x1:9.94,y0:19.62,y1:20.14,top:.95},
  {kind:'circle',name:'stool',x:7.85,y:19.93,r:.22,top:.5},
- {kind:'box',name:'veranda base slab',walk:true,x0:-12.47,x1:16.55,y0:16.98,y1:19.63,top:.18},
- {kind:'box',name:'veranda stem wall',walk:true,x0:1.65,x1:16.33,y0:16.93,y1:19.6,top:.675},
- ...[-1.0,4.52,10.87,15.87].map(x=>({kind:'box',name:'pillar',x0:x-.225,x1:x+.225,y0:19.18,y1:19.63,top:3.2})),
+ {kind:'box',name:'veranda base slab',walk:true,x0:-12.47,x1:13.75,y0:16.98,y1:19.63,top:.18},
+ {kind:'box',name:'veranda base slab',walk:true,x0:-12.47,x1:1.65,y0:19.6,y1:19.92,top:.18},
+ {kind:'box',name:'veranda stem wall',walk:true,x0:1.65,x1:11.4,y0:16.93,y1:19.6,top:.675},
+ // the wheelchair ramp east of the deck, in slices that step down its slope: full depth to x 13.7, then a strip past the
+ // corner bed to the side walk at x 16.6
+ ...Array.from({length:11},(_,i)=>{const a=i<5?11.4+i*.46:13.7+(i-5)*2.9/6,b=i<5?a+.46:a+2.9/6,m=(a+b)/2
+  return {kind:'box',name:'veranda ramp',walk:true,x0:a,x1:b,y0:i<5?16.93:18.1,y1:19.6,top:Math.max(.02,.675*(1-(m-11.4)/5.2))}}),
+ ...[-1.0,4.52,10.87,14.08].map(x=>({kind:'box',name:'pillar',x0:x-.225,x1:x+.225,y0:19.18,y1:19.63,top:3.2})),
  {kind:'box',name:'pillar',x0:-1.225,x1:-.775,y0:17.56,y1:18.01,top:3.18},
  {kind:'box',name:'balcony pillar',x0:-1.15,x1:-.85,y0:17.7,y1:18.0,top:3.4},
  ...[-11.1,-7.73,-4.37].map(x=>({kind:'box',name:'balcony post',x0:x-.07,x1:x+.07,y0:19.03,y1:19.17,top:3.04})),
