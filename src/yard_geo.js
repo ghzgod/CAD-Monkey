@@ -51,7 +51,7 @@ export function orchardAt(x,y){
 // walking and camera footprints (solid below the roof); yard.js draws the porch and upper hips larger over open ground.
 export const roofs=[
  [3.89,8.35,3.41,21.13,18.87,2.58],[12.43,3.63,3.61,10.3,11.94,1.73],[-7.615,8.785,3.4,9.37,18.63,.8],
- [-7.65,10.27,6.2,9.3,14.4,1.63],[10.43,8.376,3.317,10.92,7.743,1.306],[5.46,15.6,3.46,17.78,5.03,1.09],
+ [-7.775,10.27,6.2,9.55,14.4,1.63],[10.43,8.376,3.317,10.92,7.743,1.306],[5.46,15.6,3.46,17.78,5.03,1.09],
  [26,30,2.4,5.7,4.3,.8]]
 // roof surface height at (x,y) in meters, or -1 when the point is not over a roof
 export function roofAt(x,y){
@@ -164,7 +164,7 @@ export const walkDist=(X,Y)=>{
  }
  return best-WALK_W/2
 }
-export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-1.3,4.7,-3.4,.8),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
+export const paved=(X,Y)=>Math.min(pbox(X,Y,-12.6,16.7,16.8,21.9),pbox(X,Y,16.2,19.9,18.4,21.8),pbox(X,Y,15.5,17.2,16.8,19.6),pbox(X,Y,-1.3,4.7,-3.4,.8),pbox(X,Y,4.0,7.7,33.7,36.0),pbox(X,Y,37.2,51.2,-16.2,-9.8),X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
 
 // The yard lawn and the bare orchard floor round it. The lawn is a rounded rectangle traced off the z19 satellite tile
 // (g0.jpg, layout.json: x = (u - u0) / k, y = -(v - v0) / k): dark turf from the west oaks to the shed, the road verge to the

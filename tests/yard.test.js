@@ -7,7 +7,7 @@ test('roofAt follows the hip planes and is -1 off the house',()=>{
   assert.ok(ridge>=z+h-1e-9&&ridge<=Math.max(...roofs.map(r=>r[2]+r[5]))+1e-9,'ridge '+ridge)
   assert.ok(roofAt(x+w/2-.01,y)<z+.1||roofAt(x+w/2-.01,y)>=z,'eave')
  }
- assert.ok(Math.abs(roofAt(-7.65,10.27)-(6.2+1.63))<1e-9)
+ assert.ok(Math.abs(roofAt(-7.775,10.27)-(6.2+1.63))<1e-9)
  assert.equal(roofAt(-40,-10),-1)
  assert.equal(roofAt(0,-20),-1)
  assert.ok(eaves.length>8&&eaves.every(([a,b])=>a.length===3&&b.length===3))

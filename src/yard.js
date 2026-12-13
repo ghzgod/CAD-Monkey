@@ -128,7 +128,9 @@ export function site(){
  cube(-4.575,10.73,3.45,2.15,12,2.6,plaster)
  // the upper hip's north eave stops over the stucco post, so the deck sticks out past it (p14); roofs[3] keeps the walking footprint, which stops
  // at the upper rear wall so the deck and the porch under it stay open ground for the monkey
- hip(-7.65,10.61,6.2,9.3,15.08,1.63)
+ // its west eave reaches 0.8 m past the wall (her p37/p38 notes), with three small dark soffit lights under it
+ hip(-7.775,10.61,6.2,9.55,15.08,1.63)
+ for(const y of [11.1,10.3,8.6]){cube(-12.15,y,5.985,.16,.16,.025,'#2a2622',0);cube(-12.15,y,5.981,.11,.11,.006,'#bdb8a8',0)}
  // Roof fixtures seen on the shingles (real55, real56, photo 01): a terracotta vent stack with its cap at the back, a louvered
  // box vent; none on the garage or the east slope (p26, p46)
  for(const [x,y] of [[4.1,13.2]]){
@@ -792,27 +794,39 @@ export function site(){
   for(let x=x0+.2;x<x1;x+=.305)for(const [y,s] of [[y0,-1],[y1,1]])cube(x,y+s*.012,.12,.045,.026,wh-.12,batten,0)
   for(let y=y0+.2;y<y1;y+=.305)for(const [x,s] of [[x0,-1],[x1,1]])cube(x+s*.012,y,.12,.026,.045,wh-.12,batten,0)
   hip(...roofs[6])
-  for(const wx of [x0+1.45,x0+3])windowAt(wx,y0,1,.9,1.1,0,12,'#cfcabd','#cfcabd')
-  // lattice panel with hanging pots on the west end, 0.5 m in from the south corner and 2.5 m wide (p21 to p23, real51)
-  const lw=2.5,lh=1.55,ly=y0+.5,lz=.85,lx=x0-.02
+  // two tall narrow single-hung windows with a meeting rail across the middle (her shed notes)
+  for(const wx of [x0+1.45,x0+3]){windowAt(wx,y0,.85,.62,1.4,0,12,'#cfcabd','#cfcabd');cube(wx,y0-.075,1.52,.62,.05,.045,'#cfcabd',0)}
+  // lattice panel with hanging pots on the west end, 0.5 m in from the south corner and 2.5 m wide (p21 to p23, real51); it
+  // stops well under the roof (her note), with a small wall light above its south end
+  const lw=2.5,lh=1.2,ly=y0+.5,lz=.8,lx=x0-.02
+  cube(x0-.05,y0+.32,2.08,.07,.12,.18,'#2b2a27',0);draw(lowBall,T(x0-.1,y0+.32,2.12).multiply(S(.045,.045,.07)),'#efe3bf',21)
   for(const [u,z,w,h] of [[0,0,lw,.06],[0,lh-.06,lw,.06],[0,0,.06,lh],[lw-.06,0,.06,lh]])cube(lx-.01,ly+u+w/2,lz+z,.04,w,h,white,0)
   cube(lx+.005,ly+lw/2,lz,.02,lw,lh,'#8d8470',0)
   const ls=.16,lat=(u,z,v,q)=>line([lx-.02,ly+u,lz+z],[lx-.02,ly+v,lz+q],.011,white)
   for(let c=-lh;c<lw;c+=ls){const u0=Math.max(0,c),u1=Math.min(lw,c+lh);if(u1>u0)lat(u0,u0-c,u1,u1-c)}
   for(let c=0;c<lw+lh;c+=ls){const u0=Math.max(0,c-lh),u1=Math.min(lw,c);if(u1>u0)lat(u0,c-u0,u1,c-u1)}
-  for(const [u,z,col,s] of [[.45,1.25,'#a85d3d',.42],[1.25,1.1,'#7f8b85',.34],[2.0,1.2,'#b96b4a',.4],[.8,.65,'#d6cdb4',.36]]){
+  for(const [u,z,col,s] of [[.45,.95,'#a85d3d',.42],[1.25,.85,'#7f8b85',.34],[2.0,.95,'#b96b4a',.4],[.8,.5,'#d6cdb4',.36]]){
    pipe([lx-.03,ly+u,lz+z+.1],[lx-.12,ly+u,lz+z+.05],.008,metal)
    draw(potG,T(lx-.2,ly+u,lz+z-.1).multiply(S(s,s,s)),col,21)
   }
-  // cream panel door on the north face by the west corner (photo p22), white casing, brass knob, a concrete stoop where the walk ends
+  // flush door in the siding's own color on the north face by the west corner (photo p22, her note): no panels, thin casing,
+  // brass knob on its right as you face it, a concrete stoop where the walk ends
   {
    const dx=x0+1.05,dw=.9,dh=2.02
-   cube(dx,y1+.035,.12,dw+.16,.05,dh+.08,white,17)
-   cube(dx,y1+.06,.13,dw,.04,dh,'#e6dfc8',17)
-   for(const [z,h] of [[.3,.75],[1.2,.8]])for(const q of [-1,1])cube(dx+q*.22,y1+.085,.13+z,.32,.012,h,'#d9d1b8',17)
-   draw(lowBall,T(dx+.33,y1+.11,1.05).multiply(S(.03,.03,.03)),'#b08a3e',0)
+   cube(dx,y1+.035,.12,dw+.12,.05,dh+.06,batten,0)
+   cube(dx,y1+.06,.13,dw,.04,dh,t1,0)
+   draw(lowBall,T(dx-.36,y1+.11,1.0).multiply(S(.03,.03,.03)),'#b08a3e',0)
    cube(dx,y1+.45,0,1.3,.9,.08,'#8c8983',23)
   }
+  // a louvered box vent on the south slope and a weathervane on the ridge (her shed notes)
+  {const vx=sx+.9,vy=sy-.9,vz=roofAt(vx,vy)
+   cube(vx,vy,vz-.05,.36,.36,.17,'#3a3b3a',0);cube(vx,vy,vz+.12,.42,.42,.03,'#3a3b3a',0)
+   const rz=roofAt(sx,sy)+.02
+   line([sx,sy,rz],[sx,sy,rz+1.0],.012,'#1e1f1e')
+   for(const [a,b] of [[[sx-.22,sy,rz+.6],[sx+.22,sy,rz+.6]],[[sx,sy-.22,rz+.6],[sx,sy+.22,rz+.6]]])line(a,b,.006,'#1e1f1e')
+   draw(block,T(sx,sy,rz+.88).multiply(S(.5,.012,.1)),'#1e1f1e',0)
+   draw(prism([[sx+.25,rz+.83],[sx+.36,rz+.88],[sx+.25,rz+.93]],.012),T(0,sy,0),'#1e1f1e',0)
+   draw(lowBall,T(sx,sy,rz+1.0).multiply(S(.03,.03,.03)),'#1e1f1e',0)}
   // white urns at the base
   for(const [x,y,s] of [[x0-.42,y0+.3,1.15],[x0-.4,y0+1.05,1.0]])draw(potG,T(x,y,0).multiply(S(s,s,s)),'#ece8dc',21)
  }
@@ -977,11 +991,29 @@ export function site(){
  }
  for(let y of [arborY,arborY+.83])acube(arborX,y,2.301,2.87,.106,.157)
  for(let j=0;j<7;j++)acube(arborX+(j-3)*.417,arborY+.415,2.418,.043,1.344,.085)
- for(let x of [arborX-.414,arborX+.414])draw(lathe([[0,0],[.105,0],[.077,.09],[.103,.19],[.068,.3],[.112,.372],[0,.372]],14),T(x,arborY+.404,0),'#e3ddcb')
- cube(arborX,arborY+.404,.372,1.23,.398,.088,'#e3ddcb')
+ // terracotta garden bench under it (u13): a thick slab with a carved edge on two squatting animal figures, in a bark
+ // mulch bed (paved in yard_geo, painted in Aerial.js) with a stepping stone of two red pavers in front and white pots
+ const tc='#b4603e',tcd='#9a4e31',by=arborY+.404
+ for(const x of [arborX-.42,arborX+.42]){
+  cube(x,by,.02,.3,.3,.05,tcd,0)
+  draw(lowBall,T(x,by,.17).multiply(S(.13,.12,.15)),tc,0)
+  draw(lowBall,T(x,by-.06,.31).multiply(S(.085,.08,.08)),tc,0)
+  for(const sx of [-.05,.05])draw(lowBall,T(x+sx,by-.07,.39).multiply(S(.025,.02,.035)),tc,0)
+ }
+ cube(arborX,by,.37,1.24,.4,.07,tc,0)
+ cube(arborX,by,.335,1.18,.34,.035,tcd,0)
+ for(const [x,y,w,d] of [[arborX-.2,arborY-.42,.62,.34],[arborX+.42,arborY-.42,.62,.34],[arborX-1.62,arborY+.1,.5,.5],[arborX+1.62,arborY+.75,.5,.5]])
+  cube(x,y,.003,w-.02,d-.02,.03,'#a8574a',0)
+ pot(arborX-1.62,arborY+.1,.033,1.05,'#e9e5dc','#3f6a35',50,['#e0457b','#f07aa0'])
+ pot(arborX+1.62,arborY+.75,.033,1.05,'#e9e5dc','#4f7a3a',50)
 
- line([17,22,0],[17,22,2.6],.052,trim)
- for(const x of [16.68,17,17.32]){line([17,22,2.27],[x,22,2.57],.023,trim);oval(x,22,x===17?2.89:2.65,.14,.14,.15,white)}
+ // three-globe cast-iron lamp post, dark green (her p23 note): fluted flared base, a collar under the arms, scrolled arms
+ {const lg='#22372b'
+  draw(lathe([[0,0],[.16,0],[.16,.06],[.1,.14],[.085,.42],[.06,.5],[0,.5]],12),T(17,22,0),lg,0)
+  line([17,22,.45],[17,22,2.6],.045,lg)
+  draw(lathe([[0,0],[.07,0],[.09,.04],[.07,.08],[0,.08]],12),T(17,22,2.22),lg,0)
+  for(const x of [16.68,17,17.32]){line([17,22,2.27],[x,22,2.57],.023,lg);if(x!==17)line([x,22,2.57],[x+(x-17)*.15,22,2.47],.014,lg);draw(lowBall,T(x,22,(x===17?2.89:2.65)+.1).multiply(S(.14,.14,.16)),'#f4f1e6',21);draw(rod,align([x,22,(x===17?2.89:2.65)-.07],[x,22,(x===17?2.89:2.65)-.02],.05),lg,0)}
+ }
  for(let i=-2;i<3;i++){cube(i*48+19,-37.4,0,.22,.22,9.1,wood);line([i*48+19,-37.4,9],[i*48+67,-37.4,9],.018,trim)}
  for(let i=0;i<16;i++){
   const x=3.45+i*.29

@@ -203,6 +203,12 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let conc = terConcrete( xz ) * joint;
 	c = mix( c, conc, ck );
 	cover = max( cover, ck );
+	// bark mulch bed under the garden arbor (u13): dark brown chips with pale and dark flecks, no grass
+	let mk = 1.0 - smoothstep( -aa, aa, decBox( p, 4.0, 7.7, 33.7, 36.0 ) );
+	let chip = hash21( floor( p * 30.0 ) );
+	let mulch = pow( vec3f( 0.34, 0.24, 0.17 ), vec3f( 2.2 ) ) * ( 0.55 + 0.8 * chip ) + vec3f( 0.03, 0.025, 0.02 ) * step( 0.9, hash21( floor( p * 47.0 ) + 3.7 ) );
+	c = mix( c, mulch, mk );
+	cover = max( cover, mk );
 	let pr = decBox( p, 17.15, 30.7, 7.72, 18.6 );
 	let pk = 1.0 - smoothstep( -aa, aa, pr );
 	// the walk along the bed's block wall is the same jointed concrete as the back walk and the drive (photos 26, 56); its
