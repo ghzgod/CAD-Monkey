@@ -44,8 +44,13 @@ export class LimbIK {
 		for ( const k in this.limbs ) {
 
 			const l = this.limbs[ k ], j = model.skin.joints.indexOf( l.end );
-			l.flat = 0; l.restQ = new Quaternion();
-			if ( j >= 0 ) new Matrix4().fromArray( ibm, j * 16 ).invert().decompose( new Vector3(), l.restQ, new Vector3() );
+			l.flat = 0; l.restQ = new Quaternion(); l.palm = null;
+			const bindP = new Vector3();
+			if ( j >= 0 ) new Matrix4().fromArray( ibm, j * 16 ).invert().decompose( bindP, l.restQ, new Vector3() );
+			// the way the paw points in the bind pose ( wrist to the middle of the fingers ), for an oriented grip
+			l.bindDir = new Vector3( 0, 0, 1 );
+			const jt = l.tip >= 0 ? model.skin.joints.indexOf( l.tip ) : - 1;
+			if ( j >= 0 && jt >= 0 ) { new Matrix4().fromArray( ibm, jt * 16 ).invert().decompose( l.bindDir, new Quaternion(), new Vector3() ); l.bindDir.sub( bindP ).normalize(); }
 
 		}
 
@@ -93,7 +98,7 @@ export class LimbIK {
 	release( limb, rate = 5 ) {
 
 		const l = this.limbs[ limb ];
-		l.goal = 0; l.flat = 0;
+		l.goal = 0; l.flat = 0; l.palm = null;
 		l.rate = rate;
 
 	}
@@ -243,7 +248,19 @@ export class LimbIK {
 		// a planted paw lies flat the way the rest pose holds it, whatever the clip did to the wrist
 		if ( l.flat > 0 ) {
 
-			const endLocal = loNew.clone().invert().multiply( l.restQ );
+			let want = l.restQ;
+			if ( l.palm ) {
+
+				// an oriented paw: the bind pose turned so the fingers point along palm.dir and the palm faces palm.normal
+				const basis = ( d, n, out ) => { _t.copy( d ).normalize(); _b2.copy( n ).addScaledVector( _t, - n.dot( _t ) ).normalize(); _c.crossVectors( _t, _b2 ); return out.makeBasis( _b2, _t, _c ); };
+				basis( l.bindDir, _a.set( 0, - 1, 0 ), _m );
+				const B0 = _m.clone(); basis( l.palm.dir, l.palm.normal, _m );
+				const turn = new Quaternion().setFromRotationMatrix( _m.multiply( B0.invert() ) );
+				want = turn.multiply( l.restQ );
+
+			}
+
+			const endLocal = loNew.clone().invert().multiply( want );
 			const cur = new Quaternion( ...m.local[ l.end ].r );
 			cur.slerp( endLocal, Math.min( 1, l.flat * l.weight ) );
 			m.local[ l.end ].r.set( [ cur.x, cur.y, cur.z, cur.w ] );

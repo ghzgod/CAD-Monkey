@@ -68,3 +68,13 @@ html body[data-page=field] footer{padding:0 max(var(--gut),env(safe-area-inset-r
 .camMenu.cols{display:grid;grid-template-columns:1fr 1fr;width:max-content;max-width:calc(100vw - 18px)}
 .camMenu.cols button{white-space:nowrap}
 .fieldBtn.armed{background:#c8261a;border-color:#a01513;color:#fff}.fieldBtn.armed svg{color:#fff}
+/* field footer: status and readout on the left, key chips in the middle, frame rate on the right; numbers never shift width */
+body[data-page=field] footer{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:24px;text-transform:none;letter-spacing:0;font:500 12px/1 'Inter Variable',Arial,sans-serif;color:var(--mid)}
+body[data-page=field] footer>div{min-width:0;white-space:nowrap}
+footer .fStat{gap:9px;justify-self:start}footer .fStat>span{color:var(--ink);font-weight:600}
+footer #where{font:500 12px var(--mono);font-variant-numeric:tabular-nums;color:var(--mid);padding-left:10px;border-left:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
+footer #where:empty{display:none}
+footer .footHint{justify-self:center;gap:16px}footer .footHint span{display:inline-flex;align-items:center;gap:6px;color:var(--mid)}
+footer .footHint kbd{font:600 10.5px/1 var(--mono);color:var(--ink);background:var(--solid);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:3px 5px 2px;min-width:18px;text-align:center}
+footer #fps{justify-self:end;gap:5px;font:500 11px var(--mono);font-variant-numeric:tabular-nums;color:var(--faint)}footer #fps b{font-weight:600;color:var(--mid);min-width:2ch;text-align:right}footer #fps b+b{margin-left:9px;min-width:4ch}
+@media(max-width:850px){body[data-page=field] footer{grid-template-columns:minmax(0,1fr) auto}}

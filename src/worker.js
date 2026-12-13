@@ -3,9 +3,9 @@ import {falconHash} from './falcon.js'
 import {loadFiles,unpack} from './import.js'
 import {rate,motors,fitsMount} from './physics.js'
 import {modelKey} from './sim/margin.js'
-import {simulate,monte} from './flight.js'
+import {simulate,monte,rerelease} from './flight.js'
 const table=new Map()
-self.onmessage=async({data:{id,task,files,url,parts,s}})=>{
+self.onmessage=async({data:{id,task,files,url,parts,s,t}})=>{
  const report=(message,value)=>postMessage({id,progress:{message,value}})
  try{
   let result,transfers=[]
@@ -32,6 +32,7 @@ self.onmessage=async({data:{id,task,files,url,parts,s}})=>{
    transfers=result.parts.map(m=>m.p.buffer)
   }else if(task==='rate')result=rate(parts,s)
   else if(task==='fly')result=simulate(rate(parts,s),s)
+  else if(task==='release')result=rerelease(t)
   else if(task==='batch')result=monte(rate(parts,s),s,v=>report('Simulating '+v+' / 100',v/100))
   else if(task==='motors'){
    // Only motors that fit the mount are flown, on the light path; the table is kept for this model and these settings.

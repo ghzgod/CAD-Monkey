@@ -37,6 +37,12 @@ export function play(name,v=1,rate=1,loop=false,duration,delay=0){
   const b=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),p=b.getChannelData(0)
   for(let i=1;i<p.length;i++)p[i]=name==='roar'?p[i-1]*.92+Math.random()*.32-.16:Math.random()-.5
   o.buffer=b;o.loop=true
+ }else if(name==='ignite'){
+  // igniter pop and crackle: a sharp low click, then a burst of sparse hot noise, about 0.15 s
+  o=ctx.createBufferSource()
+  const n=Math.floor(ctx.sampleRate*.16),b=ctx.createBuffer(1,n,ctx.sampleRate),p=b.getChannelData(0)
+  for(let i=0;i<n;i++){const u=i/ctx.sampleRate;p[i]=Math.sin(6.2832*210*u)*Math.exp(-u*85)*.9+(Math.random()*2-1)*Math.exp(-u*24)*(Math.random()<.22?1:.12)}
+  o.buffer=b
  }else{
   o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(380*rate,now);o.frequency.exponentialRampToValueAtTime(55,now+.03);duration=.045
  }

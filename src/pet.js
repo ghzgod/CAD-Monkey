@@ -144,7 +144,20 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 		tickHelmet( dt )
 		const H = P.H
 		const cmd = { mode: 'free', hold: false, goto: null, face: null, pose: '' }
-		const ride = !! c.ride
+		// he rides only if he was gripping the rocket when it lit; a monkey still on his way stays on the ground
+		if ( ! c.flying ) P.rider = !! c.ride && P.job === 'board' && P.gripped
+		// Space while he holds on: on the pad he climbs down and the ride is off; in flight he lets go at that moment
+		const jumpEdge = !! ( P.intent && P.intent.jump ) && ! P.prevJumpI
+		P.prevJumpI = !! ( P.intent && P.intent.jump )
+		if ( jumpEdge && P.possessed ) {
+
+			if ( ! c.flying && c.ride && P.job === 'board' && P.gripped ) { P.events.push( 'dismount' ); P.rider = false }
+			else if ( c.flying && P.job === 'flight' && ! ( c.release >= 0 && c.t >= c.release ) && ! P.letGo ) { P.letGo = true; P.events.push( 'letgo' ) }
+
+		}
+
+		if ( ! c.flying ) P.letGo = false
+		const ride = !! c.ride && ( ! c.flying || !! P.rider || P.job === 'flight' || P.job === 'descend' )
 		if ( ! c.flightPos ) P.flightDone = false
 		const inFlight = ride && c.flightPos && ! P.flightDone
 		const was = P.job
@@ -196,7 +209,8 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 
 			const fp = c.flightPos
 			P.climbT = 1; P.gripped = true
-			ridePos = [ pad[ 0 ] + fp[ 0 ], pad[ 1 ] + fp[ 1 ], max( 0, fp[ 2 ] ) ]
+			// holding on, he is exactly where his grip is on the rocket; after his own release the model flies him
+			ridePos = c.release >= 0 && c.t < c.release || c.release < 0 ? P.gripPoint( c ) : [ pad[ 0 ] + fp[ 0 ], pad[ 1 ] + fp[ 1 ], max( 0, fp[ 2 ] ) ]
 			P.flightLast = ridePos
 			if ( c.down && ! P.touched ) { P.touched = true; P.cheerT = 0 }
 			if ( P.touched ) { P.cheerT += dt; if ( P.cheerT > CHEER ) { endFlight( c ); ridePos = null } }
@@ -269,12 +283,28 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 
 	// ------------------------------------------------------------------ the state for the renderer
 
+	// where on the rocket he holds: the tail position plus the grip height up the axis ( same numbers the renderer uses )
+	P.gripHeight = ( c ) => {
+
+		const L = c.length, need = 0.63 + 0.261 * c.stand + 0.07 - c.padHeight
+		return max( min( 0.24 * L, 0.6 ), min( need, 0.85 * L ) )
+
+	}
+
+	P.gripPoint = ( c ) => {
+
+		const [ x, y, z, w ] = c.q, n = hypot( x, y, z, w ) || 1, h = P.gripHeight( c )
+		const ax = 2 * ( x * z + w * y ) / ( n * n ), ay = 2 * ( y * z - w * x ) / ( n * n ), az = 1 - 2 * ( x * x + y * y ) / ( n * n )
+		return [ c.rocketPos[ 0 ] + ax * h, c.rocketPos[ 1 ] + ay * h, max( 0, c.rocketPos[ 2 ] + az * h ) ]
+
+	}
+
 	P.compose = ( c, out, scripted, cmd, ridePos, geo ) => {
 
 		const b = body, H = P.H
 		let pose = 'idle', extra = {}
 		const moving = b.moving > 0.15
-		if ( P.job === 'flight' || P.job === 'cheer' ) pose = c.down || P.job === 'cheer' ? 'celebrate' : 'steer'
+		if ( P.job === 'flight' || P.job === 'cheer' ) pose = c.down || P.job === 'cheer' ? 'celebrate' : ( c.release >= 0 && c.t >= c.release ) ? 'steer' : 'grip' // he grips the rocket until his own release
 		else if ( ridePos && ( P.job === 'board' || P.job === 'descend' ) ) pose = P.climbT >= 1 ? 'grip' : 'climb'
 		else if ( b.state === 'roll' ) pose = 'roll'
 		else if ( b.state === 'air' ) { pose = 'leap'; extra.pitch = atan2( b.vz, max( 0.5, b.moving ) ); extra.vz = b.vz; extra.airT = b.airT }
@@ -296,8 +326,7 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 		const pos = ridePos || [ b.x, b.y, b.z ]
 		const L = c.length, padTop = c.padHeight
 		// the grip sits high enough that his feet and tail clear the plate
-		const need = 0.63 + 0.261 * c.stand + 0.07 - padTop
-		const grip = max( min( 0.24 * L, 0.6 ), min( need, 0.85 * L ) )
+		const grip = P.gripHeight( c )
 		P.activity = P.job === 'free' && out ? out.act + ':' + out.sub : P.job + ( out && out.act && P.job !== 'flight' && P.job !== 'cheer' ? ':' + out.act : '' )
 		P.act = body.state === 'ground' ? P.activity : P.activity + '/' + body.state
 		const helmet = { from: H.from, to: H.to, u: H.u, spot: [ H.spot[ 0 ], H.spot[ 1 ], H.spot[ 2 ] ], yaw: H.yaw }
@@ -364,7 +393,7 @@ export function createPet( { seed = ( Math.random() * 4294967296 ) >>> 0 } = {} 
 	P.view = () => {
 
 		const b = body, yaw = P.possessed ? P.view3.yaw : b.heading, pitch = P.view3.pitch || 0
-		const pos = [ b.x, b.y, b.z ], riding = P.job === 'board' || P.job === 'flight' || P.job === 'descend'
+		const pos = [ b.x, b.y, b.z ], riding = P.job === 'flight' || ( ( P.job === 'board' || P.job === 'descend' ) && P.climbT > 0 )
 		const e = P.eye
 		// from the skinned head bone, written by the renderer: his eyes, the way his head faces, and its up
 		if ( e.head && P.frameNo - P.eyeFrame < 6 ) {

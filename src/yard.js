@@ -600,22 +600,24 @@ export function site(){
  cube(-11.33,-38.51,1.22,.033,.036,.26,'#a03528')
  // Garden arbor and bench, globe lamp, lawn furniture and power lines
  // The garden arbor faces back down the lawn to the sliding glass doors.
- const arborX=5.85,arborY=34.42
+ // Bright white vinyl (the 2000 photos), square posts capped with pointed pyramid finials and a small knob
+ const arborX=5.85,arborY=34.42,aw='#f5f4f0',acube=(x,y,z,w,d,h)=>cube(x,y,z,w,d,h,aw,17),cap=lathe([[0,0],[.079,0],[.079,.035],[0,.17]],4)
  for(let x of [arborX-1.23,arborX+1.23]){
   for(let y of [arborY,arborY+.83]){
-   cube(x,y,0,.124,.124,2.49,white)
-   cube(x,y,2.475,.147,.147,.058,white)
-   solidOval(x,y,2.61,.086,.086,.123,white)
+   acube(x,y,0,.124,.124,2.49)
+   acube(x,y,2.475,.147,.147,.058)
+   draw(cap,T(x,y,2.533).multiply(R(PI/4)),aw,17)
+   draw(lowBall,T(x,y,2.71).multiply(S(.022,.022,.022)),aw,17)
   }
-  for(let z of [.42,1.96,2.375])cube(x,arborY+.415,z,.052,1.12,.085,white)
+  for(let z of [.42,1.96,2.375])acube(x,arborY+.415,z,.052,1.12,.085)
   for(let m=-3;m<=8;m++)for(let sign of [1,-1]){
    const z=.42+m*.194
    const low=max(.42,z),high=min(1.96,z+.709)
-   if(high>low)pipe([x,arborY+.42+sign*(low-z-.35),low],[x,arborY+.42+sign*(high-z-.35),high],.014,white)
+   if(high>low)draw(stick,align([x,arborY+.42+sign*(low-z-.35),low],[x,arborY+.42+sign*(high-z-.35),high],.014),aw,17)
   }
  }
- for(let y of [arborY,arborY+.83])cube(arborX,y,2.301,2.87,.106,.157,white)
- for(let j=0;j<7;j++)cube(arborX+(j-3)*.417,arborY+.415,2.418,.043,1.344,.085,white)
+ for(let y of [arborY,arborY+.83])acube(arborX,y,2.301,2.87,.106,.157)
+ for(let j=0;j<7;j++)acube(arborX+(j-3)*.417,arborY+.415,2.418,.043,1.344,.085)
  for(let x of [arborX-.414,arborX+.414])draw(lathe([[0,0],[.105,0],[.077,.09],[.103,.19],[.068,.3],[.112,.372],[0,.372]],14),T(x,arborY+.404,0),'#e3ddcb')
  cube(arborX,arborY+.404,.372,1.23,.398,.088,'#e3ddcb')
 

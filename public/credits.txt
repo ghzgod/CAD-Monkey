@@ -16,6 +16,9 @@ https://polyhaven.com/a/meadow_2
 Aerial context from USDA NAIP via The National Map USGSNAIPImagery. Esri World Imagery was consulted for the scene layout. No Google imagery is bundled. The house is authored geometry based on user-supplied photos and aerial views.
 https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer
 
+Distant ground imagery, streamed at runtime: Imagery: USDA, USGS The National Map (public domain)
+https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer
+
 Original capuchin rig and motion clips in tools/capuchin.py and cebus.cm are dedicated to CC0 1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 

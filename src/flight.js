@@ -29,6 +29,18 @@ function launchOf(r,s){
 const LABELS={ignition:'Ignition',railExit:'Rail exit',burnout:'Burnout',apogee:'Apogee',ejection:'Ejection',deploy:'Deployment'}
 const FAULTS={flutter:'Flutter limit',buckling:'Compression limit',couplerShear:'Joint separated',motorKickout:'Mount softened · motor lost',unstable:'Unstable flight',noDeploy:'No parachute',landingDamage:'Landing damage'}
 
+// the last ridden flight, kept so a player release can re-fly only the monkey's part
+let ctx=null
+export function rerelease(t){
+ if(!ctx)return null
+ const {base,res,spec,launch,s,world,clock}=ctx
+ const result={...base,events:base.events.map(e=>({...e})),log:base.log.map(a=>({...a}))}
+ ride(result,res,spec,launch,s,world,clock,t)
+ result.forced=t
+ result.log.at(-1).landed=true
+ return result
+}
+
 export function simulate(r,s,mode='flight'){
  const world=clamp(s.size||1,1,250),clock=sqrt(world),full=mode==='flight',spec=specFor(r,r.parts,s),launch=launchOf(r,s)
  const res=run(spec,launch,{world,noMonkey:true,light:!full,coarse:mode==='predict'?3:!full,stopAtApogee:mode==='predict',skipThermal:!full&&!!s.retained})
@@ -72,15 +84,18 @@ export function simulate(r,s,mode='flight'){
  result.log=log
  result.maxG=max(...log.filter(a=>a.t<=result.apogee).map(a=>a.acc))
  result.t=log.at(-1).t
- if(s.ride)ride(result,res,spec,launch,s,world,clock)
+ if(s.ride){
+  ctx=mode==='flight'?{base:{...result,events:result.events.map(e=>({...e})),log:log.map(a=>({...a}))},res,spec,launch,s,world,clock}:null
+  ride(result,res,spec,launch,s,world,clock)
+ }
  log.at(-1).landed=true
  return result
 }
 
-// The monkey rides to the release the model picks (thin air or apogee, whichever comes first), then steers its own
+// The monkey rides to a seeded release between burnout and the last safe opening height, then steers its own
 // canopy toward the pad. The model runs in the scaled world's units here: samples and events are put into world
 // metres and seconds, and the air and wind stay the real ones.
-function ride(result,res,spec,launch,s,world,clock){
+function ride(result,res,spec,launch,s,world,clock,force=null){
  const n=res.samples.length/N,iL=min(n-1,res.detail.landIdx)
  let samples=res.samples.subarray(0,(iL+1)*N),events=res.events,failures=res.failures
  if(world>1){
@@ -96,16 +111,15 @@ function ride(result,res,spec,launch,s,world,clock){
   samples=out
   events=events.map(e=>({...e,t:e.t*clock}));failures=failures.map(f=>({...f,t:f.t*clock}))
  }
- const env=launch.env,flown=flyMonkey({samples,events,failures,spec:{...spec,length:spec.length*world,refRadius:spec.refRadius*world},plan:{ride:true,canopy:'parachute'},wind:makeWind(env,launch.seed),atm:makeAtmosphere(env)})
+ const env=launch.env,flown=flyMonkey({samples,events,failures,spec:{...spec,length:spec.length*world,refRadius:spec.refRadius*world},plan:{ride:true,canopy:'parachute'},wind:makeWind(env,launch.seed),atm:makeAtmosphere(env),seed:launch.seed,forceRelease:force})
  if(!flown)return
- result.release=flown.tRelease
- result.events.push({t:flown.tRelease,label:'Monkey release'});result.events.sort((a,b)=>a.t-b.t)
+ result.release=flown.tRelease;result.releaseReason=flown.reason;result.releaseHeight=flown.releaseHeight;result.safeMin=flown.safeMin
+ if(flown.reason!=='ground')result.events.push({t:flown.tRelease,label:'Monkey release'});result.events.sort((a,b)=>a.t-b.t)
  const log=result.log,m=flown.samples,count=m.length/7,end=flown.tLanding
  // the rocket may land before the monkey does: hold it on the ground until the monkey is down
  const last=log.at(-1)
  for(let t=last.t+.1;t<end+.05;t+=.1)log.push({...last,t,v:[0,0,0],speed:0,acc:0,load:0})
  for(const a of log){
-  if(a.t<flown.tRelease)continue
   const k=min(count-1,round(a.t/DT)),o=k*7
   a.monkey=[m[o],-m[o+2],m[o+1]]
  }

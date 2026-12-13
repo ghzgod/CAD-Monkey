@@ -4,6 +4,7 @@ import { loadGLB } from '../engine/loaders/GLTF.js';
 import { Fur } from './Fur.js';
 import { LimbIK } from './IK.js';
 import { Helmet, blendMatrices, HELMET_R } from './Helmet.js';
+import { Pack } from './Pack.js';
 
 // The tufted capuchin, a real-size (about 3 kg, 40 cm body, 45 cm tail) skinned model with shell fur. This is the
 // skeleton and animation layer only: it knows how to blend clips, walk at a ground speed without sliding the feet,
@@ -31,6 +32,8 @@ const RAMP = 0.25; // s to fade from the previous pose into the locomotion layer
 const D2R = Math.PI / 180;
 const LOOK_YAW = 70 * D2R, LOOK_PITCH = 75 * D2R;
 
+// direction of each tail segment above the horizontal, toward his back ( radians ): the base lifts, the rest arcs back and down
+const TAIL_REST = [ 0.3, 0.02, - 0.4, - 0.8, - 1.1, - 1.3 ];
 const STANCE_DROP = 0.04, STANCE_PELVIS = 0.02; // m the body drops in the rest crouch, extra for the pelvis
 const _v1 = new Vector3(), _v2 = new Vector3(), _v3 = new Vector3(), _v4 = new Vector3(), _m1 = new Matrix4(), _m2 = new Matrix4(), _m3 = new Matrix4();
 
@@ -65,7 +68,12 @@ export class Monkey {
 		this.surfaceAt = null; // ( worldX, worldZ ) -> world height of the support under that point, when it is not the terrain
 		this.surfaceY = null; // world height of the support under him when it is not the terrain ( roof, crown, plate )
 		this.helmetObj = null;
+		this.pack = null;
+		this.packOn = false; // the parachute pack and harness are on his back
+		this.packOpen = 0; // 0 closed .. 1 open, set by the driver at the deployment
 		this._tailBones = null;
+		this._tailBack = { x: 0, z: -1 };
+		this.tailStiff = 1; // 1 carries the tail in its arc ( base up, rest back and down ), 0 lets it hang slack
 		this._hv = { p0: new Matrix4(), p1: new Matrix4(), m: new Matrix4(), has: false };
 
 	}
@@ -106,6 +114,7 @@ export class Monkey {
 		this.field.scene.add( this.root );
 		this.root.visible = false;
 		this.helmetObj = new Helmet( this.field.scene );
+		this.pack = new Pack( this.field.scene, model );
 		return this;
 
 	}
@@ -340,9 +349,11 @@ export class Monkey {
 
 	// ------------------------------------------------------------------ limbs on a surface
 
-	reach( limb, pos, { goal = 1, rate = 5 } = {} ) {
+	// palm: { dir, normal } ( in the root's frame: x to his left, y up, z forward ) turns the paw so the fingers point along dir and
+	// the palm faces normal; null keeps the clip's paw
+	reach( limb, pos, { goal = 1, rate = 5, palm } = {} ) {
 
-		this.targets[ limb ] = { pos, goal, rate };
+		this.targets[ limb ] = { pos, goal, rate, palm };
 
 	}
 
@@ -364,25 +375,29 @@ export class Monkey {
 
 	}
 
-	// hands and feet on the cylinder surface (the axis in the group's own frame is vertical at z = R - bodyZ). blend 0..1
-	gripLimbs( R, blend, phase = 0, amp = 0 ) {
+	// hands and feet ON the cylinder: each paw's wrist sits one palm's width off the surface at the axis plane, the hands with
+	// the palm facing the tube and the fingers up and round the front, the feet flat against the sides. The axis in the group's
+	// own frame is vertical at z = R - bodyZ. blend 0..1 overall; `plant` ( optional ) is a 0..1 weight per paw so a climb sets
+	// the paws one after another.
+	gripLimbs( R, blend, phase = 0, amp = 0, plant = null ) {
 
 		const zc = R - GRIP.bodyZ;
-		const phi = MathUtils.clamp( 0.05 / R, 0.3, 1.25 );
-		const on = ( side, y, ph ) => new Vector3( Math.sin( ph * side ) * R, y, zc - Math.cos( ph * side ) * R );
 		const hy = GRIP.chestY + GRIP.handUp, fy = GRIP.chestY - GRIP.footDown;
 		const sw = amp * Math.sin( phase * Math.PI * 2 ); // climbing: diagonal hand and foot pairs reach in turn
 		const local = {
-			handL: on( 1, hy + sw, phi ), handR: on( - 1, hy + 0.02 - sw, phi ),
-			footL: on( 1, fy - sw, phi * 0.9 ), footR: on( - 1, fy - 0.02 + sw, phi * 0.9 ),
+			handL: [ R + 0.012, hy + sw, zc + 0.004 ], handR: [ - R - 0.012, hy + 0.02 - sw, zc + 0.004 ],
+			footL: [ R + 0.016, fy - sw, zc - 0.004 ], footR: [ - R - 0.016, fy - 0.02 + sw, zc - 0.004 ],
 		};
-		const off = { handL: 0.016, handR: 0.016, footL: 0.02, footR: 0.02 }; // wrists and ankles just off the surface
+		const palm = {
+			handL: { dir: new Vector3( - 0.15, 1, 0.45 ), normal: new Vector3( - 1, 0, 0 ) },
+			handR: { dir: new Vector3( 0.15, 1, 0.45 ), normal: new Vector3( 1, 0, 0 ) },
+		};
 		this.root.updateMatrixWorld( true );
 		for ( const k in local ) {
 
 			const p = local[ k ];
-			p.z -= off[ k ];
-			this.reach( k, this.root.localToWorld( p ), { goal: 0.85 * blend, rate: 8 } );
+			const w = plant ? plant[ k ] : 1;
+			this.reach( k, this.root.localToWorld( _v1.set( p[ 0 ], p[ 1 ], p[ 2 ] ).clone() ), { goal: 0.95 * blend * w, rate: 10, palm: palm[ k ] || null } );
 
 		}
 
@@ -550,25 +565,35 @@ export class Monkey {
 		const W = m.world, n = B.length, N = n + 1;
 		const T = this._tc || ( this._tc = {
 			P: Array.from( { length: N }, () => new Vector3() ), X: Array.from( { length: N }, () => new Vector3() ), O: Array.from( { length: N }, () => new Vector3() ),
-			len: new Array( n ).fill( 0.05 ), ok: false, q: new Quaternion(), wq: new Quaternion(), pq: new Quaternion(), M: new Matrix4(), a: new Vector3(), b: new Vector3(), c: new Vector3(),
+			len: new Array( n ).fill( 0.05 ), ok: false, q: new Quaternion(), wq: new Quaternion(), pq: new Quaternion(), M: new Matrix4(), a: new Vector3(), b: new Vector3(), c: new Vector3(), r: new Vector3(),
 		} );
 		const { P, X, O, len } = T;
 		for ( let i = 0; i < n; i ++ ) P[ i ].set( W[ B[ i ] * 16 + 12 ], W[ B[ i ] * 16 + 13 ], W[ B[ i ] * 16 + 14 ] ).applyMatrix4( gm );
 		P[ n ].copy( P[ n - 1 ] ).multiplyScalar( 2 ).sub( P[ n - 2 ] );
 		for ( let i = 0; i < n; i ++ ) len[ i ] = Math.max( 0.01, P[ i ].distanceTo( P[ i + 1 ] ) );
 		if ( ! T.ok || X[ 0 ].distanceToSquared( P[ 0 ] ) > 2.25 ) { for ( let i = 0; i < N; i ++ ) { X[ i ].copy( P[ i ] ); O[ i ].copy( P[ i ] ); } T.ok = true; }
-		const dt = MathUtils.clamp( this._tailDt || 1 / 60, 1 / 240, 1 / 30 ), gdt = 9.81 * 1.6 * dt * dt, t = this.t;
+		const dt = MathUtils.clamp( this._tailDt || 1 / 60, 1 / 240, 1 / 30 ), gdt = 9.81 * 1.0 * dt * dt, t = this.t;
 		X[ 0 ].copy( P[ 0 ] ); O[ 0 ].copy( P[ 0 ] );
+		// The carried shape of a capuchin's tail: the base lifts a little off the rump, the rest arcs back and down, the tip
+		// hangs. It is built from his own back direction ( the horizontal part of the body's -Z, so a clinging body sends it
+		// away from the rocket ) and the world's up, and pulled on by `tailStiff` ( slack in a tumble ).
+		const grp = this.model.group.matrixWorld.elements, st = this.tailStiff === undefined ? 1 : this.tailStiff;
+		let bx = - grp[ 8 ], bz = - grp[ 10 ], bl = Math.hypot( bx, bz );
+		if ( bl < 0.2 ) { bx = this._tailBack.x; bz = this._tailBack.z; bl = Math.hypot( bx, bz ) || 1; }
+		bx /= bl; bz /= bl; this._tailBack.x = bx; this._tailBack.z = bz;
+		T.r.copy( X[ 0 ] );
 		for ( let i = 1; i < N; i ++ ) {
 
+			const a = TAIL_REST[ Math.min( i - 1, TAIL_REST.length - 1 ) ], seg = len[ i - 1 ];
+			T.r.x += bx * Math.cos( a ) * seg; T.r.z += bz * Math.cos( a ) * seg; T.r.y += Math.sin( a ) * seg;
 			const x = X[ i ], v = T.a.copy( x ).sub( O[ i ] ).multiplyScalar( 0.93 );
 			O[ i ].copy( x );
 			x.add( v );
-			x.y -= gdt;
+			x.y -= gdt * ( 1 - 0.7 * st );
 			// a slow side to side sway, stronger toward the tip
 			x.x += Math.sin( t * 1.3 + i * 0.7 ) * 0.00018 * i; x.z += Math.cos( t * 1.1 + i * 0.9 ) * 0.00018 * i;
-			// the clip's own shape pulls on the chain, weakly: the base follows it, the tip hangs
-			x.addScaledVector( T.b.copy( P[ i ] ).sub( x ), i === 1 ? 0.5 : i === 2 ? 0.1 : 0.03 );
+			// the carried shape pulls the chain onto its arc; the clip's own tail never decides it ( no curl forward )
+			x.addScaledVector( T.b.copy( T.r ).sub( x ), Math.min( 0.9, ( 0.34 + 0.05 * i ) * st ) );
 
 		}
 
@@ -662,10 +687,10 @@ export class Monkey {
 
 		const g = this.model.group;
 		if ( kind === 'ground' ) return out.makeRotationY( rig.yaw ).setPosition( rig.ground );
-		if ( kind === 'head' ) {
+		if ( kind === 'head' || kind === 'over' ) {
 
 			const h = this.bones.head, j = this.model.skin.joints.indexOf( h );
-			_m2.fromArray( this.model.world, h * 16 ).multiply( _m3.fromArray( this.model.skin.inverseBindMatrices, j * 16 ) ).multiply( _m3.makeTranslation( 0, 0.216, 0.2205 ) );
+			_m2.fromArray( this.model.world, h * 16 ).multiply( _m3.fromArray( this.model.skin.inverseBindMatrices, j * 16 ) ).multiply( _m3.makeTranslation( 0, 0.216 + ( kind === 'over' ? 0.15 : 0 ), 0.2205 ) );
 			return out.copy( g.matrixWorld ).multiply( _m2 );
 
 		}
@@ -675,54 +700,111 @@ export class Monkey {
 
 	}
 
-	// hand weights over a transition, so the grip closes at the start of a pick-up and opens at the end of a put-down
-	_handWeights( r ) {
+	// What the helmet is doing over a transition, as path segments [ u0, u1, from, to ]: the helmet is carried along each
+	// segment by his hands ( it is never flown on its own ), and wl / wr are how hard each hand holds it.
+	// Reaching down for it, lifting it to his chest, raising it over his head and lowering it on, and the reverse.
+	_helmetPlan( r ) {
 
-		const k = r.from + '>' + r.to, u = r.u, e = ( x ) => { x = MathUtils.clamp( x, 0, 1 ); return x * x * ( 3 - 2 * x ); };
-		if ( r.from === r.to ) return r.from === 'carry' ? [ 0, 1 ] : [ 0, 0 ];
-		switch ( k ) {
+		const e = ( x ) => { x = MathUtils.clamp( x, 0, 1 ); return x * x * ( 3 - 2 * x ); };
+		const u = r.u, k = r.from + '>' + r.to, hv = this._hv;
+		hv.lock = 1;
+		let seg = null, wl = 1, wr = 1;
+		if ( r.from === r.to ) {
 
-			case 'ground>hands': return [ e( u * 4 ), e( u * 4 ) ];
-			case 'hands>ground': { const w = 1 - e( ( u - 0.75 ) * 4 ); return [ w, w ]; }
-			case 'hands>head': { const w = 1 - e( ( u - 0.8 ) * 5 ); return [ w, w ]; }
-			case 'head>hands': { const w = e( u * 5 ); return [ w, w ]; }
-			case 'hands>carry': return [ 1 - e( u * 2.5 ), 1 ];
-			case 'carry>hands': return [ e( u * 2.5 ), 1 ];
+			seg = [ 0, 1, r.from, r.from ];
+			[ wl, wr ] = r.from === 'carry' ? [ 0, 1 ] : r.from === 'hands' ? [ 1, 1 ] : [ 0, 0 ];
+
+		} else switch ( k ) {
+
+			case 'ground>hands': wl = wr = e( ( u - 0.35 ) / 0.2 ); seg = u < 0.55 ? [ 0, 1, 'ground', 'ground' ] : [ 0.55, 1, 'ground', 'hands' ]; break;
+			case 'hands>ground': wl = wr = 1 - e( ( u - 0.8 ) / 0.2 ); seg = u < 0.3 ? [ 0, 1, 'hands', 'hands' ] : u < 0.65 ? [ 0.3, 0.65, 'hands', 'ground' ] : [ 0, 1, 'ground', 'ground' ]; break;
+			case 'hands>head': wl = wr = 1 - e( ( u - 0.9 ) / 0.1 ); seg = u < 0.55 ? [ 0, 0.55, 'hands', 'over' ] : u < 0.9 ? [ 0.55, 0.9, 'over', 'head' ] : [ 0, 1, 'head', 'head' ]; break;
+			case 'head>hands': wl = wr = e( u / 0.15 ); seg = u < 0.15 ? [ 0, 1, 'head', 'head' ] : u < 0.5 ? [ 0.15, 0.5, 'head', 'over' ] : [ 0.5, 1, 'over', 'hands' ]; break;
+			case 'hands>carry': wl = 1 - e( u * 2.5 ); wr = 1; seg = [ 0, 1, 'hands', 'carry' ]; break;
+			case 'carry>hands': wl = e( u * 2.5 ); wr = 1; seg = [ 0, 1, 'carry', 'hands' ]; break;
+			default: seg = [ 0, 1, r.from, r.to ]; wl = wr = 0;
 
 		}
 
-		return [ 0, 0 ];
+		const [ u0, u1, A, B ] = seg;
+		this._helmetFrame( A, r, hv.p0 );
+		if ( A === B ) hv.m.copy( hv.p0 );
+		else {
+
+			const s = e( ( u - u0 ) / ( u1 - u0 ) );
+			this._helmetFrame( B, r, hv.p1 );
+			blendMatrices( hv.p0, hv.p1, s, 0, hv.m );
+			// on the way onto the head or down to the ground the placed pose wins, so he never sets it down inside the ground
+			if ( B === 'head' || B === 'ground' ) hv.lock = 1 - e( ( s - 0.55 ) / 0.45 );
+
+		}
+
+		if ( ( A === 'ground' && B === 'ground' ) || ( A === 'head' && B === 'head' ) ) hv.lock = 0;
+		hv.wl = wl; hv.wr = wr;
 
 	}
 
+	// the hand targets for this frame: the two sides of the helmet where the plan puts it, before the limbs are solved
+	_planHelmet() {
+
+		const r = this._rig, hv = this._hv;
+		if ( ! r || ! this.helmetObj ) { hv.has = false; return; }
+		this.root.updateMatrixWorld( true );
+		this.model.group.updateMatrixWorld( true );
+		this._helmetPlan( r );
+		hv.has = true;
+		const { wl, wr } = hv;
+		const L = hv.tl || ( hv.tl = new Vector3() ), R = hv.tr || ( hv.tr = new Vector3() );
+		L.set( 0.118, 0.085, 0 ).applyMatrix4( hv.m ); R.set( - 0.118, 0.085, 0 ).applyMatrix4( hv.m );
+		if ( wl > 0.01 ) this.reach( 'handL', L, { goal: wl, rate: 14, palm: { dir: new Vector3( 0, 1, 0.3 ), normal: new Vector3( - 1, 0, 0 ) } } ); else if ( this._helmetL ) this.letGo( 'handL', 6 );
+		if ( wr > 0.01 ) this.reach( 'handR', R, { goal: wr, rate: 14, palm: { dir: new Vector3( 0, 1, 0.3 ), normal: new Vector3( 1, 0, 0 ) } } ); else if ( this._helmetR ) this.letGo( 'handR', 6 );
+		this._helmetL = wl > 0.01; this._helmetR = wr > 0.01;
+
+	}
+
+	// after the pose is solved: the helmet is locked to the hands that hold it ( the real hand bones, this frame ), so it
+	// rides them wherever they got to and never floats away from the grip
 	_updateHelmet( dt ) {
 
 		const r = this._rig, H = this.helmetObj, hv = this._hv;
 		if ( ! r || ! H ) { if ( H ) H.visible = false; return; }
-		this.root.updateMatrixWorld( true );
-		this.model.group.updateMatrixWorld( true );
-		this._helmetFrame( r.from, r, hv.p0 );
-		if ( r.to === r.from ) hv.m.copy( hv.p0 );
-		else {
+		if ( ! this._planned ) this._planHelmet();
+		this._planned = false;
+		if ( ! hv.has ) return;
+		const W = this.model.world, g = this.model.group.matrixWorld, n = this.ik.limbs;
+		const lw = hv.lock * Math.min( hv.wl > 0.01 ? hv.wl : 1, hv.wr > 0.01 ? hv.wr : 1 );
+		if ( lw > 0.01 && ( hv.wl > 0.01 || hv.wr > 0.01 ) ) {
 
-			this._helmetFrame( r.to, r, hv.p1 );
-			const lift = ( r.from === 'head' || r.to === 'head' ) ? 0.1 : 0.04;
-			blendMatrices( hv.p0, hv.p1, MathUtils.smoothstep ? MathUtils.smoothstep( r.u, 0, 1 ) : r.u * r.u * ( 3 - 2 * r.u ), lift, hv.m );
+			const hp = ( k, o ) => o.set( W[ n[ k ].end * 16 + 12 ], W[ n[ k ].end * 16 + 13 ], W[ n[ k ].end * 16 + 14 ] ).applyMatrix4( g );
+			const a = _v1.set( 0, 0, 0 ), b = _v2.set( 0, 0, 0 ), c = _v3.set( 0, 0, 0 );
+			let cnt = 0;
+			if ( hv.wl > 0.01 ) { hp( 'handL', a ); c.add( a ).sub( hv.tl ); cnt ++; }
+			if ( hv.wr > 0.01 ) { hp( 'handR', b ); c.add( b ).sub( hv.tr ); cnt ++; }
+			c.multiplyScalar( lw / cnt );
+			if ( c.length() > 0.09 ) c.setLength( 0.09 );
+			hv.m.elements[ 12 ] += c.x; hv.m.elements[ 13 ] += c.y; hv.m.elements[ 14 ] += c.z;
 
 		}
 
-		hv.has = true;
 		H.place( hv.m );
 		const worn = r.to === 'head' ? r.u > 0.7 || r.from === 'head' : r.from === 'head' && r.u < 0.3;
 		const onHead = r.from === 'head' && r.to === 'head';
 		H.visible = ! ( this.firstPerson && ( onHead || worn ) );
-		this.setHelmet( r.to === 'head' ? r.u > 0.7 || r.from === 'head' : r.from === 'head' && r.u < 0.3 );
-		// the hands follow it
-		const [ wl, wr ] = this._handWeights( r );
-		const side = ( s ) => () => _v4.set( s * 0.095, 0.075, 0 ).applyMatrix4( hv.m );
-		if ( wl > 0.01 ) this.reach( 'handL', side( 1 ), { goal: wl, rate: 14 } ); else if ( this._helmetL ) { this.letGo( 'handL', 6 ); }
-		if ( wr > 0.01 ) this.reach( 'handR', side( - 1 ), { goal: wr, rate: 14 } ); else if ( this._helmetR ) { this.letGo( 'handR', 6 ); }
-		this._helmetL = wl > 0.01; this._helmetR = wr > 0.01;
+		this.setHelmet( worn );
+
+	}
+
+	// the pack and harness ride the bones ( after the pose is solved ); the risers reach for his raised hands
+	_updatePack() {
+
+		const P = this.pack;
+		if ( ! P ) return;
+		P.visible = this.packOn && this.root.visible;
+		if ( ! P.visible ) return;
+		this.model.group.updateMatrixWorld( true );
+		const W = this.model.world, g = this.model.group.matrixWorld, n = this.ik.limbs;
+		const hp = ( k ) => _v4.set( W[ n[ k ].end * 16 + 12 ], W[ n[ k ].end * 16 + 13 ], W[ n[ k ].end * 16 + 14 ] ).applyMatrix4( g ).clone();
+		P.update( g, this.packOpen, [ hp( 'handL' ), hp( 'handR' ) ] );
 
 	}
 
@@ -742,14 +824,16 @@ export class Monkey {
 
 			const tg = this.targets[ k ];
 			const w = typeof tg.pos === 'function' ? tg.pos() : tg.pos;
-			if ( w ) this.ik.set( k, this.root.worldToLocal( _v1.copy( w ) ), tg.goal, tg.rate );
+			if ( w ) { this.ik.set( k, this.root.worldToLocal( _v1.copy( w ) ), tg.goal, tg.rate ); if ( tg.palm !== undefined ) { const l = this.ik.limbs[ k ]; l.palm = tg.palm; l.flat = tg.palm ? 1 : 0; } }
 
 		}
 
+		this._planHelmet(); this._planned = true;
 		this.ik.step( dt );
 		this._prepareTail();
 		this.model.update( dt );
 		this._updateHelmet( dt );
+		this._updatePack();
 		const cam = this.field.camera;
 		if ( cam ) this.fur.setDistance( cam.position.distanceTo( this.root.position ) );
 		if ( this.field.windVector ) this.fur.setWind( this.field.windVector );

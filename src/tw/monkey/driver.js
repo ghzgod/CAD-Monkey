@@ -1,5 +1,6 @@
 import { Vector3, Quaternion, Matrix4, MathUtils } from '../engine/math/index.js';
 import { Monkey, HANG_Y } from './Monkey.js';
+import { harness } from './harness.js';
 
 // Adapter between the app's per-frame monkey state (outdoors.js) and the capuchin. The app is z-up and works in
 // metres, absolute (pad plus the pad-relative monkey); the engine world is y-up, (x, y, z) -> (x, z, - y). That turn
@@ -81,14 +82,15 @@ class MonkeyDriver {
 	update( state, dt ) {
 
 		const mk = this.monkey;
-		if ( ! state ) { mk.root.visible = false; if ( mk.helmetObj ) mk.helmetObj.visible = false; this.last = null; return; }
+		if ( ! state ) { mk.root.visible = false; if ( mk.helmetObj ) mk.helmetObj.visible = false; if ( mk.pack ) mk.pack.visible = false; harness.worn = harness.valid = false; this.last = null; return; }
 		dt = Math.min( dt, 0.1 );
 		const cam = this.field.camera;
 		const world = toWorld( state.pos, new Vector3() );
 		const gy = this.terrain( world.x, world.z );
 		this.rig( state );
-		const far = cam && cam.position.distanceTo( world ) > FAR;
-		if ( far ) { mk.root.visible = false; mk.model.hold(); mk._updateHelmet( 0 ); this.last = null; return; }
+		const aloft = state.pose === 'grip' || state.pose === 'steer' || state.pose === 'celebrate' || state.pose === 'climb';
+		const far = cam && cam.position.distanceTo( world ) > ( aloft ? 4000 : FAR ); // a rider is drawn at any range the rocket is
+		if ( far ) { mk.root.visible = false; mk.model.hold(); mk._updateHelmet( 0 ); if ( mk.pack ) mk.pack.visible = false; harness.worn = harness.valid = false; this.last = null; return; }
 		mk.root.visible = true;
 
 		const pose = state.pose;
@@ -102,8 +104,39 @@ class MonkeyDriver {
 		else this.ground( state, dt, world, gy );
 		this.solids( state, gy );
 		this.ease( state, dt );
+		this.wear( state );
 		mk.step( dt, { look: this.looking } );
+		this.shareHarness( state );
 		this.eye( state );
+
+	}
+
+	// the parachute pack: on his back from the moment he sets out to ride, closed until the canopy opens ( the same 1.5 s after
+	// release the canopy is drawn on ), open from then on. The tail is carried in its arc on the ground, on the rocket and
+	// under the canopy, and goes slack in the tumble.
+	wear( state ) {
+
+		const mk = this.monkey;
+		const rel = state.release >= 0 && state.t >= state.release ? state.t - state.release : -1;
+		mk.packOn = !! state.ride;
+		mk.packOpen = rel >= CANOPY_DELAY ? MathUtils.clamp( ( rel - CANOPY_DELAY ) / 0.45, 0, 1 ) : 0;
+		const F = this.fly, ph = this.mode === 'fly' && F ? F.phase : '';
+		mk.tailStiff = ph === 'release' || ph === 'tumble' ? 0.15 : ph === 'hang' ? 0.4 : ph === 'land' ? 0.6 : 1;
+
+	}
+
+	// where the riser links and the pack's mouth are, relative to the tracked point ( z-up ), for the draw list
+	shareHarness( state ) {
+
+		const mk = this.monkey, P = mk.pack, h = harness;
+		h.worn = !! P && P.visible;
+		h.valid = h.worn && P.risersOn;
+		h.open = mk.packOpen;
+		if ( ! h.worn || ! state.pos ) return;
+		const o = state.pos;
+		const app = ( v, out ) => { out[ 0 ] = v.x - o[ 0 ]; out[ 1 ] = - v.z - o[ 1 ]; out[ 2 ] = v.y - o[ 2 ]; };
+		app( P.tops[ 0 ], h.left ); app( P.tops[ 1 ], h.right ); app( P.packTop, h.mouth );
+		h.stamp ++;
 
 	}
 
@@ -176,7 +209,7 @@ class MonkeyDriver {
 		}
 
 		const R = state.rocket;
-		if ( R && this.mode === 'ride' ) {
+		if ( R && R.length ) {
 
 			const q = _q.set( R.q[ 0 ], R.q[ 1 ], R.q[ 2 ], R.q[ 3 ] ).normalize();
 			const ax = _a.set( 0, 0, 1 ).applyQuaternion( q );
@@ -440,10 +473,11 @@ class MonkeyDriver {
 
 			} else {
 
-				const u = ease( ( p - 0.5 ) / 0.5 );
-				mk.root.position.lerpVectors( rimPos, gp, u );
-				mk.root.position.y += Math.sin( Math.PI * u ) * 0.06;
-				mk.root.quaternion.slerpQuaternions( this.rimQ, gq, Math.min( 1, u * 1.4 ) );
+				// first in against the tube at rim height, then up it ( the paws are set one after another as he goes )
+				const u = ( p - 0.5 ) / 0.5, uh = ease( u / 0.45 ), uv = ease( u );
+				mk.root.position.lerpVectors( rimPos, gp, uh );
+				mk.root.position.y = rimPos.y + ( gp.y - rimPos.y ) * uv + Math.sin( Math.PI * uv ) * 0.03;
+				mk.root.quaternion.slerpQuaternions( this.rimQ, gq, Math.min( 1, uh * 1.1 ) );
 
 			}
 
@@ -458,7 +492,9 @@ class MonkeyDriver {
 
 		}
 
-		mk.gripLimbs( R, b );
+		const ramp = ( a, c ) => ease( ( p - a ) / ( c - a ) );
+		if ( p >= 1 ) mk.gripLimbs( R, 1 );
+		else mk.gripLimbs( R, p < 0.5 ? 0 : 1, p * 5, 0.05 * ( 1 - p ), { footL: ramp( 0.58, 0.68 ), footR: ramp( 0.64, 0.74 ), handL: ramp( 0.7, 0.82 ), handR: ramp( 0.78, 0.9 ) } );
 		this.lastRoot = this.lastRoot || { pos: new Vector3(), q: new Quaternion() };
 		this.lastRoot.pos.copy( mk.root.position );
 		this.lastRoot.q.copy( mk.root.quaternion );

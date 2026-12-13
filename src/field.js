@@ -36,8 +36,8 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
  const viewpoints={'Front walk':[0,-18.95,0,.064],'Front doors':[0,-5,0,.018],'Driveway':[29,-9,-.85,.052],'Garage side':[22.52,8.34,-1.475,-.115,2.88],'West roof':[-19,-5,.69,-.39,10.12],'Solar arrays':[21,0,1.51,-.059,2.47],'West lawn':[-24,-7,.89,.075],'Back patio':[5.85,26.35,Math.PI,.018],'Garden arbor':[5.85,26.35,0,-.038],'the county road':[-15,-37,.39,.044],'Orchard':[-36,19,1.92,-.04]}
  let pendingMonkey=null,coverAt=0
  let sizing=false,ignitionTimer=0,menu=false,possessed=false,fpState=false,petSig=null
- let fp=[0,0,2],fv=[0,0,0],faz=0,fpitch=0,mAz=0,mAzS=0,mPitch=-.22,orbitArm=1.7,arm=1.7,mFocus=null,gallop=false,lastW=0,rmb=false,prevJump=false,prevInteract=false
- let rawVz=0,eyeP=null,eyeH=.3,eyeF=.15,eyeAz=null,dip=0,dipV=0,lastVz=0,bob=0,bobAmp=0,lastPos=null,lastSpeed=0,lastMonkey=null,lookAt=-1e9,yawV=0,pitchV=0,pvel=[0,0,0]
+ let lockRocket=false,lockLens=.9,fp=[0,0,2],fv=[0,0,0],faz=0,fpitch=0,mAz=0,mAzS=0,mPitch=-.22,orbitArm=1.7,arm=1.7,mFocus=null,gallop=false,lastW=0,rmb=false,prevJump=false,prevInteract=false
+ let rawVz=0,eyeOff=null,eyeP=null,eyeH=.3,eyeF=.15,eyeAz=null,dip=0,dipV=0,lastVz=0,bob=0,bobAmp=0,lastPos=null,lastSpeed=0,lastMonkey=null,prevRocket=null,fpRide=false,lookAt=-1e9,yawV=0,pitchV=0,pvel=[0,0,0]
  const keys=new Set(),touches=new Map()
  let stick=[0,0],stickId=null,stickO=[0,0],pinch=null,orient=innerWidth>innerHeight
  const STICK=56
@@ -84,7 +84,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   $('.field').classList.toggle('walk',walk)
   $('.field').classList.toggle('act',!walk&&(possessed||cam===FREE))
   $('.fieldTop').innerHTML=`<div class="group">${btn('back','ArrowLeft','<span>Hangar</span>','fieldBtn','aria-label="Back to hangar"')}${btn('weather','CloudSun','Conditions '+I(conditions?'ChevronDown':'ChevronRight',14),'fieldBtn')}</div>
-   <div class="group centerBtns"><div class="camWrap">${btn('camera','Camera','<span class="camName">'+cams[cam]+'</span> <kbd>C</kbd>','fieldBtn','aria-haspopup="menu" aria-expanded="'+menu+'" aria-label="Camera: '+cams[cam]+'"')}${menu?`<div class="camMenu hardware" role="menu" aria-label="Camera">${cams.map((c,i)=>btn('cam|'+i,i===cam?'Check':null,c,i===cam?'active':'','role="menuitemradio" aria-checked="'+(i===cam)+'" tabindex="'+(i===cam?0:-1)+'"')).join('')}</div>`:''}</div>${cam===GROUND&&!walk?ib('track','Crosshair','Auto-track',track?'fieldBtn active':'fieldBtn'):''}</div>
+   <div class="group centerBtns"><div class="camWrap">${btn('camera','Camera','<span class="camName">'+cams[cam]+'</span> <kbd>C</kbd>','fieldBtn','aria-haspopup="menu" aria-expanded="'+menu+'" aria-label="Camera: '+cams[cam]+'"')}${menu?`<div class="camMenu hardware" role="menu" aria-label="Camera">${cams.map((c,i)=>btn('cam|'+i,i===cam?'Check':null,c,i===cam?'active':'','role="menuitemradio" aria-checked="'+(i===cam)+'" tabindex="'+(i===cam?0:-1)+'"')).join('')}</div>`:''}</div>${cam===GROUND&&!walk?ib('track','Crosshair','Auto-track',track?'fieldBtn active':'fieldBtn'):''}${cam===FREE&&!walk&&(phase==='flight'||phase==='landed')?btn('lock','Crosshair',lockRocket?'Locked <kbd>L</kbd>':'Lock rocket <kbd>L</kbd>',lockRocket?'fieldBtn active':'fieldBtn','aria-pressed="'+lockRocket+'"'):''}</div>
    <div class="group">${safe&&!walk?btn('size','Expand',s.size===1?'Scale':s.size+'×','fieldBtn'):''}${safe?btn('walk','Move3d',walk?'Stop walking':'Walk','fieldBtn'):''}${!safe||walk?btn('reset','RotateCcw','Reset','fieldBtn'):''}${live?btn('faster',null,speed+'×','fieldBtn','title="Playback speed"'):''}</div>`
   if(!count)$('.console').innerHTML=walk?'':`<div class="hardware controller">
   <div class="bar"><small><i class="lamp ${safe?'':'lit'}"></i><span id="statusName">${safe?'Ready':live?'In flight':'Landed'}</span></small><small>${r.motor.id} · ${esc(s.filament)}</small></div>
@@ -92,7 +92,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   <div class="switches"><div class="cage">
   <button class="fire" aria-label="Hold Launch for 3 seconds" data-a="launch" ${!ready?'disabled':''}>LAUNCH</button>
   </div><div class="holdText"><strong>Hold 3 sec</strong><small>to launch</small></div></div>
-  <div class="ride">${toggle('ride',s.ride,'Monkey ride',!safe)}${s.ride?'<span>Parachute</span>':''}</div>`}</div>`
+  <div class="ride">${toggle('ride',s.ride,'Monkey ride',!safe)}</div>`}</div>`
   if(count){
    $('#statusName').textContent='Countdown'
    $('.lamp').classList.add('lit')
@@ -148,16 +148,27 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   const r=t.getBoundingClientRect(),shown=r.height>0&&getComputedStyle(t).visibility!=='hidden'
   u.style.bottom=(shown?max(base,f.bottom-r.top+12):base)+'px'
  }
+ // holding on to the rocket: on the pad before the climb is done, or in flight until his own release
+ function riding(){const p=scene.pet;return !!p&&((p.job==='board'&&p.gripped)||(p.job==='flight'&&!(f&&f.release>=0&&t>=f.release)))}
+ let wasRiding=false,letting=false
+ function letGo(){
+  if(letting||phase!=='flight'||!f||(f.release>=0&&t>=f.release))return
+  letting=true;const job=flightId,at=t
+  request('release',{t:at}).then(d=>{if(d&&job===flightId&&!ended)f=d}).catch(()=>{}).finally(()=>{letting=false})
+ }
+ function dismount(){if(!s.ride)return;s.ride=false;remember();controls()}
  function hint(){
-  const text=($('.field').classList.contains('touch')?touchHints:hints)[cam],el=$('.footHint')
-  if(el&&el.textContent!==text)el.textContent=text
+  let text=($('.field').classList.contains('touch')?touchHints:hints)[cam]+(cam===FREE&&(phase==='flight'||phase==='landed')?' · L '+(lockRocket?'unlock':'lock rocket'):''),el=$('.footHint')
+  if(riding()&&(cam===EYES||cam===MONKEY))text=text.replace('Space jump','Space let go').replace('Jump','Let go')
+  // each hint is a key chip and what it does: 'WASD move' -> [WASD] move; a single word stays plain
+  if(el&&el.dataset.text!==text){el.dataset.text=text;el.innerHTML=text.split(' · ').filter(Boolean).map(h=>{const i=h.indexOf(' ');return i<0?`<span>${esc(h)}</span>`:`<span><kbd>${esc(h.slice(0,i))}</kbd>${esc(h.slice(i+1))}</span>`}).join('')}
  }
  function petUi(){
   const kind=walk?'':cam===FREE?'free':possessed?'pet':''
   if(kind===petSig)return
   petSig=kind
   const b=(k,l)=>btn('step|'+k,null,l,'pet_'+k,'aria-label="'+l+'"')
-  $('.petUi').innerHTML=kind==='pet'?b('jump','Jump')+b('grab','Grab')+b('interact','Use')+b('run','Run'):kind==='free'?b('up','Up')+b('down','Down')+b('fast','Fast'):''
+  $('.petUi').innerHTML=kind==='pet'?b('jump',riding()?'Let go':'Jump')+b('grab','Grab')+b('interact','Use')+b('run','Run'):kind==='free'?b('up','Up')+b('down','Down')+b('fast','Fast'):''
   for(const button of document.querySelectorAll('.petUi button')){
    const key=button.dataset.a.split('|')[1]
    button.oncontextmenu=e=>e.preventDefault()
@@ -217,6 +228,8 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   const sp=lastSpeed,manual=now-lookAt<1200
   if(manual){yawV=pitchV=0;return}
   const dtc=min(dt,.04),climbing=/climb|hang/.test(pv.activity||'')
+  // riding, the look turns with the rocket's damped heading, never toward his travel: the drift under the canopy is noise
+  if(pv.riding&&/^flight/.test(pv.activity||'')&&cam===EYES){yawV=0;return}
   if(sp>.25){
    const want=atan2(pvel[0],pvel[1]),off=Math.abs(wrap(want-mAz))
    if(cam===MONKEY||off<1.3){
@@ -264,7 +277,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
  }
  function reset(){
   clearTimeout(ignitionTimer)
-  phase='safe';holding=null;sizing=false;walk=false;elapsed=t=0;speed=1;flightId++;f=null;lastAudio=-1;track=true
+  phase='safe';holding=null;sizing=false;walk=false;lockRocket=false;elapsed=t=0;speed=1;flightId++;f=null;lastAudio=-1;track=true
   $('.countdown').textContent='';$('.events').innerHTML='';audio();controls()
  }
  function command(k){
@@ -272,6 +285,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   if(k==='Escape'&&(phase==='count'||walk))reset()
   if(k==='Escape'&&menu){menu=false;controls();canvas.focus({preventScroll:true});return}
   if(k.toLowerCase()==='c')action('cycle')
+  if(k.toLowerCase()==='l'&&cam===FREE&&!walk&&(phase==='flight'||phase==='landed'))action('lock')
   if(k.toLowerCase()==='p'&&walk)action('place')
   if(k.toLowerCase()==='r'&&walk)action('reverse')
  }
@@ -295,6 +309,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   if(a==='resize'&&phase==='safe'){s.size=Number(k);remember();resetEye();setCam(GROUND);track=true}
   if(a==='weather'){conditions=!conditions;sizing=false}
   if(a==='track')track=!track
+  if(a==='lock')lockRocket=!lockRocket
   if(a==='faster')speed=({1:4,4:16,16:64,64:256,256:1})[speed]
   if(a==='walk'&&phase==='safe'){
    walk=!walk
@@ -323,7 +338,8 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   phase='flight';holding=null;canvas.dataset.hold=duration.toFixed(3);t=0
   last=performance.now();$('.countdown').textContent='';controls()
   const d=cam===0?hypot(...minus(pad,eye)):0
-  play('roar',.83/(1+d*.085),1,false,platform(r,s).burn+.25,d/343)
+  play('ignite',.5,1,false,.15,d/343)
+  play('roar',.83/(1+d*.085),1,false,platform(r,s).burn+.25,d/343+.12)
  }
  function bindLaunch(button){
   const begin=id=>{
@@ -333,7 +349,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    const job=++flightId
    conditions=sizing=false;phase='count';elapsed=0;start=performance.now()/1000;track=true
    ignitionTimer=setTimeout(ignite,3000)
-   $('.countdown').textContent=3;play('fuse',.16,1,false,3)
+   $('.countdown').textContent=3
    request('fly').then(data=>{if(job===flightId&&!ended)f=data}).catch(e=>{if(!ended&&job===flightId){reset();toast(e.message)}})
    controls()
   }
@@ -534,6 +550,8 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    if(t>=f.t){phase='landed';touchdown=time;finish(f);controls()}
   }
   const a=sample(f,t),flying=phase==='flight'||phase==='landed'
+  // his pose was computed last frame; on the rocket the cameras lead it by how far the rocket has moved since, or at 100 m/s they trail a frame behind
+  const rocketNow=plus(pad,a.p),rideLead=prevRocket&&flying?minus(rocketNow,prevRocket):[0,0,0]
   let target=phase==='landed'?plus(plus(pad,a.p),[r.L*.44*scale,0,max(.055*scale,r.finSpan*scale)]):plus(plus(pad,a.p),[0,0,offset+r.L*.45*scale]),position=eye,fov=.78,vertical=new Vector3(0,0,1)
   const settle=phase==='landed'?clamp((time-touchdown)/1.44):0
   const recovery=a.chute?clamp((t-f.open)/1.2)*(1-settle):0
@@ -558,15 +576,25 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    target=plus(eye,[sin(az)*cos(pitch),cos(az)*cos(pitch),sin(pitch)])
   }
   if(cam===FREE){
-   position=[...fp];fov=clamp(.9/zoom,.04,1.5)
+   if(lockRocket&&flying&&!drag){
+    // locked on: the view swings onto the rocket ( its canopy once open ) and stays on it while you fly around
+    const d=minus(target,fp),k=1-Math.exp(-dt*9),range=hypot(...d)
+    faz=turn(faz,atan2(d[0],d[1]),k);fpitch+=(clamp(atan2(d[2],hypot(d[0],d[1])),-1.56,1.56)-fpitch)*k
+    // the lens closes in so the rocket ( or rocket and canopy ) fills about a third of the frame
+    const size=max(r.L*scale,a.chute?r.chute*.001*scale*2.4:0)
+    lockLens+=(clamp(size*3/max(1,range),.004,.9)-lockLens)*(1-Math.exp(-dt*3))
+   }else lockLens+=(.9-lockLens)*(1-Math.exp(-dt*3))
+   position=[...fp];fov=clamp(lockLens/zoom,.003,1.5)
    target=plus(fp,[sin(faz)*cos(fpitch),cos(faz)*cos(fpitch),sin(fpitch)])
   }
   if(cam===MONKEY&&pv){
    const act=pv.activity||'',climbing=/climb|hang/.test(act),air=/air/.test(act),rf=roofAt(pv.pos[0],pv.pos[1])
    const onRoof=rf>=0&&pv.pos[2]>rf-.4,lead=onRoof||air?.22:0
-   const want=[pv.pos[0]+clamp(pvel[0]*lead,-.7,.7),pv.pos[1]+clamp(pvel[1]*lead,-.7,.7),pv.pos[2]+.4+(climbing?.35:0)+(air?clamp(pvel[2]*.1,-.4,.4):0)]
+   const rideOn=!!pv.riding&&/^flight/.test(act),pp=rideOn?plus(pv.pos,rideLead):pv.pos
+   const want=[pp[0]+clamp(pvel[0]*lead,-.7,.7),pp[1]+clamp(pvel[1]*lead,-.7,.7),pp[2]+.4+(climbing?.35:0)+(air?clamp(pvel[2]*.1,-.4,.4):0)]
    if(!mFocus)mFocus=[...want]
-   const kxy=pendingMonkey?0:1-Math.exp(-dt*12),kz=pendingMonkey?0:1-Math.exp(-dt*3)
+   // on the rocket he is held to its grip point, so the focus locks to him: any lag at rocket speed drops him out of frame
+   const kxy=pendingMonkey?0:rideOn?1:1-Math.exp(-dt*12),kz=pendingMonkey?0:rideOn?1:1-Math.exp(-dt*3)
    mFocus[0]+=(want[0]-mFocus[0])*kxy;mFocus[1]+=(want[1]-mFocus[1])*kxy;mFocus[2]+=(want[2]-mFocus[2])*kz
    mAzS=turn(mAzS,mAz,1-Math.exp(-dt*22))
    const cp=cos(mPitch),dir=[sin(mAzS)*cp,cos(mAzS)*cp,sin(mPitch)]
@@ -586,21 +614,33 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   if(cam===EYES&&pv){
    // a game first-person camera at his eye height, not glued to the animated head bone: the body path is smoothed,
    // the eye rides a little ahead of the chest, a stride-locked bob plays while he moves and a landing dips the view
-   const act=pv.activity||'',hang=/climb|hang/.test(act)||pv.riding
-   const body=PI/2-(pv.bodyYaw??pv.yaw??0),rel=clamp(wrap(mAz-body),-1.745,1.745)
-   if(!possessed)mAz=wrap(body+rel)
-   mPitch=clamp(mPitch,-1.22,1.22)
+   const act=pv.activity||'',hang=/climb|hang/.test(act)||pv.riding,rideOn=!!pv.riding&&/^flight/.test(act)
+   const body=PI/2-(pv.bodyYaw??pv.yaw??0)
    if(eyeAz===null||!eyeP)eyeAz=body
-   eyeAz=turn(eyeAz,body,1-Math.exp(-dt*10))
+   // riding, the view turns with a slowly damped rocket heading ( the raw heading swings under the canopy and would shake
+   // it ), and looks out over his shoulder: facing the tube, his own gripping arms would fill the frame
+   if(rideOn&&!fpRide)mAz=wrap(eyeAz+PI)
+   fpRide=rideOn
+   const rel=clamp(wrap(mAz-(rideOn?eyeAz+PI:body)),-1.745,1.745)
+   eyeAz=turn(eyeAz,body,1-Math.exp(-dt*(rideOn?2.5:10)))
+   if(!possessed)mAz=wrap((rideOn?eyeAz+PI:body)+rel)
+   mPitch=clamp(mPitch,-1.22,1.22)
    const hd=pv.head||[pv.pos[0]+sin(body)*.14,pv.pos[1]+cos(body)*.14,pv.pos[2]+.3]
    // eye height above his feet follows the pose slowly ( sitting up raises it ), never the gallop's head swing
    eyeH+=(clamp(hd[2]-pv.pos[2],.2,.62)-eyeH)*(1-Math.exp(-dt*(hang?8:2.5)))
    // how far ahead of his hips the head is ( about 0.3 m in a gallop, less standing ), smoothed so the stride never shakes it
    eyeF+=(clamp((hd[0]-pv.pos[0])*sin(body)+(hd[1]-pv.pos[1])*cos(body),0,.4)-eyeF)*(1-Math.exp(-dt*3))
    const fwd=hang?0:eyeF+.02
-   const want=hang?[...hd]:[pv.pos[0]+sin(eyeAz)*fwd,pv.pos[1]+cos(eyeAz)*fwd,pv.pos[2]+eyeH]
+   // on the rocket the eye is damped against the rocket's own frame ( his grip point ), never in world space: the world
+   // follow would lag a rocket doing 100 m/s, and the bone follow would carry every shake of the airframe
+   if(rideOn){
+    const o=[hd[0]-pv.pos[0],hd[1]-pv.pos[1],hd[2]-pv.pos[2]]
+    if(!eyeOff||hypot(...o)>1.5)eyeOff=[...o]
+    const ko=1-Math.exp(-dt*5);for(let i=0;i<3;i++)eyeOff[i]+=(o[i]-eyeOff[i])*ko
+   }else eyeOff=null
+   const want=rideOn?plus(plus(pv.pos,eyeOff),rideLead):hang?[...hd]:[pv.pos[0]+sin(eyeAz)*fwd,pv.pos[1]+cos(eyeAz)*fwd,pv.pos[2]+eyeH]
    if(!eyeP||pendingMonkey||hypot(want[0]-eyeP[0],want[1]-eyeP[1],want[2]-eyeP[2])>2)eyeP=[...want]
-   const kxy=1-Math.exp(-dt*20),kz=1-Math.exp(-dt*(hang?10:14))
+   const kxy=rideOn?1:1-Math.exp(-dt*20),kz=rideOn?1:1-Math.exp(-dt*(hang?10:14))
    eyeP[0]+=(want[0]-eyeP[0])*kxy;eyeP[1]+=(want[1]-eyeP[1])*kxy;eyeP[2]+=(want[2]-eyeP[2])*kz
    // landing: a falling body that stops kicks a short spring dip, bigger for a harder landing
    const vz=rawVz
@@ -616,134 +656,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    position=[eyeP[0]+cos(mAz)*side,eyeP[1]-sin(mAz)*side,eyeP[2]+vert+(reduced.matches?0:dip)]
    target=plus(position,[sin(mAz)*cp,cos(mAz)*cp,sin(mPitch)+(reduced.matches?0:sin(bob*2)*.006*bobAmp)]);fov=clamp(1.05/zoom,.1,1.5)
   }
-  if(cam===CHASE){chase=drag[4]+dx;chasePitch=clamp(drag[5]+dy,-1.47,1.47)}
-  if(cam===GROUND){track=false;az=drag[2]+(walk?dx:-dx)/zoom;pitch=clamp(drag[3]+(walk?-dy:dy)/zoom,-1.54,1.54)}
- }
- canvas.onpointerup=canvas.onpointercancel=e=>{
-  if(e.pointerType==='touch'){
-   touches.delete(e.pointerId)
-   if(e.pointerId===stickId){stickId=null;stick=[0,0];stickShow(false);return}
-   const ids=looks()
-   if(pinch&&ids.length<2){pinch=null;if(ids.length===1){const q=touches.get(ids[0]);seed(q[0],q[1],ids[0])}}
-  }else if(e.button===2||e.type==='pointercancel'){rmb=false;if(e.button===2)return}
-  if(drag?.[6]===e.pointerId){drag=null;if(!walk)controls()}
- }
- canvas.onwheel=e=>{e.preventDefault();if(cam===MONKEY)orbitArm=clamp(orbitArm*Math.exp(e.deltaY*.001),.6,8);else zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.45,8)}
- function tick(now){
-  if(ended)return
-  raf=requestAnimationFrame(tick)
-  const dt=last?clamp((now-last)/1000,0,.38):0
-  last=now;time=now/1000
-  if(!ready)return
-  const {k:scale,offset}=platform(r,s)
-  if(cam===FREE&&!walk){
-   const kb=k=>isDown(k,now)?1:0
-   const fast=kb('shift')||kb('fast')?4.5:1
-   const cp=cos(fpitch),fw=[sin(faz)*cp,cos(faz)*cp,sin(fpitch)],rg=[cos(faz),-sin(faz),0]
-   const mf=clamp(kb('w')-kb('s')+stick[1],-1,1),mr=clamp(kb('d')-kb('a')+stick[0],-1,1),mu=clamp(kb('e')+kb(' ')+kb('up')-kb('q')-kb('control')-kb('down'),-1,1)
-   const want=[0,1,2].map(i=>(fw[i]*mf+rg[i]*mr+(i===2?mu:0))*7*fast),kd=1-Math.exp(-dt*7)
-   fv=fv.map((v,i)=>v+(want[i]-v)*kd)
-   fp=plus(fp,fv,dt);fp[2]=clamp(fp[2],.15,135)
-  }
-  if(possessed)sendIntent(now,dt)
-  const pv=cam===MONKEY||cam===EYES?pet().view():null
-  if(pv){
-   if(lastPos&&dt>0){
-    const k=1-Math.exp(-dt*10),v=[0,1,2].map(i=>(pv.pos[i]-lastPos[i])/dt)
-    if(hypot(...v)>20)pvel=[0,0,0];else pvel=pvel.map((x,i)=>x+(v[i]-x)*k)
-    lastSpeed=hypot(pvel[0],pvel[1])
-   }
-   follow(pv,dt,now)
-   lastPos=[...pv.pos]
-  }
-  if(walk){
-   if($('dialog').open)halt()
-   const down=k=>held.has(k)||[...touchKeys.values()].includes(k)||(taps.get(k)||0)>now
-   const next=motion.update(eye,az,pitch,dt,down)
-   az=next.az;pitch=next.pitch
-   if(drag||next.moving)activeUntil=now+180
-   for(const b of document.querySelectorAll('.movePad button'))b.classList.toggle('pressed',down(b.dataset.a.split('|')[1]))
-  }
-  const moving=walk&&now<activeUntil
-  place=plus(eye,[sin(az)*3,cos(az)*3,-eye[2]])
-  valid=clear(place[0],place[1],true)
-  if(phase==='count'){
-   if($('dialog').open){reset();return}
-   elapsed=time-start
-   $('.cage').style.setProperty('--sweep',Math.min(360,120*elapsed)+'deg')
-   $('.countdown').textContent=Math.max(1,Math.ceil(3-elapsed))
-   if(elapsed>=3&&f)ignite()
-  }else if(phase==='flight'){
-   t=min(f.t,t+dt*speed)
-   if(t>=f.open&&lastAudio<0&&f.open>=0){
-    lastAudio=t;const d=cam===0?f.peak:0
-    play('line_snap',.6/(1+.012*d),.69,false,.21,d/343)
-   }
-   if(t>=f.t){phase='landed';touchdown=time;finish(f);controls()}
-  }
-  const a=sample(f,t),flying=phase==='flight'||phase==='landed'
-  let target=phase==='landed'?plus(plus(pad,a.p),[r.L*.44*scale,0,max(.055*scale,r.finSpan*scale)]):plus(plus(pad,a.p),[0,0,offset+r.L*.45*scale]),position=eye,fov=.78,vertical=new Vector3(0,0,1)
-  const settle=phase==='landed'?clamp((time-touchdown)/1.44):0
-  const recovery=a.chute?clamp((t-f.open)/1.2)*(1-settle):0
-  if(a.chute&&cam!==ONBOARD){
-   const axis=up(a.q)
-   const anchor=plus(plus(pad,a.p),[0,0,offset])
-   const focus=plus(plus(anchor,axis,r.L*scale*.41),minus(a.chute,a.p),.25)
-   const centre=plus(anchor,minus(a.chute,a.p),.54)
-   target=lerp(lerp(focus,centre,recovery),plus(plus(pad,a.p),[r.L*.44*scale,0,max(.055*scale,r.finSpan*scale)]),settle)
-  }
-  if(cam===GROUND){
-   const diff=minus(target,eye),range=hypot(...diff)
-   if(track&&!drag){
-    let A=atan2(diff[0],diff[1]),P=atan2(diff[2],hypot(diff[0],diff[1]))
-    const limit=dt*(phase==='count'?1.42:flying?32:4)
-    az+=clamp(atan2(sin(A-az),cos(A-az)),-limit,limit)
-    pitch+=clamp(P-pitch,-limit,limit)
-   }
-   const lens=track&&flying?clamp(max(4.5,r.L*scale*2.5)/max(2,range),.004,.72):walk?1.06:.853
-   fieldOfView+=clamp(lens-fieldOfView,-dt*2,dt*2)
-   fov=clamp(fieldOfView/zoom,.002,1.5)
-   target=plus(eye,[sin(az)*cos(pitch),cos(az)*cos(pitch),sin(pitch)])
-  }
-  if(cam===FREE){
-   position=[...fp];fov=clamp(.9/zoom,.04,1.5)
-   target=plus(fp,[sin(faz)*cos(fpitch),cos(faz)*cos(fpitch),sin(fpitch)])
-  }
-  if(cam===MONKEY&&pv){
-   const act=pv.activity||'',climbing=/climb|hang/.test(act),air=/air/.test(act),rf=roofAt(pv.pos[0],pv.pos[1])
-   const onRoof=rf>=0&&pv.pos[2]>rf-.4,lead=onRoof||air?.22:0
-   const want=[pv.pos[0]+clamp(pvel[0]*lead,-.7,.7),pv.pos[1]+clamp(pvel[1]*lead,-.7,.7),pv.pos[2]+.4+(climbing?.35:0)+(air?clamp(pvel[2]*.1,-.4,.4):0)]
-   if(!mFocus)mFocus=[...want]
-   const kxy=pendingMonkey?0:1-Math.exp(-dt*12),kz=pendingMonkey?0:1-Math.exp(-dt*3)
-   mFocus[0]+=(want[0]-mFocus[0])*kxy;mFocus[1]+=(want[1]-mFocus[1])*kxy;mFocus[2]+=(want[2]-mFocus[2])*kz
-   mAzS=turn(mAzS,mAz,1-Math.exp(-dt*22))
-   const cp=cos(mPitch),dir=[sin(mAzS)*cp,cos(mAzS)*cp,sin(mPitch)]
-   const at=l=>[mFocus[0]-dir[0]*l,mFocus[1]-dir[1]*l,mFocus[2]-dir[2]*l]
-   const ok=l=>!blocked(mFocus,at(l+.25))&&camFree(at(l))
-   const inside=blocked(mFocus,[mFocus[0],mFocus[1],mFocus[2]+.5])
-   const wantArm=orbitArm*(climbing?1.7:1)
-   let L=inside?min(wantArm,1.4):wantArm
-   if(!inside&&!ok(L)){
-    let lo=.25,hi=L
-    for(let i=0;i<8;i++){const m=(lo+hi)/2;if(ok(m))lo=m;else hi=m}
-    L=lo
-   }
-   arm=L<arm?L:arm+(L-arm)*(1-Math.exp(-dt*1.8))
-   position=at(arm);target=plus(mFocus,[0,0,.02]);fov=clamp(.95/zoom,.1,1.5)
-  }
-  if(cam===EYES&&pv){
-   // the eye itself, looking where the player looks; the view stays within 100 degrees of his body
-   const hd=pv.head||[pv.pos[0]+cos(pv.yaw)*.14,pv.pos[1]+sin(pv.yaw)*.14,pv.pos[2]+.32]
-   const body=PI/2-(pv.bodyYaw??pv.yaw??0),rel=clamp(wrap(mAz-body),-1.745,1.745)
-   if(!possessed)mAz=wrap(body+rel)
-   mPitch=clamp(mPitch,-1.22,1.22)
-   const still=reduced.matches||dt===0||/climb|hang/.test(pv.activity||'')||pv.riding
-   bobAmp+=((still?0:clamp(lastSpeed/3.5))-bobAmp)*(1-Math.exp(-dt*4))
-   bob+=dt*(4+lastSpeed*1.4)
-   const cp=cos(mPitch),side=sin(bob)*.004*bobAmp
-   position=[hd[0]+cos(mAz)*side,hd[1]-sin(mAz)*side,hd[2]+sin(bob*2)*.007*bobAmp]
-   target=plus(position,[sin(mAz)*cp,cos(mAz)*cp,sin(mPitch)]);fov=clamp(1/zoom,.1,1.5)
-  }
+  if(cam!==EYES)fpRide=false
   if(cam===CHASE){
    const span=max(orbitDistance,3.8*r.L*scale+.85*r.chute*.001*scale,2.1*r.chute*.001*scale)
    const normal=orbitDistance*max(1,r.L*scale*1.34)
@@ -767,8 +680,12 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
    const m=pendingMonkey;pendingMonkey=null;held1=true;mFocus=null;eyeP=null // the cameras that follow him start at his restored spot, not at the spawn
    scene.pet.body.teleport(m.pos[0],m.pos[1],m.pos[2],Number.isFinite(m.heading)?m.heading:undefined)
   }
-  if(result)lastMonkey=result.monkey
-  if(result&&!held1)surface.render({near:cam===EYES?.02:undefined,eye:minus(position,origin),target:minus(target,origin),origin,s,moving,list:result.list,monkey:result.monkeyState,fov,time,wind:a.wind?.[0]??s.wind,up:vertical})
+  if(result){lastMonkey=result.monkey;prevRocket=rocketNow}
+  if(result){
+   for(const e of result.petEvents||[]){if(e==='letgo')letGo();else if(e==='dismount')dismount()}
+   const rd=riding();if(rd!==wasRiding){wasRiding=rd;petSig=null;petUi();hint()}
+  }
+  if(result&&!held1)surface.render({near:cam===EYES?(pv&&pv.riding&&/^flight/.test(pv.activity||'')?.06:.02):undefined,eye:minus(position,origin),target:minus(target,origin),origin,s,moving,list:result.list,monkey:result.monkeyState,fov,time,wind:a.wind?.[0]??s.wind,up:vertical})
   // the cover stays up until a reload has put him and the camera back, so the first visible frame is the saved view
   if(canvas.dataset.ready&&!coverAt)coverAt=now
   if(coverAt&&(!pendingMonkey||now-coverAt>5000)&&!held1&&$('.loading'))$('.loading').remove()
@@ -793,11 +710,11 @@ export function createField({state,gpu,request,remember,finish,resume:rs}){
   if(!gpu.software)frames++
   if(now-benchmark>=1300){
    let n=gpu.software?+canvas.dataset.frames||0:frames
-   if(n>0&&benchmark)$('#fps').textContent=(n*1000/(now-benchmark)).toFixed(1)+' fps · '+((now-benchmark)/n).toFixed(1)+' ms'
+   if(n>0&&benchmark)$('#fps').innerHTML=`<b>${Math.round(n*1000/(now-benchmark))}</b> fps<b>${((now-benchmark)/n).toFixed(1)}</b> ms`
    frames=0;canvas.dataset.frames=0;benchmark=now
   }
  }
- $('footer').innerHTML=`<div><i class="light"></i>Launch field</div><div id="where"></div><div class="footHint">${hints[0]}</div><div id="fps"></div>`
+ $('footer').innerHTML=`<div class="fStat"><i class="light"></i><span>Launch field</span><b id="where"></b></div><div class="footHint"></div><div id="fps"></div>`
  function snapshot(){
   const b=scene.pet?.body
   return {phase,cam,walk,track,sizing,conditions,eye:[...eye],az,pitch,zoom,fov:fieldOfView,fp:[...fp],faz,fpitch,mAz,mPitch,orbitArm,arm,mFocus:mFocus?[...mFocus]:null,chase,chasePitch,orbitDistance,possessed,monkey:b?{pos:[b.x,b.y,b.z],heading:b.heading}:null}

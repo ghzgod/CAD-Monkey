@@ -527,6 +527,8 @@ export function parseTown( raw ) {
 	townBuildings.length = townSolids.length = townRoads.length = townRails.length = townWater.length = townOrchards.length = 0;
 	R = raw.r + 60;
 	townInfo.radius = raw.r;
+	townInfo.lat0 = raw.lat0;
+	townInfo.lon0 = raw.lon0;
 	let dropped = 0;
 	for ( const b of raw.b ) {
 

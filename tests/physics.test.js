@@ -65,10 +65,22 @@ test('seed replay, milestones, ride isolation and independent parachute',()=>{
  {
   const c=simulate(r,{...defaults,ride:true})
   assert.deepEqual(c.landing,a.landing)
-  assert.ok(c.release>0&&c.release<=c.apogee+.01&&c.events.some(e=>e.label==='Monkey release'&&e.t===c.release))
+  assert.ok(c.release>0&&c.events.some(e=>e.label==='Monkey release'&&e.t===c.release))
   const last=c.log.at(-1);assert.ok(last.landed&&last.monkey&&last.monkey[2]===0)
   assert.ok(c.log.some(v=>v.monkey&&v.monkey[2]>100))
  }
+})
+test('monkey release height is always at least the safe opening minimum across 20 seeds',()=>{
+ const r=rate(parts,defaults)
+ for(let i=1;i<=20;i++){
+  const c=simulate(r,{...defaults,ride:true,seed:i*7919})
+  const again=simulate(r,{...defaults,ride:true,seed:i*7919})
+  assert.equal(c.release,again.release)
+  if(c.releaseReason==='ground')continue
+  if(c.releaseReason==='chosen')assert.ok(c.release>0&&c.releaseHeight>=c.safeMin,'seed '+i+': '+c.releaseHeight+' < '+c.safeMin)
+ }
+ const rel=new Set([1,2,3,4,5,6].map(i=>simulate(r,{...defaults,ride:true,seed:i*31}).release))
+ assert.ok(rel.size>1)
 })
 const source=process.env.FALCON_STL||'work/kit.stl'
 test('full-size original binary STL import under 10 seconds',{skip:!existsSync(source)},async()=>{

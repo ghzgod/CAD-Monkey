@@ -5,6 +5,7 @@ import { standard } from '../materials/Materials.js';
 import { G } from '../../engine/render/Frame.js';
 import { srgb, rot2, terrainShadingModule } from './terrain/TerrainShading.js';
 import { aerialModule } from './terrain/Aerial.js';
+import { imageryModule, startImagery } from './terrain/Imagery.js';
 
 // = GrassField FADE_T0 (vegetation/GrassField.js): tier 0 blades drop out at random distances in
 // this range. Kept as a literal so the terrain doesn't pull in the grass field's shaders.
@@ -61,6 +62,9 @@ export class Terrain {
 				wetDarken: [ 'f32', 0.58 ],
 				wet: [ 'f32', 0 ],
 				gustOffset: [ 'vec2f', this.gustOffset ],
+				imgNear: [ 'vec3f', new Vector3() ],
+				imgFar: [ 'vec3f', new Vector3() ],
+				imgReady: [ 'f32', 0 ],
 			},
 			attributes: { nodeData: 'vec4f' },
 		} );
@@ -93,7 +97,7 @@ export class Terrain {
 	finalizeMaterial() {
 
 		const mat = this.material;
-		const modules = [ this.gpu.module, terrainShadingModule(), aerialModule(), this.lod.module ];
+		const modules = [ this.gpu.module, terrainShadingModule(), aerialModule(), imageryModule(), this.lod.module ];
 		if ( this.wetness ) {
 
 			modules.push( ...( this.wetness.modules || [] ) );
@@ -101,12 +105,20 @@ export class Terrain {
 
 		}
 
-		modules.push( new ShaderModule( { name: 'terrainMaterial', deps: [ this.gpu.module, terrainShadingModule(), aerialModule() ], code: TERRAIN_MATERIAL_WGSL } ) );
+		modules.push( new ShaderModule( { name: 'terrainMaterial', deps: [ this.gpu.module, terrainShadingModule(), aerialModule(), imageryModule() ], code: TERRAIN_MATERIAL_WGSL } ) );
 		mat.modules = modules;
 		mat.defines.HAS_WETNESS = this.wetness ? 1 : 0;
 		mat.defines.MATERIAL_SUN_MODULATION = this.sunShadow ? 1 : 0;
 		mat.surface = TERRAIN_SURFACE;
 		mat.needsUpdate = true;
+
+	}
+
+	// Stream the orthoimagery mosaics in the background ( site lat / lon from town.json ). Never blocks a frame.
+	startImagery( origin ) {
+
+		const u = this.material.uniforms;
+		return startImagery( { near: u.imgNear, far: u.imgFar, ready: u.imgReady }, origin ).catch( () => null );
 
 	}
 
@@ -233,6 +245,12 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let dec = terDecal( xz, ground );
 	ground = dec.rgb;
 	let decK = dec.a;
+	// streamed orthoimagery (USGS NAIP) replaces the procedural albedo beyond the hand-built yard; w = 0 until it has loaded
+	let ip = terImagery( xz, mat.imgNear, mat.imgFar );
+	let ipL = dot( ip.rgb, vec3f( 0.2126, 0.7152, 0.0722 ) );
+	let ipC = mix( vec3f( ipL ), ip.rgb, 0.85 ) * 0.9;
+	let ipW = smoothstep( 150.0, 320.0, length( xz ) ) * mat.imgReady * ip.a;
+	ground = mix( ground, ipC, ipW );
 	let trackW = 0.0;
 	let hedgeW = 0.0;
 	let meadowK = 1.0 - mown;

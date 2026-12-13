@@ -22,7 +22,7 @@ import { Rain } from './field/Rain.js';
 import { sun } from '../physics.js';
 import { Items, loadFacade } from './items.js';
 import { createMonkey } from './monkey/driver.js';
-import { createTown, townTrees } from './town.js';
+import { createTown, townTrees, townInfo } from './town.js';
 
 // The launch field drawn by the Tidewater realism pipeline: Atmosphere, Sky, volumetric clouds, CDLOD terrain with
 // the meadow grass, photographic trees, cascaded sun shadows, GTAO, aerial haze, temporal upscale and ACES. The
@@ -102,6 +102,7 @@ class TwField {
 		this.rain = new Rain( this );
 		this.items = new Items( scene, await facadeP );
 		this.town = await createTown( this );
+		if ( townInfo.loaded ) this.terrain.startImagery( { lat0: townInfo.lat0, lon0: townInfo.lon0 } );
 		this.monkey = await createMonkey( this, { base: ( import.meta.env && import.meta.env.BASE_URL ) || './' } );
 
 		this.underwater = new Underwater( { depthTexture: this.sceneRenderer.sceneRT.depthTexture, maskTexture: this.sceneRenderer.waterMaskTexture } );
