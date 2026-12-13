@@ -51,7 +51,7 @@ export function orchardAt(x,y){
 // walking and camera footprints (solid below the roof); yard.js draws the porch and upper hips larger over open ground.
 export const roofs=[
  [4.09,8.35,3.76,21.53,18.87,2.58],[12.43,3.63,3.76,10.3,11.94,1.73],[-7.615,8.785,3.75,9.37,18.63,1.42],
- [-7.65,10.27,6.51,9.3,14.4,1.63],[10.43,8.376,3.667,10.92,7.743,1.306],[6.54,15.6,3.76,19.93,5.03,1.09],
+ [-7.65,10.27,6.2,9.3,14.4,1.63],[10.43,8.376,3.667,10.92,7.743,1.306],[6.54,15.6,3.76,19.93,5.03,1.09],
  [26,30,2.4,5.7,4.3,.8]]
 // roof surface height at (x,y) in meters, or -1 when the point is not over a roof
 export function roofAt(x,y){
