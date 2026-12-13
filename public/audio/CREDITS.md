@@ -62,3 +62,5 @@ Note: `splash.ogg` slice 1 is qubodup's cleaned edit of blaukreuz's "130723_Brel
 Note: `big_splash.ogg` slice 1 is qubodup's mix of CC0 sounds (wormer2's 415669 / 415670, roboroo's 436792 and others, all CC0).
 
 The fishing sounds are rebuilt with `tools/audio/` (see its README).
+
+Note: no audio file was added for the leaf bed, wind whistle, birds, concrete tap, metal tick, scuff or thump. They are synthesized in code (src/audio.js). Grass and wood steps reuse slices of `step_grass.ogg` and `step_wood.ogg` above.

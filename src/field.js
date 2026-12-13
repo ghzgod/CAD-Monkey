@@ -1,6 +1,7 @@
 import {walker} from './walking.js'
 import {$,btn,ib,I,slider,toggle,select,num,toast,esc,buildTag} from './ui.js'
-import {unlock,play,silence,ambient,whistle,tick as beep} from './audio.js'
+import {unlock,play,silence,ambient,whistle,tick as beep,nature,natureLevels} from './audio.js'
+import {footsteps} from './footsteps.js'
 import {platform,outdoors,plus,minus,lerp,clamp} from './outdoors.js'
 import {yard,clear,blocked,trees,solids,roofAt,orchardAt} from './yard.js'
 import {up} from './flight.js'
@@ -31,7 +32,8 @@ function sample(f,t){
 export function createField({state,gpu,request,remember,finish,resume:rs,motors:openMotors}){
  const {s,model}=state
  let r=state.r // re-read after a motor pick, see rated()
- let touchdown=0
+ let touchdown=0,treeAt=0
+ const stepLog=localStorage.stepLog==='1'?(window.__steps=[]):null,steps=footsteps(stepLog)
  let phase='safe',cam=0,walk=false,track=true,holding=null,conditions=false,speed=1,ready=false,ended=false,elapsed=0,clock=0,frames=0,benchmark=0
  let time=0,t=0,start=0,last=0,raf,drag,held=new Set(),pad=[...(state.pad||yard)],eye,az,pitch,zoom,place,valid=true,f=null,lastAudio=-1,flightId=0
  const viewpoints={'Front walk':[0,-18.95,0,.064],'Front doors':[0,-5,0,.018],'Driveway':[29,-9,-.85,.052],'Garage side':[22.52,8.34,-1.475,-.115,2.88],'West roof':[-19,-5,.69,-.39,10.12],'Solar arrays':[21,0,1.51,-.059,2.47],'West lawn':[-24,-7,.89,.075],'Back patio':[5.85,26.35,Math.PI,.018],'Garden arbor':[5.85,26.35,0,-.038],'The road':[-15,-37,.39,.044],'Orchard':[-36,19,1.92,-.04]}
@@ -694,6 +696,21 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
    scene.pet.body.teleport(m.pos[0],m.pos[1],m.pos[2],Number.isFinite(m.heading)?m.heading:undefined)
   }
   if(result){lastMonkey=result.monkey;prevRocket=rocketNow}
+  if(result){
+   // sound that follows the world: the leaf bed from the same wind the grass uses, quieter with distance from the trees and with height; paw steps from the gait
+   const mkey=surface.field?.monkey?.monkey,body=scene.pet?.body
+   if(now-treeAt>240){
+    treeAt=now;let near=1e9
+    for(const tr of scene.trees.trees)near=min(near,hypot(tr.x-position[0],tr.y-position[1])-tr.crown)
+    const fall=1/(1+max(0,near-2)/16)*Math.exp(-max(0,position[2]-6)/32)
+    nature(a.wind?.[0]??s.wind,s.gust,fall,s.hour)
+    canvas.dataset.natureNear=fall.toFixed(3);const nl=natureLevels();if(nl)canvas.dataset.nature=nl.leaf.toFixed(4)+','+nl.whistle.toFixed(4)
+   }
+   if(body){
+    const fx=target[0]-position[0],fy=target[1]-position[1],fl=hypot(fx,fy)||1
+    steps({body,loco:mkey?._loco,dt:dt,cam:position,right:[fy/fl,-fx/fl],silent:phase==='flight'&&!!s.ride})
+   }
+  }
   if(result){
    for(const e of result.petEvents||[]){if(e==='letgo')letGo();else if(e==='dismount')dismount()}
    const rd=riding();if(rd!==wasRiding){wasRiding=rd;petSig=null;petUi();hint()}

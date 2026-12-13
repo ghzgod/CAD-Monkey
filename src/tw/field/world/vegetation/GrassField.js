@@ -745,7 +745,10 @@ function createGrassMaterial( field ) {
 	let r = vegHash12( xz * 1.37 + 0.51 );
 	let r2 = vegHash12( xz * 2.11 + 7.3 );
 	let flowerOk = select( 1.0, select( 0.0, 1.0, r2 < 0.35 ), kind > 3.5 );
-	let present = select( 0.0, 1.0, r < density ) * flowerOk;
+	// no clump on the concrete: the walks are narrower than the 1 m mask texels, so test their exact shapes too
+	let pv = vec2f( xz.x, -xz.y );
+	let paveD = min( decConcrete( pv ), decBox( pv, 17.15, 30.7, 7.72, 18.6 ) );
+	let present = select( 0.0, 1.0, r < density ) * flowerOk * step( 0.3, paveD );
 
 	// meadow tone at the clump: the same function and inputs as the terrain's meadow shading
 	let mA = textureSampleLevel( vegDetail, smpLinearRepeat, ${ rotXZ( 'xz', 0.7 ) } / 173.0, 0.0 ).w;

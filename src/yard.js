@@ -5,7 +5,7 @@ import {block,T,S,R,rx,ry,align} from './renderer.js'
 import {lathe,prism,smoothLathe,extrude,loft,leaf} from './shapes.js'
 const {cos,sin,PI,hypot,abs,max,min}=Math
 export * from './yard_geo.js'
-import {trees,firs,orchardBlocks,roofs,inBox,roofAt,walkLine,WALK_W} from './yard_geo.js'
+import {trees,firs,orchardBlocks,roofs,inBox,roofAt} from './yard_geo.js'
 const TAUc=Math.PI*2
 const lowBall=smoothLathe(Array.from({length:13},(_,i)=>[sin(PI*i/12),-cos(PI*i/12)]),28)
 const stick=smoothLathe([[0,0,1],[1,0,1],[.7,1,1],[0,1,1]],10)
@@ -81,7 +81,12 @@ export function site(){
   if(k!==19)draw(block,base.clone().multiply(T(0,-.08,-.08)).multiply(S(w+.16,.18,.09)),sill)
  }
  // Split-level west wing and low centre, recessed entry, garage facing east.
- cube(1.065,8.85,0,25.63,16.3,3.54,plaster)
+ // The rear wall is notched where the veranda slider sits: the slider runs at 45 degrees (real47, real48, real49), its east
+ // end on the wall line at x 6.93 and its west end 1.47 m back at y 15.57, leaving a small pocket beside the brick pillar
+ cube(-3.925,8.85,0,15.65,16.3,3.54,plaster)
+ cube(5.415,8.135,0,3.03,14.87,3.54,plaster)
+ cube(10.405,8.85,0,6.95,16.3,3.54,plaster)
+ draw(extrude([[5.46,15.57],[6.93,17.04],[6.93,15.57]],0,3.54),T(),plaster,10)
  cube(-5.09,7.36,0,6.99,14.7,3.65,brick,6)
  cube(5.15,7.1,0,7.12,14.2,3.65,brick,6)
  cube(-9.97,.68,0,2.8,.16,1.12,brick,6)
@@ -104,6 +109,10 @@ export function site(){
  for(const y of [4,13.8])windowAt(-11.8,y,1.23,1.64,1.24,-PI/2)
  for(const [x,y,z] of [[-11.36,11.9,7.59],[-3.63,6.7,8.13]]){
   cube(x,y,3.27,.91,.96,z-3.27,plaster)
+  if(x<-10){ // shoulder: the stack projects from the wall, steps back, then slants in as it rises (real53)
+   cube(x-.14,y,3.27,1.19,1.2,2.2,plaster)
+   draw(block,T(x-.14,y,5.47).multiply(ry(.5)).multiply(S(.52,1.2,.8)),plaster,10)
+  }
   cube(x,y,z,.82,1.03,.12,stone);line([x,y,z],[x,y,z+.45],.17,trim)
   cube(x,y,z+.45,.49,.5,.08,trim)
  }
@@ -130,7 +139,7 @@ export function site(){
   const DY=.62,DX=-.42,DZ=.63,door='#a8693a',shadow='#6a4222',field='#b67a48',cas='#ecebe4'
   cube(1.185,.35,0,.81,.7,3.65,brick,6)
   // Square white casing flush between the brick returns (x -1.595 to .78): head, jambs and mullions share one front plane
-  const CY=.67,CT=.06,H=2.2
+  const CY=.67,CT=.06,H=2.7
   const bar=(x0,x1,z,h)=>cube((x0+x1)/2,CY,z,x1-x0,CT,h,cas,17)
   bar(-1.595,.78,DZ+H,.1)
   bar(-1.595,-1.515,DZ,H)
@@ -148,7 +157,7 @@ export function site(){
   for(const [x0,x1] of [[-1.135,-.42],[-.42,.295]]){
    const x=(x0+x1)/2,w=x1-x0
    cube(x,.7,DZ,w,.05,H,door,11)
-   for(const j of [-.17,.17])for(const [z,h] of [[.12,.7],[.9,.24],[1.22,.8]]){
+   for(const j of [-.17,.17])for(const [z,h] of [[.12,.82],[1.04,.3],[1.46,1.1]]){
     cube(x+j,.665,DZ+z,.24,.03,h,shadow,11)
     cube(x+j,.655,DZ+z+.035,.18,.02,h-.07,field,11)
    }
@@ -156,24 +165,27 @@ export function site(){
   cube(DX,.69,DZ,.02,.05,H,shadow)
   for(const sign of [-1,1])line([DX+sign*.07,.645,DZ+.98],[DX+sign*.07,.645,DZ+1.14],.016,'#c9a45a')
   cube((-1.595+.78)/2,.66,DZ,2.375,.08,.02,'#8a8a85',0)
-  cube(DX,.1,DZ,1.3,.6,.012,'#3a3530')
-  const X=1.0
-  cube(X,-.06,2.2,.15,.13,.31,trim)
-  line([X,-.06,2.52],[X,-.3,2.58],.023,trim)
-  draw(rod,T(X,-.26,2.12).multiply(S(.1,.1,.33)),'#e1ce94')
-  for(const z of [2.1,2.43])draw(rod,T(X,-.26,z).multiply(S(.125,.125,.045)),trim)
-  for(let i=0;i<4;i++){const a=i*PI/2;cube(X+.1*cos(a),-.26+.1*sin(a),2.13,.019,.019,.34,trim)}
-  line([X,-.26,2.43],[X,-.26,2.62],.065,trim)
+  // Porch lantern on the east return wall inside the recess, beside the steps (real60)
+  {
+   const lb=T(.775,.32,2.2).multiply(R(PI/2))
+   const lk=(x,y,z,w,d,h,c)=>draw(block,lb.clone().multiply(T(x,y,z)).multiply(S(w,d,h)),c,0)
+   lk(0,0,0,.15,.04,.31,trim)
+   lk(0,-.13,.1,.03,.2,.03,trim)
+   lk(0,-.24,-.1,.14,.14,.32,'#e1ce94')
+   for(const sx of [-1,1])for(const sy of [-1,1])lk(.065*sx,-.24+.065*sy,-.11,.02,.02,.34,trim)
+   lk(0,-.24,.22,.2,.2,.04,trim)
+   lk(0,-.24,-.13,.18,.18,.03,trim)
+  }
   // Concrete steps: a landing in the recess, a broad middle step with a rounded west end and a stone birdbath,
   // and a long bottom step running east toward the walk
   const conc='#88857d'
   draw(extrude([[.78,.62],[-1.59,.62],[-1.59,-.4],[.78,-.4]],0,.63),T(),conc,14)
-  draw(extrude([[2.9,-.05],[-1.75,-.05],...Array.from({length:13},(_,i)=>{const a=PI/2+PI*i/12;return [-1.75+.55*cos(a),-.6+.55*sin(a)]}),[2.9,-1.15]],0,.42),T(),conc,14)
-  draw(extrude([[3.2,-1.0],[-.8,-1.0],[-.8,-1.75],[3.2,-1.75]],0,.21),T(),conc,14)
+  draw(extrude([[1.15,-.4],[-2.3,-.4],[-2.3,-.95],[1.15,-.95]],0,.42),T(),conc,14)
+  draw(extrude([[1.45,-.95],[-2.27,-.95],[-2.27,-1.5],[1.45,-1.5]],0,.21),T(),conc,14)
   draw(smoothLathe([[0,0,1],[.13,0,1],[.09,.08],[.075,.36],[.1,.42],[.27,.47],[.29,.52,1],[0,.52,1]],28),T(-2.0,-.6,.42),'#a7a399',14)
   draw(smoothLathe([[0,.5,1],[.24,.5,1],[0,.5,1]],20),T(-2.0,-.6,.42),'#6f7a7c',21)
   pot(-1.45,-.35,.42,1.1,'#a85a3e','#4f7a3a',60)
-  pot(2.45,-.35,.42,1.05,'#ece6d6','#4f7a3a',60,['#f4efe6','#fffaf0'])
+  pot(.75,-.62,.42,1.05,'#a85a3e','#4f7a3a',60)
   // Birdhouse on its post at the sidelight
   const BX=.62,BY=-.28,BZ=.63
   line([BX,BY,BZ],[BX,BY,BZ+1.0],.024,white)
@@ -228,6 +240,12 @@ export function site(){
   cube(x+.496*w,y,h*.742,.03,w*.42,.098,'#373b3a')
   cube(x+.524*w,y,h*.758,.023,w*.259,.031,'#a8a398')
  }
+ // Electric meter panel on the stucco beside the garage pier and the condenser unit (real55, real56)
+ cube(15.07,7.95,.85,.05,.36,.95,'#cfc9b4',0)
+ draw(rod,T(15.1,7.95,1.55).multiply(ry(PI/2)).multiply(S(.11,.11,.05)),'#c9c9c4',0)
+ cube(15.55,11.1,0,.8,.8,.82,'#c8c9c4',0)
+ cube(15.55,11.1,.82,.84,.84,.04,'#9a9a95',0)
+ for(let q=0;q<6;q++)cube(15.55,10.69,.1+q*.11,.7,.02,.04,'#5d605f',0)
  // White garden chair and low stool at the end of the garage
  const chair=[17.694,7.432]
  for(const [x,y,w,h] of [[...chair,.561,.465],[17.654,6.949,.304,.415]]){
@@ -284,11 +302,12 @@ export function site(){
   cube(-11.9,Y,0,.3,1.39,.61,wood)
  }
  for(let i=0;i<4;i++)cube(-11.57-i*.294,8.75,0,.305,1.39,.61-i*.152,wood)
- for(let dir of [-1,1]){
+ for(let dir of [-1]){ // one handrail only, on the right (south) side as seen from the lawn in real53
   const y=8.75+dir*.68
   for(let i=0;i<=6;i++)cube(-11.59-i*.165,y,.56-i*.08,.05,.058,.88,wood)
   line([-11.6,y,1.45],[-12.7,y,.91],.061,wood)
  }
+ windowAt(-11.75,10.95,2.12,.8,.95,-PI/2,12,trim,trim)
  cube(-12.13,11.44,0,.72,.72,.66,'#494741')
  for(let z=.05;z<.64;z+=.066)cube(-13.45,11.44,z,.03,.69,.018,'#828079')
  line([-14.36,12,0],[-14.36,12,2.16],.024,white)
@@ -341,13 +360,10 @@ export function site(){
  const railIvory='#f1ead2',metal='#282c29',timber='#b18455'
  const pipe=(a,b,r=.018,c=railIvory)=>line(a,b,r,c)
  const solidOval=(x,y,z,a,b,c,color)=>draw(lowBall,T(x,y,z).multiply(S(a,b,c)),color)
- const deckZ=.675,pathZ=.034
+ const deckZ=.675
  cube(2.04,18.3,0,29.03,2.65,.18,stone)
  // the raised walk (the wheelchair ramp's landing) ends at the corner bed: the bed's block wall and shrubs sit beside it, never on it (photo real58)
  cube(7.68,18.26,0,12.05,2.67,deckZ,'#9d9a92',0)
- for(let i=0;i<19;i++)cube(-11.5+1.5*i,20.7,0,1.48,2.2,pathZ,'#b9b5ad',0)
- // the back walk turns the house's east corner onto the patio slab and hands over to the shed walk
- cube(18.05,20.1,0,3.7,3.4,pathZ,'#b9b5ad',0)
  hip(6.54,16.52,3.76,19.93,6.86,1.2)
  // Porch roof carried over the whole deck on four square brick pillars: stucco beam, brown fascia and gutter, flat stucco soffit
  const pillars=[-3.61,4.52,10.87,15.87],bx0=pillars[0]-.1,bx1=pillars[3]+.1,bcx=(bx0+bx1)/2,bl=bx1-bx0
@@ -372,21 +388,31 @@ export function site(){
   draw(lowBall,T(fx,18.4,3.0).multiply(S(.1,.1,.06)),'#f2ead0',21)
  }
  // Paired dark glass patio doors, bay windows and lanterns
- cube(5.85,17.09,.635,2.16,.19,2.425,'#2e1f17',0)
- windowAt(5.85,17.23,.719,2.08,2.24,PI,8)
- // French door pair: dark-brown stiles, centre meeting stile, rails and handles
- for(const dx of [-1.03,-.52,0,.52,1.03])cube(5.85+dx,17.275,.719,dx===0?.09:.08,.05,2.24,'#2e1f17',0)
- for(const z of [.719,2.9])cube(5.85,17.275,z,2.08,.05,.08,'#2e1f17',0)
- cube(5.85,17.275,1.4,2.08,.05,.07,'#2e1f17',0)
- for(const dx of [-.1,.1])cube(5.85+dx,17.31,1.55,.025,.03,.2,'#6d5a3f',0)
- for(const x of [7.28,4.47]){
-  cube(x,17.13,2.66,.14,.15,.25,trim)
-  pipe([x,17.13,2.96],[x,17.32,2.93],.018,wood)
-  solidOval(x,17.31,2.776,.084,.085,.134,'#d7c89e')
-  for(let k=0;k<4;k++)pipe([x+.081*cos(k*PI/2),17.31+.077*sin(k*PI/2),2.65],[x+.065*cos(k*PI/2),17.31+.063*sin(k*PI/2),2.92],.008,trim)
-  for(const z of [2.632,2.913])solidOval(x,17.31,z,.093,.092,.032,trim)
+ {
+  const C=[6.195,16.305],th=-3*PI/4,z0=.975,h=2.24,dk='#2e1f17',conc='#88857d'
+  const base=T(C[0],C[1],0).multiply(R(th))
+  const k=(lx,ly,lz,w,d,hh,c,kd=0)=>draw(block,base.clone().multiply(T(lx,ly,lz)).multiply(S(w,d,hh)),c,kd)
+  k(0,0,z0-.085,2.16,.19,h+.17,dk)
+  windowAt(C[0],C[1],z0,2.08,h,th,8)
+  for(const dx of [-1.03,-.52,0,.52,1.03])k(dx,-.045,z0,dx===0?.09:.08,.05,h,dk)
+  for(const z of [z0,z0+h-.08])k(0,-.045,z,2.08,.05,.08,dk)
+  k(0,-.045,z0+.681,2.08,.05,.07,dk)
+  for(const dx of [-.1,.1])k(dx,-.08,z0+.67,.025,.03,.2,'#6d5a3f')
+  // Two small concrete steps and sill plinth following the angle
+  k(0,-.42,deckZ,2.6,.4,.12,conc,14)
+  k(0,-.24,deckZ,2.4,.36,.24,conc,14)
+  k(0,-.1,deckZ,2.2,.2,z0-deckZ,conc,14)
+  draw(extrude([[3.9,15.57],[5.46,15.57],[6.93,17.04],[3.9,17.04]],0,deckZ-.004),T(),'#9d9a92',0)
+  draw(extrude([[3.9,15.57],[5.46,15.57],[6.93,17.04],[3.9,17.04]],3.4,3.44),T(),'#cbb591',10)
  }
- cube(4.09,17.085,1.89,.084,.064,.125,railIvory)
+ for(const [x,o] of [[7.28,0],[4.47,-1.47]]){
+  cube(x,17.13+o,2.66,.14,.15,.25,trim)
+  pipe([x,17.13+o,2.96],[x,17.32+o,2.93],.018,wood)
+  solidOval(x,17.31+o,2.776,.084,.085,.134,'#d7c89e')
+  for(let k=0;k<4;k++)pipe([x+.081*cos(k*PI/2),17.31+o+.077*sin(k*PI/2),2.65],[x+.065*cos(k*PI/2),17.31+o+.063*sin(k*PI/2),2.92],.008,trim)
+  for(const z of [2.632,2.913])solidOval(x,17.31+o,z,.093,.092,.032,trim)
+ }
+ cube(4.09,15.615,1.89,.084,.064,.125,railIvory)
  cube(13.875,17.013,deckZ,1.655,.091,2.615,plaster)
  // One connected three-sided canted bay: wide flat centre face and two angled returns, continuous sill and head
  {
@@ -503,17 +529,12 @@ export function site(){
    cube(x0-.06,dy,.13,.04,dw,dh,'#e6dfc8',17)
    for(const [z,h] of [[.3,.75],[1.2,.8]])for(const q of [-1,1])cube(x0-.085,dy+q*.22,.13+z,.012,.32,h,'#d9d1b8',17)
    draw(lowBall,T(x0-.11,dy+.33,1.05).multiply(S(.03,.03,.03)),'#b08a3e',0)
-   cube(x0-.45,dy,0,.8,1.2,.1,'#a9a59c',14)
+   cube(x0-.45,dy,0,.8,1.2,.1,'#8c8983',14)
   }
   // white urns at the base
   for(const [x,y,s] of [[x0-.42,y0+.3,1.15],[x0-.4,y0+1.05,1.0]])draw(potG,T(x,y,0).multiply(S(s,s,s)),'#ece8dc',21)
  }
- // Curved concrete walk past the shed front, a thin slab ribbon following the mapped centre line
- for(let i=0;i<walkLine.length-1;i++){
-  const [ax,ay]=walkLine[i],[bx,by]=walkLine[i+1],dl=hypot(bx-ax,by-ay),ux=(bx-ax)/dl,uy=(by-ay)/dl,e=.06,hw=WALK_W/2
-  const px=ax-ux*e,py=ay-uy*e,qx=bx+ux*e,qy=by+uy*e,nx=-uy*hw,ny=ux*hw
-  draw(extrude([[px+nx,py+ny],[qx+nx,qy+ny],[qx-nx,qy-ny],[px-nx,py-ny]],-.03,.04),T(),'#a9a59c',14)
- }
+ // The back walk, its corner slab and the curved walk to the shed are flush concrete painted into the ground (decals.js)
  // TV antenna on the upper block's hip ridge, midway between its two front windows as photos 59 and 67 show it: a galvanised mast about
  // 6.5 m over the shingles, a long VHF/UHF yagi on top and a short UHF yagi below, booms swung to the south-west
  {

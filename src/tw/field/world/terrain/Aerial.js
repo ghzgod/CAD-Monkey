@@ -2,6 +2,10 @@ import { Texture } from '../../../engine/gpu/Texture.js';
 import { generateMipmaps } from '../../../engine/gpu/Mipmaps.js';
 import { ShaderModule } from '../../../engine/gpu/Shader.js';
 import { commonModule } from '../../../engine/render/wgsl/common.js';
+import { walkLine, WALK_W } from '../../../../yard_geo.js';
+
+// the shed walk's centre line, handed to WGSL as a constant array
+const WALK_PTS = walkLine.map( ( [ x, y ] ) => `vec2f( ${ x.toFixed( 3 ) }, ${ y.toFixed( 3 ) } )` ).join( ', ' );
 
 // Ground data of the launch yard:
 //   area.jpg      the area orthophoto (farmland, orchards, roads), 2100 m square, seen beyond the yard
@@ -121,7 +125,28 @@ fn decConcrete( p: vec2f ) -> f32 {
 	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.2 ), 14.5 - p.x ), p.y + 7.0 ) );
 	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
 	d = min( d, decBox( p, -0.75, 1.75, -14.6, 1.0 ) );
-	return d;
+	d = min( d, decBox( p, -12.25, 16.25, 19.6, 21.8 ) );
+	d = min( d, decBox( p, 16.2, 19.9, 18.4, 21.8 ) );
+	return min( d, decWalk( p ).x );
+}
+// the curved walk to the shed: x = signed distance to its edge, y = distance along it (for the slab joints)
+const WALK_N = ${ walkLine.length }u;
+const WALK = array<vec2f, ${ walkLine.length }>( ${ WALK_PTS } );
+fn decWalk( p: vec2f ) -> vec2f {
+	if ( p.x < 17.0 || p.x > 26.5 || p.y < 18.0 || p.y > 33.0 ) { return vec2f( 1e3, 0.0 ); }
+	var best = 1e9;
+	var along = 0.0;
+	var run = 0.0;
+	for ( var i = 0u; i < WALK_N - 1u; i++ ) {
+		let a = WALK[ i ];
+		let e = WALK[ i + 1u ] - a;
+		let l = length( e );
+		let t = clamp( dot( p - a, e ) / ( l * l ), 0.0, 1.0 );
+		let q = length( p - a - t * e );
+		if ( q < best ) { best = q; along = run + t * l; }
+		run += l;
+	}
+	return vec2f( best - ${ WALK_W / 2 }, along );
 }
 // ground with the yard's flat features painted on: rgb = colour (linear), a = coverage
 fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
@@ -150,7 +175,12 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let cr = decConcrete( p );
 	let ck = 1.0 - smoothstep( -aa, aa, cr );
 	let paved = pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz * 0.31 ).rgb, vec3f( 2.2 ) );
-	let joint = 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 0.03, abs( fract( p.y * 0.25 ) - 0.5 ) - 0.49 ) );
+	// control joints run across each slab: every 4 m on the drive, every 1.5 m on the back walk and the shed walk
+	let wk = decWalk( p );
+	var ju = p.y * 0.25;
+	if ( p.y > 19.6 && p.y < 21.8 && p.x > -12.25 && p.x < 16.25 ) { ju = ( p.x + 12.25 ) / 1.5 + 0.5; }
+	if ( wk.x < 0.0 ) { ju = wk.y / 1.5 + 0.5; }
+	let joint = 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 0.03, abs( fract( ju ) - 0.5 ) - 0.49 ) );
 	let conc = ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + paved * 0.4 ) * joint * 0.9;
 	c = mix( c, conc, ck );
 	cover = max( cover, ck );

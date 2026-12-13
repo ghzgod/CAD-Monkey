@@ -272,6 +272,15 @@ class MonkeyDriver {
 		// z is the height he stands at: on the ground it is a hop above the terrain, on a roof or a crown it is the surface
 		mk.root.position.set( world.x, gy + Math.max( 0, state.pos[ 2 ] ), world.z );
 		mk.root.quaternion.setFromAxisAngle( UP, yaw );
+		if ( this.pitchR ) {
+
+			// the nose-down attitude of the descent eases out over about 0.15 s instead of snapping level at touchdown
+			this.pitchR *= Math.exp( - dt * 14 );
+			if ( Math.abs( this.pitchR ) < 0.004 ) this.pitchR = 0;
+			else mk.root.quaternion.multiply( _q.setFromAxisAngle( _b.set( 1, 0, 0 ), - this.pitchR ) );
+
+		}
+
 		const clampH = ( h ) => MathUtils.clamp( h, mk.root.position.y - 0.3, mk.root.position.y + 0.25 );
 		if ( state.floorAt && pose !== 'hang' ) {
 
@@ -366,14 +375,28 @@ class MonkeyDriver {
 		if ( ! this.leaping ) {
 
 			this.leaping = true; this.pose = 'leap';
+			// a jump out of a walk or a run keeps the gait layers playing straight through the air ( the gait clips already carry
+			// a flight phase ): nothing is swapped out, so the landing needs no swap back and the stride resumes where it was.
+			// Only a jump from a standstill plays the stand-still take-off clip.
+			this.runLeap = mk._loco.on && this.speed > 0.6;
 			this.pitchS = MathUtils.clamp( state.pitch || 0, - 1.1, 1.1 ) * 0.5;
-			mk.play( 'jump-off', { fade: 0.14, speed: 1.2 } );
+			if ( ! this.runLeap ) mk.play( 'jump-off', { fade: 0.14, speed: 1.2 } );
 
 		}
 
-		this.pitchS += ( MathUtils.clamp( state.pitch || 0, - 1.2, 1.2 ) - this.pitchS ) * Math.min( 1, dt * 9 );
+		const pk = this.runLeap ? 0.4 : 1;
+		this.pitchS += ( MathUtils.clamp( state.pitch || 0, - 1.2, 1.2 ) * pk - this.pitchS ) * Math.min( 1, dt * 9 );
+		this.pitchR = this.pitchS;
 		_q.setFromAxisAngle( _b.set( 1, 0, 0 ), - this.pitchS );
 		mk.root.quaternion.multiply( _q );
+		if ( this.runLeap ) {
+
+			// the stride keeps its phase at the speed he is really covering the ground
+			mk.locomote( Math.max( 0.3, this.speed ), dt );
+			return;
+
+		}
+
 		const t = state.airT || 0, down = MathUtils.clamp( - ( state.vz || 0 ) / 3, 0, 1 );
 		const takeoff = t < 0.12, rising = ( state.vz || 0 ) > 0.3;
 		// limb targets in the root's frame ( x to his left, y up, z forward )
@@ -396,12 +419,17 @@ class MonkeyDriver {
 
 		const mk = this.monkey;
 		this.leaping = false; this.pitchS = undefined; this._legS = null;
-		for ( const k of [ 'handL', 'handR' ] ) mk.letGo( k, 4 );
-		for ( const k of [ 'footL', 'footR' ] ) mk.letGo( k, 6 );
+		const run = this.runLeap; this.runLeap = false;
+		if ( ! run ) {
+
+			for ( const k of [ 'handL', 'handR' ] ) mk.letGo( k, 4 );
+			for ( const k of [ 'footL', 'footR' ] ) mk.letGo( k, 6 );
+
+		}
 		mk.airborne = false;
+		// a run-leap never left the gait layers: nothing to put back. A standing hop returns to the idle clip.
 		this.pose = null;
-		// back into the run at the speed and phase he left it with: the gait layers fade in over the ramp
-		this.last = null;
+		if ( ! run ) this.last = null;
 
 	}
 

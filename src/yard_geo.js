@@ -147,7 +147,7 @@ export const walkLine=(()=>{
  out.push(walkCtl[n-1])
  return out
 })()
-const walkDist=(X,Y)=>{
+export const walkDist=(X,Y)=>{
  let best=1e9
  for(let i=0;i<walkLine.length-1;i++){
   const [ax,ay]=walkLine[i],[bx,by]=walkLine[i+1],dx=bx-ax,dy=by-ay

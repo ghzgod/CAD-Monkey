@@ -220,12 +220,14 @@ export class MonkeyBody {
 		let [ dx, dy ] = this.dirOf( I );
 		const m = hypot( dx, dy ), sp = hypot( this.vx, this.vy );
 		const dir = m > 0.1 ? atan2( dy, dx ) : sp > 0.3 ? atan2( this.vy, this.vx ) : this.heading;
-		// a running jump keeps its speed and adds a push along the way he is going; a standing one is a hop that goes up.
-		// Holding the key ( inAir ) lifts the arc to about 1.1 m and 3 m across at a run.
-		const vh = m > 0.1 ? max( sp, 1.2 * min( 1, m ) ) + 0.5 : sp * 0.8;
-		const vz = 3.3 + 0.25 * min( 1, sp / SPEED[ 1 ] );
+		// a hop of a 3 kg capuchin: a standing one clears about 0.3 m, a running one about 0.5 m, so the take-off speed comes from
+		// the apex under the gravity in use ( vz = sqrt( 2 g h ) ) and the run's own horizontal speed carries through, unboosted.
+		// Holding the key ( inAir ) adds a few centimetres at most.
+		const vh = m > 0.1 ? max( sp, 1.2 * min( 1, m ) ) : sp * 0.8;
+		const apex = 0.27 + 0.2 * min( 1, sp / SPEED[ 1 ] );
+		const vz = Math.sqrt( 2 * G * apex );
 		this.launch( dir, vh, vz );
-		this.boost = 0.28; // s of held-key lift left
+		this.boost = 0.08; // s of held-key lift left
 
 	}
 
@@ -254,7 +256,7 @@ export class MonkeyBody {
 		if ( W.solidAt( nx, ny, this.z + 0.12, RADIUS ) < 0 || W.solidAt( nx, ny, this.z + 0.12, RADIUS ) - this.z <= 0 ) { this.x = nx; this.y = ny; } else { this.vx *= - 0.1; this.vy *= - 0.1; }
 		// a held jump on the way up feels lighter ( the arc grows with the hold, nothing waits on the ground )
 		let g = G;
-		if ( this.boost > 0 ) { if ( I.jump && this.vz > 0 ) { g = G * 0.45; this.boost -= dt; } else this.boost = 0; }
+		if ( this.boost > 0 ) { if ( I.jump && this.vz > 0 ) { g = G * 0.6; this.boost -= dt; } else this.boost = 0; }
 		this.z = z0 + this.vz * dt - 0.5 * g * dt * dt;
 		this.vz -= g * dt;
 		this.moving = hypot( this.vx, this.vy );
