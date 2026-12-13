@@ -246,8 +246,6 @@ const TERRAIN_SURFACE = /* wgsl */`
 
 	// inside the grass field the ground between the blades is the shaded base of the sward
 	let grassK = 1.0 - smoothstep( ${ GRASS_FADE[ 0 ].toFixed( 1 ) }, ${ GRASS_FADE[ 1 ].toFixed( 1 ) }, length( p - frame.cameraPos ) );
-	let swardBase = ground * 0.62 * ( ( dF.y - 0.4 ) * 0.3 + 1.0 );
-	ground = mix( ground, swardBase, grassK * near * 0.8 * ( 1.0 - soilMask ) * ( 1.0 - orch ) );
 	// travelling gusts flatten the grass: the paler blade backs show as waves
 	let windStrength = max( frame.windSpeed * 0.1, 0.03 );
 	let gust = terGustAt( xz, mat.gustOffset ) * sat( windStrength * 0.5 );
@@ -255,6 +253,9 @@ const TERRAIN_SURFACE = /* wgsl */`
 	let dec = terDecal( xz, ground );
 	ground = dec.rgb;
 	let decK = dec.a;
+	// shaded after the decal pass so the painted lawn turf is the sward's base too, not a bright floor between the blades
+	let swardBase = ground * 0.62 * ( ( dF.y - 0.4 ) * 0.3 + 1.0 );
+	ground = mix( ground, swardBase, grassK * near * 0.8 * ( 1.0 - soilMask ) * ( 1.0 - orch ) * ( 1.0 - decK ) );
 	// streamed orthoimagery (USGS NAIP) replaces the procedural albedo beyond the hand-built yard; w = 0 until it has loaded
 	let ip = terImagery( xz, mat.imgNear, mat.imgFar );
 	let ipL = dot( ip.rgb, vec3f( 0.2126, 0.7152, 0.0722 ) );
@@ -269,7 +270,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 	// ---- rain: the ground darkens and gains a sheen
 	let wet = mat.wet * ( 0.75 + 0.25 * dN.y );
 	ground = ground * mix( 1.0, mat.wetDarken, wet );
-	var rough = mix( 0.95, 0.86, texK ) * mix( 1.0, 0.8 + 0.2 * gA.a, texK ) - 0.25 * pow( 1.0 - NdV, 3.0 ) * mix( 0.5, 1.0, mown );
+	var rough = mix( 0.95, 0.86, texK ) * mix( 1.0, 0.8 + 0.2 * gA.a, texK ) - 0.25 * pow( 1.0 - NdV, 3.0 ) * mix( 0.5, 1.0, mown ) * ( 1.0 - grassK * near * ( 1.0 - decK ) ); // the lawn's sheen is the blades' own inside the grass field, the floor between them stays matte
 	rough = mix( rough, 0.8, max( soilMask, orch ) );
 	rough = mix( rough, 0.3, wet );
 	rough = mix( rough, 0.85, decK );

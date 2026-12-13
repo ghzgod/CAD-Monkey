@@ -3,6 +3,7 @@ import { generateMipmaps } from '../../../engine/gpu/Mipmaps.js';
 import { ShaderModule } from '../../../engine/gpu/Shader.js';
 import { commonModule } from '../../../engine/render/wgsl/common.js';
 import { walkLine, WALK_W } from '../../../../yard_geo.js';
+import { ditchModule } from './Ditch.js';
 
 // the shed walk's center line, handed to WGSL as a constant array
 const WALK_PTS = walkLine.map( ( [ x, y ] ) => `vec2f( ${ x.toFixed( 3 ) }, ${ y.toFixed( 3 ) } )` ).join( ', ' );
@@ -169,10 +170,14 @@ fn terDecal( xz: vec2f, ground: vec3f ) -> vec4f {
 	let aa = max( fwidth( p.x ) + fwidth( p.y ), 0.004 );
 	var c = ground;
 	var cover = 0.0;
-	// green turf, read off the aerial: west strip, south lawn, island inside the drive loop, back lawn
-	let lw = min( min( decBox( p, -26.0, -9.0, -37.0, 8.0 ), decBox( p, -12.0, 24.0, -38.0, -12.5 ) ), min( decBox( p, 3.5, 17.5, -13.0, 0.5 ), decBox( p, -23.0, 2.0, 19.5, 40.0 ) ) );
+	// green turf over the whole yard lawn (yard_geo.js LAWN): one even floor under the blades, no paler patches where the
+	// four aerial-read boxes ( west strip, south lawn, drive island, back lawn ) left gaps in front of the house
+	let lw = min( min( min( decBox( p, -26.0, -9.0, -37.0, 8.0 ), decBox( p, -12.0, 24.0, -38.0, -12.5 ) ), min( decBox( p, 3.5, 17.5, -13.0, 0.5 ), decBox( p, -23.0, 2.0, 19.5, 40.0 ) ) ), terLawnSdP( p ) );
 	let turf = pow( vec3f( 0.20, 0.33, 0.12 ), vec3f( 2.2 ) ) * ( 0.9 + 0.2 * hash21( floor( p * 3.0 ) ) );
-	c = mix( c, turf, ( 1.0 - smoothstep( -0.8, 1.2, lw ) ) * 0.85 );
+	// the turf keeps the ground's own blade texture and its dry and clover tints ( its ratio to the plain lawn color ), so the
+	// floor between the blades reads as dense short grass rather than one flat green
+	let turfV = turf * clamp( ground / LAWN_LINEAR, vec3f( 0.3 ), vec3f( 3.0 ) );
+	c = mix( c, turfV, ( 1.0 - smoothstep( -0.8, 1.2, lw ) ) * 0.85 );
 	// The county road is only painted where the mapped road runs: it ends at x = 233 in the east and hands over to the town ribbon past x = -330 in the west
 	let rdOff = 100.0 * ( 1.0 - smoothstep( -334.0, -330.0, p.x ) * ( 1.0 - smoothstep( 233.4, 235.0, p.x ) ) );
 	let gr = min( abs( p.y + 43.0 ) - 4.2 + rdOff, decBox( p, 26.0, 37.0, -43.0, 11.0 ) );
@@ -242,7 +247,7 @@ export function aerialModule() {
 	const d = loaded.__value;
 	mod = new ShaderModule( {
 		name: 'terrainAerial',
-		deps: [ commonModule ],
+		deps: [ commonModule, ditchModule() ],
 		bindings: {
 			terrainAerialNearTex: { texture: d.near },
 			terrainConcreteTex: { texture: d.concrete },
