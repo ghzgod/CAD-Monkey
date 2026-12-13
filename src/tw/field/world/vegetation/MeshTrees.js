@@ -101,7 +101,7 @@ function leafTexture() {
 				for ( const s of [ - 1, 1 ] ) {
 
 					const t = a + s * ( 0.55 + rnd() * 0.6 ), n = len * tip * ( 0.75 + rnd() * 0.4 );
-					g.strokeStyle = gray( 0.42 + rnd() * 0.5 ); g.lineWidth = 1.0 + rnd() * 0.4;
+					g.strokeStyle = gray( 0.3 + rnd() * 0.38 ); g.lineWidth = 1.0 + rnd() * 0.4;
 					g.beginPath(); g.moveTo( x, y ); g.lineTo( x + Math.cos( t ) * n, y + Math.sin( t ) * n ); g.stroke();
 
 				}
