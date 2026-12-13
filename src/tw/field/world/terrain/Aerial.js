@@ -133,15 +133,10 @@ fn decConcrete( p: vec2f ) -> f32 {
 fn terConcrete( xz: vec2f ) -> vec3f {
 	return ( pow( vec3f( 0.47, 0.46, 0.44 ), vec3f( 2.2 ) ) + pow( textureSample( terrainConcreteTex, smpLinearRepeat, xz / 1.84 ).rgb, vec3f( 2.2 ) ) * 0.4 ) * 0.9;
 }
-// the drive's black asphalt: the drive loop and the drive east of the garage, less the concrete apron along the garage doors and the front walk
-// (same shape as decals.js driveAsphalt)
+// the drive's black asphalt: only the strip east of the garage apron (real52); the front loop is pale jointed concrete
+// (2000 photos p34 to p36, the owner's satellite image). Same shape as decals.js driveAsphalt
 fn decDriveAsphalt( p: vec2f ) -> f32 {
-	var d = max( max( decRing( p, vec2f( 6.0, -36.0 ), 20.7, 2.0 ), p.x - 6.0 ), max( -39.5 - p.y, p.y + 12.5 ) );
-	d = min( d, decBox( p, 6.0, 14.5, -17.4, -13.3 ) );
-	d = min( d, max( max( decRing( p, vec2f( 14.5, -7.0 ), 8.3, 2.2 ), 14.5 - p.x ), p.y + 7.0 ) );
-	d = min( d, decBox( p, 16.9, 26.5, -7.0, 9.3 ) );
-	d = max( d, -decBox( p, 16.9, 21.2, -7.0, 9.3 ) );
-	return max( d, -decBox( p, -0.75, 1.75, -14.6, 1.0 ) );
+	return max( decBox( p, 16.9, 26.5, -7.0, 9.3 ), -decBox( p, 16.9, 21.2, -7.0, 9.3 ) );
 }
 // the dark asphalt apron under the solar carport, east of the patio's concrete strip (same box as decals.js carportAsphalt)
 fn decAsphalt( p: vec2f ) -> f32 {

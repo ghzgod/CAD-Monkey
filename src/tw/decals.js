@@ -21,16 +21,10 @@ export const concrete=(X,Y)=>min(
  box(X,Y,-12.25,16.25,19.6,21.8),
  box(X,Y,16.2,19.9,18.4,21.8),
  X>17&&X<26.5&&Y>18&&Y<34?walkDist(X,Y):1e3)
-// The drive is black asphalt (photos 04, real52, real54: concrete only on the garage apron and the walks). The apron is the concrete
-// strip along the garage doors, the front walk keeps its concrete where it meets the drive. Same shape as Aerial.js decDriveAsphalt.
-export const driveAsphalt=(X,Y)=>max(
- min(
-  max(ring(X,Y,6,-36,20.7,2),X-6,-39.5-Y,Y+12.5),
-  box(X,Y,6,14.5,-17.4,-13.3),
-  max(ring(X,Y,14.5,-7,8.3,2.2),14.5-X,Y+7),
-  box(X,Y,16.9,26.5,-7,9.3)),
- -box(X,Y,16.9,21.2,-7,9.3),
- -box(X,Y,-.75,1.75,-14.6,1))
+// Black asphalt runs only east of the garage apron, out to the carport (real52: pale concrete at the garage doors, the dark drive
+// behind the truck). The front loop is pale jointed concrete (2000 photos p34 to p36, the owner's top-down satellite image).
+// Same shape as Aerial.js decDriveAsphalt.
+export const driveAsphalt=(X,Y)=>max(box(X,Y,16.9,26.5,-7,9.3),-box(X,Y,16.9,21.2,-7,9.3))
 export const patio=(X,Y)=>box(X,Y,17.15,30.7,7.72,18.6)
 // dark asphalt apron under the solar carport (photo 04: pale concrete along the garage, then black asphalt out under the panels); the
 // patio's dark half runs to x 30.7, this box carries it to the carport's far edge. Same shape as Aerial.js decAsphalt.
