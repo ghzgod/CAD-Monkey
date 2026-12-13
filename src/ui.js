@@ -1,6 +1,11 @@
 import {ArrowRight,ArrowLeft,BookOpen,Volume2,VolumeX,Sun,Moon,CircleHelp,FolderOpen,ShieldCheck,X,ChevronRight,ChevronDown,ChevronLeft,Box,Settings2,Rocket,Layers,SlidersHorizontal,Undo2,Redo2,ZoomIn,ZoomOut,Maximize,RefreshCcw,RotateCcw,Eye,EyeOff,Crosshair,Slice,Check,Plus,Minus,TriangleAlert,Wind,Camera,Shuffle,ChartNoAxesColumn,Orbit,CloudSun,Cpu,Target,Focus,FileBox,ClipboardList,Move3d,Palette,Waypoints,Download,Mouse,LoaderCircle,Expand,Scan,Timer,History,Dices,Activity,KeyRound,CloudUpload,Upload,LockKeyhole,Play,Pause,Info,Trash2} from 'lucide'
 const icons={ArrowRight,ArrowLeft,BookOpen,Volume2,VolumeX,Sun,Moon,CircleHelp,FolderOpen,ShieldCheck,X,ChevronRight,ChevronDown,ChevronLeft,Box,Settings2,Rocket,Layers,SlidersHorizontal,Undo2,Redo2,ZoomIn,ZoomOut,Maximize,RefreshCcw,RotateCcw,Eye,EyeOff,Crosshair,Slice,Check,Plus,Minus,TriangleAlert,Wind,Camera,Shuffle,ChartNoAxesColumn,Orbit,CloudSun,Cpu,Target,Focus,FileBox,ClipboardList,Move3d,Palette,Waypoints,Download,Mouse,LoaderCircle,Expand,Scan,Timer,History,Dices,Activity,KeyRound,CloudUpload,Upload,LockKeyhole,Play,Pause,Info,Trash2}
 export const $=s=>document.querySelector(s)
+// running build: version, commit and how long ago it was built (the build id is its base-36 build time)
+const built=parseInt(__BUILD__,36),since=new Intl.RelativeTimeFormat('en',{numeric:'auto'})
+const ago=()=>{const s=(built-Date.now())/1000;for(const [u,n] of [['year',31536e3],['month',2592e3],['week',604800],['day',86400],['hour',3600],['minute',60]])if(Math.abs(s)>=n)return since.format(Math.round(s/n),u);return 'just now'}
+export const buildTag=()=>`<span class="built" data-built title="Built ${new Date(built).toLocaleString()}"><b>v0.1.0${__COMMIT__?' '+__COMMIT__:''}, </b>updated <i>${ago()}</i></span>`
+setInterval(()=>{for(const e of document.querySelectorAll('[data-built] i'))e.textContent=ago()},30000)
 export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export const I=(name,size=18)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[name].map(([n,a])=>'<'+n+' '+Object.entries(a).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')}</svg>`
 export const btn=(act,icon,label,cl='',attr='')=>`<button data-a="${act}" class="${cl}" ${attr}>${icon?I(icon):''}${label}</button>`
@@ -46,5 +51,5 @@ export function home(model){
  ${[[483,106,417,56,293,'Crew Dragon'],[387,263,448,324,588,'Interstage'],[260,438,196,374,81,'Body tube'],[212,590,273,637,395,'Fin assembly']].map(([x,y,b,c,d,label])=>`<g><path d="M${x} ${y}L${b} ${c}H${d}" fill="none" stroke="currentColor" stroke-width="1.05" opacity=".7"/><circle cx="${x}" cy="${y}" r="5" fill="var(--hot)" stroke="#fff" stroke-width="1.6"/><text x="${Math.min(b,d)+2}" y="${c-10}">${label.toUpperCase()}</text></g>`).join('')}
  </svg>
  </div></section>`
- $('footer').innerHTML=`<div><b class="light"></b>System ready</div><div class="private">${I('LockKeyhole',14)} Files stay on this device</div><div>CAD Monkey <span>v0.1.0</span><i class="stripes"></i></div>`
+ $('footer').innerHTML=`<div><b class="light"></b>System ready</div><div class="private">${I('LockKeyhole',14)} Files stay on this device</div><div>CAD Monkey ${buildTag()}<i class="stripes"></i></div>`
 }

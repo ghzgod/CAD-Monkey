@@ -1,5 +1,5 @@
 import {walker} from './walking.js'
-import {$,btn,ib,I,slider,toggle,select,num,toast,esc} from './ui.js'
+import {$,btn,ib,I,slider,toggle,select,num,toast,esc,buildTag} from './ui.js'
 import {unlock,play,silence,ambient,whistle,tick as beep} from './audio.js'
 import {platform,outdoors,plus,minus,lerp,clamp} from './outdoors.js'
 import {yard,clear,blocked,trees,solids,roofAt,orchardAt} from './yard.js'
@@ -727,7 +727,7 @@ export function createField({state,gpu,request,remember,finish,resume:rs,motors:
    frames=0;canvas.dataset.frames=0;benchmark=now
   }
  }
- $('footer').innerHTML=`<div class="fStat"><i class="light"></i><span>Launch field</span><b id="where"></b></div><div class="footHint"></div><div id="fps"></div>`
+ $('footer').innerHTML=`<div class="fStat"><i class="light"></i><span>Launch field</span><b id="where"></b></div><div class="footHint"></div><div class="fEnd">${buildTag()}<div id="fps"></div></div>`
  function snapshot(){
   const b=scene.pet?.body
   return {phase,cam,walk,track,sizing,conditions,eye:[...eye],az,pitch,zoom,fov:fieldOfView,fp:[...fp],faz,fpitch,mAz,mPitch,orbitArm,arm,mFocus:mFocus?[...mFocus]:null,chase,chasePitch,orbitDistance,possessed,monkey:b?{pos:[b.x,b.y,b.z],heading:b.heading}:null}
